@@ -52,7 +52,31 @@ jobs:
           fi
 
       - name: Build APKs
-        run: gradle --no-daemon :app:assembleDebug :app:assembleRelease
+        run: |
+          set +e
+          gradle --no-daemon :app:assembleDebug :app:assembleRelease > /tmp/build.log 2>&1
+          code=$?
+          if [ $code -ne 0 ]; then
+            {
+              echo "# Build errors (run $GITHUB_RUN_NUMBER, commit $GITHUB_SHA)"
+              echo
+              echo '```'
+              grep -nE "^(e:|w: .*error)|error:|FAILURE:|What went wrong|Caused by|> Task .*FAILED|Execution failed|^\* What" /tmp/build.log | head -160
+              echo
+              echo '--- last 120 lines ---'
+              tail -120 /tmp/build.log
+              echo '```'
+            } > build-errors.md
+            git config user.name "omni-builder"
+            git config user.email "omni-builder@users.noreply.github.com"
+            git add build-errors.md
+            git commit -m "chore: record build errors [skip ci]" > /dev/null 2>&1 || true
+            git push origin "HEAD:${GITHUB_REF_NAME}" > /dev/null 2>&1 || echo "could not push build log"
+            tail -60 /tmp/build.log
+            exit $code
+          fi
+          tail -25 /tmp/build.log
+          rm -f build-errors.md
 
       - name: Collect APKs
         run: |

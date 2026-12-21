@@ -153,6 +153,18 @@ class MainActivity : AppCompatActivity() {
         seenRulesVersion = ChangeBus.rulesVersion
         seenFiltersVersion = ChangeBus.filtersVersion
         seenExtensionsVersion = ChangeBus.extensionsVersion
+        val stale = webViews.keys.filter { TabsRepository.tab(it) == null }
+        stale.forEach { id ->
+            webViews.remove(id)?.let { view ->
+                try {
+                    (view.parent as? ViewGroup)?.removeView(view)
+                    view.stopLoading()
+                    view.destroy()
+                } catch (t: Throwable) {
+                    // ignore
+                }
+            }
+        }
         val activeId = TabsRepository.activeTabId
         if (activeId.isNotEmpty() && activeId != displayedTabId) {
             showTab(activeId)
@@ -637,8 +649,13 @@ class MainActivity : AppCompatActivity() {
         binding.urlInput.clearFocus()
         val view = currentWebView() ?: return
         val url = toUrl(input)
-        binding.urlInput.setText(url)
-        view.loadUrl(url)
+        if (url == SearchEngine.START_PAGE) {
+            binding.urlInput.setText("")
+            loadInto(view, url)
+        } else {
+            binding.urlInput.setText(url)
+            view.loadUrl(url)
+        }
     }
 
     private fun toUrl(input: String): String {
