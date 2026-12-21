@@ -38,5 +38,41 @@
                 <data android:scheme="https" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".ui.TabsActivity"
+            android:exported="false"
+            android:label="Tabs" />
+
+        <activity
+            android:name=".ui.BookmarksActivity"
+            android:exported="false"
+            android:label="Bookmarks" />
+
+        <activity
+            android:name=".ui.RulesActivity"
+            android:exported="false"
+            android:label="Element rules" />
+
+        <activity
+            android:name=".ui.RuleEditorActivity"
+            android:exported="false"
+            android:label="Element rule"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".ui.ExtensionsActivity"
+            android:exported="false"
+            android:label="Extensions" />
+
+        <activity
+            android:name=".ui.FiltersActivity"
+            android:exported="false"
+            android:label="Filters" />
+
+        <activity
+            android:name=".ui.SettingsActivity"
+            android:exported="false"
+            android:label="Settings" />
     </application>
 </manifest>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/action_add_bookmark"
+        android:title="Bookmark current page" />
+    <item
+        android:id="@+id/action_save_group"
+        android:title="Save current tab group" />
+</menu>

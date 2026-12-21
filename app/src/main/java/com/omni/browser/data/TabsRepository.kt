@@ -1,0 +1,263 @@
+package com.omni.browser.data
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+
+/**
+ * Tabs and tab groups.
+ *
+ * Tabs are stored as lightweight records (url + title), the WebViews are
+ * rebuilt when a tab is shown. This keeps the persisted state small and lets
+ * the app restore tabs after a restart, an update, or after Android killed the
+ * process in the background.
+ */
+object TabsRepository {
+
+    private const val FILE = "tabs.json"
+
+    val groups = mutableListOf<TabGroup>()
+    val tabs = mutableListOf<BrowserTab>()
+
+    var activeGroupId: String = ""
+    var activeTabId: String = ""
+
+    private var loaded = false
+
+    private fun newId(): String = UUID.randomUUID().toString().replace("-", "").substring(0, 12)
+
+    fun load() {
+        if (loaded) return
+        loaded = true
+        val raw = Store.read(FILE)
+        if (raw.isBlank()) return
+        try {
+            val o = JSONObject(raw)
+            val groupArray = o.optJSONArray("groups") ?: JSONArray()
+            for (i in 0 until groupArray.length()) {
+                val g = groupArray.optJSONObject(i) ?: continue
+                groups.add(TabGroup.fromJson(g))
+            }
+            val tabArray = o.optJSONArray("tabs") ?: JSONArray()
+            for (i in 0 until tabArray.length()) {
+                val t = tabArray.optJSONObject(i) ?: continue
+                val tab = BrowserTab.fromJson(t)
+                if (groups.any { it.id == tab.groupId }) tabs.add(tab)
+            }
+            activeGroupId = o.optString("activeGroupId")
+            activeTabId = o.optString("activeTabId")
+        } catch (t: Throwable) {
+            groups.clear()
+            tabs.clear()
+        }
+        if (groups.none { it.id == activeGroupId }) {
+            activeGroupId = groups.firstOrNull()?.id ?: ""
+        }
+        if (tabs.none { it.id == activeTabId }) {
+            activeTabId = tabs.firstOrNull()?.id ?: ""
+        }
+    }
+
+    fun reload() {
+        groups.clear()
+        tabs.clear()
+        activeGroupId = ""
+        activeTabId = ""
+        loaded = false
+        load()
+    }
+
+    fun save() {
+        val o = JSONObject()
+        val groupArray = JSONArray()
+        groups.forEach { groupArray.put(it.toJson()) }
+        val tabArray = JSONArray()
+        tabs.forEach { tabArray.put(it.toJson()) }
+        o.put("groups", groupArray)
+        o.put("tabs", tabArray)
+        o.put("activeGroupId", activeGroupId)
+        o.put("activeTabId", activeTabId)
+        Store.write(FILE, o.toString(2))
+    }
+
+    // ---------------------------------------------------------------- lookup
+
+    fun group(id: String): TabGroup? = groups.firstOrNull { it.id == id }
+
+    fun tab(id: String): BrowserTab? = tabs.firstOrNull { it.id == id }
+
+    fun activeTab(): BrowserTab? = tab(activeTabId)
+
+    fun activeGroup(): TabGroup? = group(activeGroupId)
+
+    fun tabsIn(groupId: String): List<BrowserTab> = tabs.filter { it.groupId == groupId }
+
+    fun tabCount(): Int = tabs.size
+
+    // ---------------------------------------------------------------- groups
+
+    fun ensureDefaultGroup(): TabGroup {
+        load()
+        groups.firstOrNull()?.let { existing ->
+            if (activeGroupId.isEmpty()) activeGroupId = existing.id
+            return existing
+        }
+        val group = TabGroup(
+            id = newId(),
+            name = "Home",
+            color = TabGroup.DEFAULT_COLOR,
+            createdAt = System.currentTimeMillis()
+        )
+        groups.add(group)
+        activeGroupId = group.id
+        save()
+        return group
+    }
+
+    fun createGroup(name: String, color: Int): TabGroup {
+        val group = TabGroup(
+            id = newId(),
+            name = name.ifBlank { "Group ${groups.size + 1}" },
+            color = color,
+            createdAt = System.currentTimeMillis()
+        )
+        groups.add(group)
+        save()
+        return group
+    }
+
+    fun renameGroup(id: String, name: String): String? {
+        val group = group(id) ?: return "Group not found"
+        if (group.locked) return "Group is locked — unlock it before renaming"
+        if (name.isBlank()) return "Name cannot be empty"
+        group.name = name.trim()
+        save()
+        return null
+    }
+
+    fun setGroupColor(id: String, color: Int): String? {
+        val group = group(id) ?: return "Group not found"
+        if (group.locked) return "Group is locked — unlock it before changing the colour"
+        group.color = color
+        save()
+        return null
+    }
+
+    fun setGroupLocked(id: String, locked: Boolean): String? {
+        val group = group(id) ?: return "Group not found"
+        group.locked = locked
+        save()
+        return null
+    }
+
+    fun deleteGroup(id: String): String? {
+        val group = group(id) ?: return "Group not found"
+        if (group.locked) return "Group is locked — unlock it before deleting"
+        tabs.removeAll { it.groupId == id }
+        groups.remove(group)
+        if (activeGroupId == id) {
+            activeGroupId = groups.firstOrNull()?.id ?: ""
+            activeTabId = tabs.firstOrNull { it.groupId == activeGroupId }?.id ?: ""
+        }
+        save()
+        return null
+    }
+
+    // ------------------------------------------------------------------ tabs
+
+    fun addTab(groupId: String, url: String, title: String = ""): BrowserTab {
+        val group = group(groupId) ?: ensureDefaultGroup()
+        val tab = BrowserTab(
+            id = newId(),
+            groupId = group.id,
+            url = url,
+            title = title,
+            updatedAt = System.currentTimeMillis()
+        )
+        tabs.add(tab)
+        save()
+        return tab
+    }
+
+    fun updateTab(id: String, url: String? = null, title: String? = null, touch: Boolean = true) {
+        val tab = tab(id) ?: return
+        if (url != null) tab.url = url
+        if (title != null) tab.title = title
+        if (touch) tab.updatedAt = System.currentTimeMillis()
+        save()
+    }
+
+    fun closeTab(id: String): String? {
+        val tab = tab(id) ?: return "Tab not found"
+        val group = group(tab.groupId)
+        if (group != null && group.locked) return "Group “${group.name}” is locked — unlock it to close tabs"
+        tabs.remove(tab)
+        if (activeTabId == id) {
+            activeTabId = tabs.firstOrNull { it.groupId == tab.groupId }?.id
+                ?: tabs.firstOrNull()?.id
+                ?: ""
+        }
+        val active = tab(activeTabId)
+        if (active != null) activeGroupId = active.groupId else if (groups.isNotEmpty()) activeGroupId = groups.first().id
+        save()
+        return null
+    }
+
+    fun closeAllInGroup(groupId: String): String? {
+        val group = group(groupId) ?: return "Group not found"
+        if (group.locked) return "Group is locked — unlock it first"
+        tabs.removeAll { it.groupId == groupId }
+        if (activeGroupId == groupId) {
+            activeTabId = tabs.firstOrNull()?.id ?: ""
+            activeGroupId = tab(activeTabId)?.groupId ?: groups.firstOrNull()?.id ?: ""
+        }
+        save()
+        return null
+    }
+
+    fun moveTab(tabId: String, targetGroupId: String): String? {
+        val tab = tab(tabId) ?: return "Tab not found"
+        if (tab.groupId == targetGroupId) return "Tab is already in that group"
+        val source = group(tab.groupId)
+        val target = group(targetGroupId) ?: return "Target group not found"
+        if (source?.locked == true) return "Source group “${source.name}” is locked"
+        if (target.locked) return "Target group “${target.name}” is locked"
+        tab.groupId = targetGroupId
+        tab.updatedAt = System.currentTimeMillis()
+        if (activeTabId == tabId) activeGroupId = targetGroupId
+        save()
+        return null
+    }
+
+    fun selectTab(tabId: String): Boolean {
+        val tab = tab(tabId) ?: return false
+        activeTabId = tab.id
+        activeGroupId = tab.groupId
+        save()
+        return true
+    }
+
+    fun selectGroup(groupId: String): Boolean {
+        if (group(groupId) == null) return false
+        activeGroupId = groupId
+        val first = tabsIn(groupId).firstOrNull()
+        if (first != null) activeTabId = first.id
+        save()
+        return true
+    }
+
+    /** Builds a frozen copy of a live group so it can be restored later. */
+    fun snapshot(groupId: String): GroupSnapshot? {
+        val group = group(groupId) ?: return null
+        val snap = GroupSnapshot(
+            id = newId(),
+            name = group.name,
+            color = group.color,
+            createdAt = System.currentTimeMillis()
+        )
+        tabsIn(groupId).forEach { tab ->
+            snap.items.add(SnapshotItem(tab.url, tab.title))
+        }
+        return snap
+    }
+}
