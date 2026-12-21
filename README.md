@@ -126,6 +126,20 @@ backups/*.json     backup ในเครื่อง
 
 ---
 
+## 6.5 การตรวจสอบ (tests)
+
+- `app/src/test/java/com/omni/browser/RuleLogicTest.kt` — unit tests บน JVM (รันใน CI ทุก build):
+  การ match host/ซับโดเมน, JSON round-trip ของกฎ, การกรอง CSS declarations ที่อันตราย,
+  การปฏิเสธ selector ที่ inject CSS ได้, การสร้างสคริปต์
+- `tools/rules-test/` — ทดสอบระดับ DOM ด้วย jsdom: ยิงสคริปต์กฎจริงเข้าไปในหน้า HTML จำลอง
+  ของ YouTube / Danbooru / Reddit / WTR-Lab และทดสอบ picker (คลิก → ได้ selector ที่ match จริง)
+
+```bash
+cd tools/rules-test && npm install && npm test   # 23 checks
+```
+
+---
+
 ## 7. Build & Release
 
 โปรเจกต์ build ด้วย CI (GitHub Actions) เพราะ image ที่ใช้เขียนโค้ดไม่มี Android SDK

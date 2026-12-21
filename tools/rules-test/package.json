@@ -1,0 +1,12 @@
+{
+  "name": "omni-rules-test",
+  "private": true,
+  "version": "0.1.0",
+  "description": "DOM level checks for the Omni element-rule engine and picker",
+  "scripts": {
+    "test": "node test.js"
+  },
+  "devDependencies": {
+    "jsdom": "^31.3.0"
+  }
+}

@@ -149,7 +149,8 @@ object RuleScript {
       } else if (rule.matchType === 'wtrlabItem') {
         links = qsa('a[href*="' + rule.target + '"]');
         for (i = 0; i < links.length; i++) {
-          el = links[i].closest('article, li, tr, .card, .novel-item, .chapter-item, .book-item, .list-item, .series-item');
+          el = links[i].closest('article, li, tr, .card, .novel-item, .chapter-item, .book-item,' +
+            ' .list-item, .series-item, .novel-card, .series-card, .book-card, .item, .entry, .row');
           if (!el) { el = links[i]; }
           out.push(el);
         }
