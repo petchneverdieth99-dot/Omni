@@ -19,6 +19,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JsResult
+import android.webkit.JsPromptResult
 import android.webkit.PermissionRequest
 import android.webkit.SslErrorHandler
 import android.webkit.URLUtil
@@ -249,6 +250,11 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (binding.urlInput.hasFocus()) {
+                    binding.urlInput.clearFocus()
+                    hideKeyboard()
+                    return
+                }
                 val view = currentWebView()
                 if (view != null && view.canGoBack()) {
                     view.goBack()
@@ -291,6 +297,7 @@ class MainActivity : AppCompatActivity() {
             R.id.action_desktop -> toggleDesktopMode()
             R.id.action_close_tab -> closeCurrentTab()
             R.id.action_copy_url -> copyCurrentUrl()
+            R.id.action_bookmark_page -> toggleBookmarkForCurrentPage()
             R.id.action_reload -> currentWebView()?.reload()
             else -> return false
         }
@@ -543,6 +550,25 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        override fun onRenderProcessGone(
+            view: WebView,
+            detail: android.webkit.RenderProcessGoneDetail
+        ): Boolean {
+            val tabId = view.tag as? String
+            webViews.remove(tabId)
+            try {
+                (view.parent as? ViewGroup)?.removeView(view)
+                view.destroy()
+            } catch (t: Throwable) {
+                // ignore
+            }
+            if (tabId != null) {
+                Ui.toast(this@MainActivity, "This page ran out of memory — reloading it")
+                mainHandler.post { if (TabsRepository.tab(tabId) != null) showTab(tabId) }
+            }
+            return true
+        }
+
         override fun onReceivedSslError(
             view: WebView,
             handler: SslErrorHandler,
@@ -618,6 +644,31 @@ class MainActivity : AppCompatActivity() {
             return true
         }
 
+        override fun onJsPrompt(
+            view: WebView,
+            url: String,
+            message: String,
+            defaultValue: String,
+            result: JsPromptResult
+        ): Boolean {
+            val input = android.widget.EditText(this@MainActivity)
+            input.setText(defaultValue)
+            val wrapper = FrameLayout(this@MainActivity)
+            val pad = Ui.dp(this@MainActivity, 20f)
+            wrapper.setPadding(pad, Ui.dp(this@MainActivity, 8f), pad, 0)
+            wrapper.addView(input)
+            MaterialAlertDialogBuilder(this@MainActivity)
+                .setTitle(Ui.hostOf(view.url.orEmpty()).ifBlank { "This page asks" })
+                .setMessage(message)
+                .setView(wrapper)
+                .setCancelable(false)
+                .setNegativeButton("Cancel") { _, _ -> result.cancel() }
+                .setPositiveButton("OK") { _, _ -> result.confirm(input.text.toString()) }
+                .setOnCancelListener { result.cancel() }
+                .show()
+            return true
+        }
+
         override fun onJsAlert(
             view: WebView,
             url: String,
@@ -654,10 +705,20 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------------------------------------------------- navigation
 
+    private fun hideKeyboard() {
+        try {
+            val manager = getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+            manager.hideSoftInputFromWindow(binding.urlInput.windowToken, 0)
+        } catch (t: Throwable) {
+            // ignore
+        }
+    }
+
     private fun navigateToInput() {
         val input = binding.urlInput.text.toString().trim()
         if (input.isEmpty()) return
         binding.urlInput.clearFocus()
+        hideKeyboard()
         val view = currentWebView() ?: return
         val url = toUrl(input)
         if (url == SearchEngine.START_PAGE) {
@@ -721,6 +782,23 @@ class MainActivity : AppCompatActivity() {
         view.settings.userAgentString = if (desktopMode) DESKTOP_UA else null
         view.reload()
         Ui.toast(this, if (desktopMode) "Desktop site requested" else "Mobile site requested")
+    }
+
+    private fun toggleBookmarkForCurrentPage() {
+        val tab = TabsRepository.activeTab() ?: return
+        val url = tab.url
+        if (url.isBlank() || url == SearchEngine.START_PAGE || !url.startsWith("http")) {
+            Ui.toast(this, "Open a website first")
+            return
+        }
+        if (BookmarksRepository.isBookmarked(url)) {
+            BookmarksRepository.deleteByUrl(url)
+            Ui.toast(this, "Bookmark removed")
+        } else {
+            BookmarksRepository.add(url, tab.title)
+            Ui.toast(this, "Bookmarked")
+        }
+        ChangeBus.bookmarksChanged()
     }
 
     private fun copyCurrentUrl() {

@@ -76,6 +76,7 @@ class ExtensionsActivity : AppCompatActivity() {
         worker.execute {
             val result = ExtensionsRepository.installZip(this, uri)
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 result.onSuccess { info ->
                     ChangeBus.extensionsChanged()
                     reload()

@@ -33,6 +33,9 @@
         android:id="@+id/action_reload"
         android:title="Reload page" />
     <item
+        android:id="@+id/action_bookmark_page"
+        android:title="Bookmark this page" />
+    <item
         android:id="@+id/action_copy_url"
         android:title="Copy link" />
     <item

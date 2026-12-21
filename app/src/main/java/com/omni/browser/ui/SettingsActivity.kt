@@ -50,6 +50,11 @@ class SettingsActivity : AppCompatActivity() {
         setSupportActionBar(binding.toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         SettingsRepository.load()
+        TabsRepository.load()
+        BookmarksRepository.load()
+        RulesRepository.load()
+        ExtensionsRepository.load()
+        Blocker.load(this)
         rebuild()
     }
 
@@ -271,7 +276,9 @@ class SettingsActivity : AppCompatActivity() {
             CookieManager.getInstance().flush()
             WebStorage.getInstance().deleteAllData()
             WebViewDatabase.getInstance(this).clearFormData()
-            WebView(this).clearCache(true)
+            val cacheView = WebView(this)
+            cacheView.clearCache(true)
+            cacheView.destroy()
             Ui.toast(this, "Cookies and cache cleared")
         } catch (t: Throwable) {
             Ui.toast(this, "Could not clear everything: ${t.message}")
