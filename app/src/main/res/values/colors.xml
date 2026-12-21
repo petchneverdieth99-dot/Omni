@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="omni_primary">#FF3D5AFE</color>
+    <color name="omni_primary_dark">#FF1E2A78</color>
+    <color name="omni_accent">#FF00C2A8</color>
+    <color name="ic_launcher_background">#FF10131C</color>
+</resources>
