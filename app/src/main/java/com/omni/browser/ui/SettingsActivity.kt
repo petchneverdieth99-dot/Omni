@@ -326,7 +326,9 @@ class SettingsActivity : AppCompatActivity() {
         row.orientation = LinearLayout.VERTICAL
         row.setPadding(0, Ui.dp(this, 10f), 0, Ui.dp(this, 10f))
         row.isClickable = true
-        row.setBackgroundResource(android.R.drawable.list_selector_background)
+        val typed = android.util.TypedValue()
+        theme.resolveAttribute(android.R.attr.selectableItemBackground, typed, true)
+        if (typed.resourceId != 0) row.setBackgroundResource(typed.resourceId)
         row.setOnClickListener { onClick() }
 
         val titleView = TextView(this)

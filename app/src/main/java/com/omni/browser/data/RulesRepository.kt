@@ -149,17 +149,15 @@ object RulesRepository {
         return map
     }
 
-    companion object {
-        /**
-         * A rule saved for "youtube.com" also applies to "m.youtube.com" and
-         * "www.youtube.com"; a rule saved for "www.youtube.com" applies to that
-         * exact host.
-         */
-        fun siteMatches(ruleSite: String, host: String): Boolean {
-            val a = ruleSite.lowercase().removePrefix("www.")
-            val b = host.lowercase().removePrefix("www.")
-            if (a.isEmpty() || b.isEmpty()) return false
-            return b == a || b.endsWith(".$a")
-        }
+    /**
+     * A rule saved for "youtube.com" also applies to "m.youtube.com" and
+     * "www.youtube.com"; a rule saved for "www.youtube.com" applies to that
+     * exact host.
+     */
+    fun siteMatches(ruleSite: String, host: String): Boolean {
+        val a = ruleSite.lowercase().removePrefix("www.")
+        val b = host.lowercase().removePrefix("www.")
+        if (a.isEmpty() || b.isEmpty()) return false
+        return b == a || b.endsWith(".$a")
     }
 }

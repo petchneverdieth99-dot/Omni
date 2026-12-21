@@ -120,7 +120,7 @@ class RuleEditorActivity : AppCompatActivity() {
 
     private fun wireButtons() {
         binding.btnSave.setOnClickListener {
-            if (saveRule()) {
+            if (saveRule() != null) {
                 Ui.toast(this, "Rule saved")
                 finish()
             }

@@ -84,7 +84,7 @@ data class Bookmark(
 
 /** A frozen copy of a tab group, used by "bookmark this group". */
 data class GroupSnapshot(
-    var id: String = String(),
+    var id: String = "",
     var name: String = "",
     var color: Int = TabGroup.DEFAULT_COLOR,
     var createdAt: Long = 0L,

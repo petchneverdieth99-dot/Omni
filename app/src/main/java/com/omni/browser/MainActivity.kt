@@ -539,7 +539,7 @@ class MainActivity : AppCompatActivity() {
         ) {
             MaterialAlertDialogBuilder(this@MainActivity)
                 .setTitle("Certificate problem")
-                .setMessage(error.errorDescription ?: "This site certificate is not trusted.")
+                .setMessage("The certificate for ${error.url} is not trusted (error ${error.primaryError}). Continue only if you trust this network.")
                 .setNegativeButton("Cancel") { _, _ -> handler.cancel() }
                 .setPositiveButton("Continue anyway") { _, _ -> handler.proceed() }
                 .show()

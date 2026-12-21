@@ -92,7 +92,7 @@ object PickerScript {
 
     function escapeIdent(value) {
       if (window.CSS && CSS.escape) { return CSS.escape(value); }
-      return String(value).replace(/[^a-zA-Z0-9_-]/g, '\\' + '$&');
+      return String(value).replace(/[^a-zA-Z0-9_-]/g, function (ch) { return '\\' + ch; });
     }
 
     function uniqueSelector(selector) {
