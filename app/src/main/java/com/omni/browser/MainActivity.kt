@@ -334,6 +334,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openUrlInNewTab(url: String) {
+        val active = TabsRepository.activeTab()
+        if (TabsRepository.tabs.size == 1 && active != null && active.url == SearchEngine.START_PAGE) {
+            TabsRepository.updateTab(active.id, url = url, touch = true)
+            val view = webViews[active.id]
+            if (view != null) {
+                view.loadUrl(url)
+                showTab(active.id)
+                return
+            }
+        }
         openNewTab(url)
     }
 
@@ -482,6 +492,7 @@ class MainActivity : AppCompatActivity() {
         override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
             super.onPageStarted(view, url, favicon)
             val tabId = view.tag as? String ?: return
+            pickArmed = false
             val clean = normalizeUrl(url)
             TabsRepository.updateTab(tabId, url = clean, touch = true)
             if (TabsRepository.activeTabId == tabId) {

@@ -54,7 +54,7 @@ jobs:
       - name: Build APKs
         run: |
           set +e
-          gradle --no-daemon :app:assembleDebug :app:assembleRelease > /tmp/build.log 2>&1
+          gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease > /tmp/build.log 2>&1
           code=$?
           if [ $code -ne 0 ]; then
             {
@@ -77,6 +77,40 @@ jobs:
           fi
           tail -25 /tmp/build.log
           rm -f build-errors.md
+
+      - name: Inspect the release APK
+        run: |
+          set +e
+          BUILD_TOOLS=$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)
+          APKSIGNER="$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner"
+          AAPT2="$ANDROID_HOME/build-tools/$BUILD_TOOLS/aapt2"
+          APK=app/build/outputs/apk/release/app-release.apk
+          {
+            echo "# Omni APK build info"
+            echo
+            echo "- commit: \`$GITHUB_SHA\`"
+            echo "- run: #$GITHUB_RUN_NUMBER"
+            echo "- built: $(date -u)"
+            echo "- apk size: $(du -h "$APK" | cut -f1)"
+            echo
+            echo "## Signature"
+            echo '```'
+            "$APKSIGNER" verify --verbose --print-certs "$APK" 2>&1 | head -20
+            echo '```'
+            echo "## Package"
+            echo '```'
+            "$AAPT2" dump badging "$APK" 2>&1 | head -12
+            echo '```'
+            echo "## Contents (first entries)"
+            echo '```'
+            unzip -l "$APK" | head -22
+            echo '```'
+          } > BUILD_INFO.md
+          git config user.name "omni-builder"
+          git config user.email "omni-builder@users.noreply.github.com"
+          git add BUILD_INFO.md
+          git commit -m "chore: apk build info [skip ci]" > /dev/null 2>&1 || true
+          git push origin "HEAD:${GITHUB_REF_NAME}" > /dev/null 2>&1 || echo "could not push build info"
 
       - name: Collect APKs
         run: |
