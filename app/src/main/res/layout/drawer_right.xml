@@ -96,6 +96,11 @@
                 android:id="@+id/btnInstallApp"
                 android:text="📱   Install site as app" />
 
+            <TextView
+                style="@style/DrawerRow"
+                android:id="@+id/btnOpenExternal"
+                android:text="↗   Open in another browser" />
+
             <View
                 android:layout_width="match_parent"
                 android:layout_height="1dp"

@@ -376,7 +376,8 @@ class SettingsActivity : BaseActivity() {
             listOf(
                 "settings.json", "tabs.json", "bookmarks.json", "rules.json",
                 "history.json", "closed_tabs.json", "notes.json", "downloads.json",
-                "zoom.json", "site_apps.json", "crash.log", "notes", "share", "home",
+                "zoom.json", "site_apps.json", "uiprefs.json", "crash.log",
+                "favicons", "notes", "share", "home",
                 "extensions", "ext_storage", "lists", "extensions_index.json"
             ).forEach { name ->
                 val file = Store.file(name)

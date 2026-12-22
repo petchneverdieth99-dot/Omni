@@ -9,9 +9,11 @@ object ChangeBus {
     var filtersVersion: Int = 0
     var extensionsVersion: Int = 0
     var bookmarksVersion: Int = 0
+    var tabsVersion: Int = 0
 
     fun rulesChanged() { rulesVersion++ }
     fun filtersChanged() { filtersVersion++ }
     fun extensionsChanged() { extensionsVersion++ }
     fun bookmarksChanged() { bookmarksVersion++ }
+    fun tabsChanged() { tabsVersion++ }
 }

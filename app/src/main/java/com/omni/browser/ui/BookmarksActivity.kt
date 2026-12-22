@@ -1,273 +1,329 @@
 package com.omni.browser.ui
 
 import android.content.Intent
-import android.content.res.ColorStateList
+import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
-import android.view.LayoutInflater
-import android.view.Menu
-import android.view.MenuItem
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.EditText
-import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.activity.OnBackPressedCallback
+import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.omni.browser.MainActivity
 import com.omni.browser.BaseActivity
-import com.omni.browser.R
+import com.omni.browser.MainActivity
 import com.omni.browser.data.Bookmark
 import com.omni.browser.data.BookmarksRepository
 import com.omni.browser.data.ChangeBus
-import com.omni.browser.data.GroupSnapshot
-import com.omni.browser.data.SearchEngine
-import com.omni.browser.data.TabsRepository
-import com.omni.browser.databinding.ActivityBookmarksBinding
-import com.omni.browser.databinding.ItemBookmarkBinding
-import com.omni.browser.databinding.ItemSectionBinding
-import com.omni.browser.databinding.ItemSnapshotBinding
-import com.omni.browser.data.Store
+import com.omni.browser.data.UiPrefs
+import com.omni.browser.util.Avatars
+import com.omni.browser.util.Favicons
+import com.omni.browser.util.ThemeManager
 import com.omni.browser.util.Ui
 
+/**
+ * Bookmark manager built like a file explorer: a four column grid of folders and
+ * bookmarks, real folder nesting (paths such as "Work/Design"), sorting, bulk
+ * selection with move and delete, and folder tiles drawn with a folder glyph.
+ */
 class BookmarksActivity : BaseActivity() {
 
-    private lateinit var binding: ActivityBookmarksBinding
-    private lateinit var adapter: BookmarksAdapter
+    private lateinit var toolbar: MaterialToolbar
+    private lateinit var list: RecyclerView
+    private lateinit var empty: TextView
+    private lateinit var adapter: ManagerAdapter
+    private lateinit var selectionBar: LinearLayout
+    private lateinit var selectionLabel: TextView
 
-    private var query: String = ""
-    private var activeFolder: String? = null
-    private lateinit var searchField: EditText
-    private lateinit var chipsRow: LinearLayout
+    private var path: String = ""
+    private var dragFrom: Row? = null
+    private var dragTo: Row? = null
+    private val selection = LinkedHashSet<String>()
+    private var selecting = false
 
-    private companion object {
-        const val MENU_NEW_FOLDER = 9001
-        const val MENU_ADD_BOOKMARK = 9002
-    }
+    private data class Row(val folder: String?, val bookmark: Bookmark?)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Store.init(this)
-        binding = ActivityBookmarksBinding.inflate(layoutInflater)
-        setContentView(binding.root)
-        setSupportActionBar(binding.toolbar)
+        BookmarksRepository.load()
+        UiPrefs.load()
+
+        val root = LinearLayout(this)
+        root.orientation = LinearLayout.VERTICAL
+        root.setBackgroundColor(background())
+
+        toolbar = MaterialToolbar(this)
+        root.addView(
+            toolbar,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 56f))
+        )
+        setSupportActionBar(toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
 
-        BookmarksRepository.load()
-        TabsRepository.load()
+        root.addView(actionRow(), LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
 
-        adapter = BookmarksAdapter(
-            onBookmarkClick = { bookmark -> openUrl(bookmark.url) },
-            onBookmarkMore = { bookmark, anchor -> showBookmarkMenu(bookmark, anchor) },
-            onRestoreSnapshot = { snapshot -> restoreSnapshot(snapshot) },
-            onDeleteSnapshot = { snapshot -> confirmDeleteSnapshot(snapshot) }
+        empty = TextView(this)
+        empty.text = "This folder is empty.\nAdd a bookmark or a folder with the buttons above."
+        empty.gravity = Gravity.CENTER
+        empty.textSize = 13f
+        empty.setTextColor(muted())
+        empty.setPadding(Ui.dp(this, 24f), Ui.dp(this, 24f), Ui.dp(this, 24f), Ui.dp(this, 24f))
+        empty.visibility = View.GONE
+        root.addView(empty, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        list = RecyclerView(this)
+        list.layoutManager = GridLayoutManager(this, 4)
+        list.setPadding(Ui.dp(this, 6f), Ui.dp(this, 6f), Ui.dp(this, 6f), Ui.dp(this, 12f))
+        list.clipToPadding = false
+        adapter = ManagerAdapter()
+        list.adapter = adapter
+        root.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        selectionBar = LinearLayout(this)
+        selectionBar.orientation = LinearLayout.HORIZONTAL
+        selectionBar.gravity = Gravity.CENTER_VERTICAL
+        selectionBar.setBackgroundColor(panel())
+        selectionBar.setPadding(Ui.dp(this, 8f), Ui.dp(this, 4f), Ui.dp(this, 8f), Ui.dp(this, 4f))
+        selectionBar.visibility = View.GONE
+
+        selectionLabel = TextView(this)
+        selectionLabel.textSize = 12f
+        selectionLabel.setTextColor(text())
+        selectionBar.addView(
+            selectionLabel,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         )
-        binding.list.layoutManager = LinearLayoutManager(this)
-        binding.list.adapter = adapter
-        binding.hint.setOnClickListener { finish() }
-        installManagerHeader()
+
+        val moveButton = MaterialButton(this)
+        moveButton.text = "Move"
+        moveButton.setOnClickListener { moveSelection() }
+        selectionBar.addView(moveButton)
+
+        val deleteButton = MaterialButton(this)
+        deleteButton.text = "Delete"
+        deleteButton.setOnClickListener { deleteSelection() }
+        selectionBar.addView(deleteButton)
+
+        val cancelButton = MaterialButton(this)
+        cancelButton.text = "Cancel"
+        cancelButton.setOnClickListener { clearSelection() }
+        selectionBar.addView(cancelButton)
+
+        root.addView(selectionBar)
+        setContentView(root)
+        attachDrag()
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (selecting) {
+                    clearSelection()
+                    return
+                }
+                if (path.isNotEmpty()) {
+                    path = BookmarksRepository.parentOf(path)
+                    refresh()
+                    return
+                }
+                finish()
+            }
+        })
+
+        refresh()
     }
 
     override fun onResume() {
         super.onResume()
-        reload()
-    }
-
-    override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        menuInflater.inflate(R.menu.bookmarks, menu)
-        menu.add(Menu.NONE, MENU_ADD_BOOKMARK, 0, "Add bookmark")
-        menu.add(Menu.NONE, MENU_NEW_FOLDER, 1, "New folder")
-        return true
-    }
-
-    private fun installManagerHeader() {
-        val root = binding.list.parent as? LinearLayout ?: return
-        val density = resources.displayMetrics.density
-        fun size(value: Int) = (value * density + 0.5f).toInt()
-
-        searchField = EditText(this)
-        searchField.hint = "Search bookmarks by title, URL, nickname or notes"
-        searchField.textSize = 13f
-        searchField.setSingleLine(true)
-        searchField.setPadding(size(14), size(8), size(14), size(8))
-        searchField.addTextChangedListener(object : android.text.TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                query = s?.toString() ?: ""
-                reload()
-            }
-
-            override fun afterTextChanged(s: android.text.Editable?) {}
-        })
-        root.addView(searchField, 1, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply {
-            marginStart = size(16)
-            marginEnd = size(16)
-            topMargin = size(4)
-        })
-
-        val scroll = HorizontalScrollView(this)
-        scroll.isHorizontalScrollBarEnabled = false
-        chipsRow = LinearLayout(this)
-        chipsRow.orientation = LinearLayout.HORIZONTAL
-        chipsRow.setPadding(size(14), size(6), size(14), size(6))
-        scroll.addView(chipsRow)
-        root.addView(scroll, 2, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ))
-        rebuildChips()
-    }
-
-    private fun rebuildChips() {
-        if (!::chipsRow.isInitialized) return
-        chipsRow.removeAllViews()
-        val density = resources.displayMetrics.density
-        fun size(value: Int) = (value * density + 0.5f).toInt()
-
-        fun chip(label: String, selected: Boolean, onClick: () -> Unit) {
-            val chip = TextView(this)
-            chip.text = label
-            chip.textSize = 12f
-            chip.setPadding(size(12), size(6), size(12), size(6))
-            chip.setTextColor(if (selected) android.graphics.Color.WHITE else com.omni.browser.util.ThemeManager.accentColor())
-            chip.background = Ui.rounded(
-                if (selected) com.omni.browser.util.ThemeManager.accentColor() else 0x22808080,
-                size(14).toFloat()
-            )
-            chip.setOnClickListener { onClick() }
-            chipsRow.addView(chip, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginEnd = size(6) })
-        }
-
-        chip("All", activeFolder == null) {
-            activeFolder = null
-            rebuildChips()
-            reload()
-        }
-        BookmarksRepository.allFolders().forEach { folder ->
-            chip(folder, activeFolder == folder) {
-                activeFolder = folder
-                rebuildChips()
-                reload()
-            }
-        }
-        chip("+ Folder", false) {
-            Ui.input(this, "New folder", "", "Folder name") { name ->
-                if (BookmarksRepository.addFolder(name)) {
-                    ChangeBus.bookmarksChanged()
-                    rebuildChips()
-                    reload()
-                } else {
-                    Ui.toast(this, "That folder already exists")
-                }
-            }
-        }
-    }
-
-    override fun onOptionsItemSelected(item: MenuItem): Boolean {
-        when (item.itemId) {
-            R.id.action_add_bookmark -> {
-                addCurrentPage()
-                return true
-            }
-            R.id.action_save_group -> {
-                saveCurrentGroup()
-                return true
-            }
-            MENU_NEW_FOLDER -> {
-                Ui.input(this, "New folder", "", "Folder name") { name ->
-                    if (BookmarksRepository.addFolder(name)) {
-                        rebuildChips()
-                        reload()
-                    } else {
-                        Ui.toast(this, "That folder already exists")
-                    }
-                }
-                return true
-            }
-            MENU_ADD_BOOKMARK -> {
-                val tab = TabsRepository.activeTab()
-                editBookmarkFull(null, tab?.url ?: "")
-                return true
-            }
-        }
-        return super.onOptionsItemSelected(item)
+        refresh()
     }
 
     override fun onSupportNavigateUp(): Boolean {
+        if (selecting) {
+            clearSelection()
+            return true
+        }
+        if (path.isNotEmpty()) {
+            path = BookmarksRepository.parentOf(path)
+            refresh()
+            return true
+        }
         finish()
         return true
     }
 
-    private fun reload() {
-        val rows = ArrayList<Row>()
-        val trimmed = query.trim()
-        val matches = if (trimmed.isEmpty()) BookmarksRepository.bookmarks.toList()
-        else BookmarksRepository.search(trimmed)
-        val folders = BookmarksRepository.allFolders().filter { folder ->
-            activeFolder == null || activeFolder == folder
-        }
-        var total = 0
-        folders.forEach { folder ->
-            val items = matches.filter { it.folder == folder }.sortedBy { it.createdAt }
-            if (items.isEmpty()) return@forEach
-            total += items.size
-            rows.add(Row.Header("$folder · ${items.size}"))
-            items.forEach { rows.add(Row.BookmarkRow(it)) }
-        }
-        if (total == 0) {
-            rows.add(Row.Header(if (trimmed.isEmpty()) "No bookmarks yet" else "No match for “$trimmed”"))
-        }
-        if (BookmarksRepository.snapshots.isNotEmpty()) {
-            rows.add(Row.Header("Saved tab groups (${BookmarksRepository.snapshots.size})"))
-            BookmarksRepository.snapshots.sortedByDescending { it.createdAt }.forEach {
-                rows.add(Row.SnapshotRow(it))
+    /**
+     * Drag and drop: a bookmark dropped on a folder moves into it, a folder
+     * dropped on another folder becomes its child, and a bookmark dropped on a
+     * bookmark sets the manual order of the current folder.
+     */
+    private fun attachDrag() {
+        val helper = ItemTouchHelper(object : ItemTouchHelper.Callback() {
+            override fun getMovementFlags(
+                recyclerView: RecyclerView,
+                viewHolder: RecyclerView.ViewHolder
+            ): Int = makeMovementFlags(
+                ItemTouchHelper.UP or ItemTouchHelper.DOWN or
+                    ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT,
+                0
+            )
+
+            override fun onMove(
+                recyclerView: RecyclerView,
+                viewHolder: RecyclerView.ViewHolder,
+                target: RecyclerView.ViewHolder
+            ): Boolean {
+                val from = adapter.rows.getOrNull(viewHolder.bindingAdapterPosition) ?: return false
+                val to = adapter.rows.getOrNull(target.bindingAdapterPosition) ?: return false
+                if (from.folder == null && from.bookmark == null) return false
+                if (to.folder == null && to.bookmark == null) return false
+                if (from == to) return false
+                dragFrom = from
+                dragTo = to
+                return true
+            }
+
+            override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {}
+
+            override fun isLongPressDragEnabled(): Boolean = true
+
+            override fun clearView(
+                recyclerView: RecyclerView,
+                viewHolder: RecyclerView.ViewHolder
+            ) {
+                super.clearView(recyclerView, viewHolder)
+                applyDrag()
+            }
+        })
+        helper.attachToRecyclerView(list)
+    }
+
+    private fun applyDrag() {
+        val from = dragFrom
+        val to = dragTo
+        dragFrom = null
+        dragTo = null
+        if (from == null || to == null) return
+        var changed = false
+        if (from.bookmark != null && to.folder != null) {
+            changed = BookmarksRepository.moveToFolder(from.bookmark.id, to.folder)
+            Ui.toast(this, "Moved into “${BookmarksRepository.labelOf(to.folder)}”")
+        } else if (from.folder != null && to.folder != null && from.folder != to.folder) {
+            changed = BookmarksRepository.moveFolder(from.folder, to.folder)
+            if (changed) Ui.toast(this, "“${BookmarksRepository.labelOf(from.folder)}” is now inside “${BookmarksRepository.labelOf(to.folder)}”")
+        } else if (from.bookmark != null && to.bookmark != null) {
+            val order = adapter.rows.mapNotNull { it.bookmark?.id }.toMutableList()
+            val fromIndex = order.indexOf(from.bookmark.id)
+            val toIndex = order.indexOf(to.bookmark.id)
+            if (fromIndex >= 0 && toIndex >= 0) {
+                order.add(toIndex, order.removeAt(fromIndex))
+                BookmarksRepository.reorderFolder(path, order)
+                changed = true
             }
         }
-        adapter.submit(rows)
-        val isEmpty = rows.isEmpty()
-        binding.empty.visibility = if (isEmpty) View.VISIBLE else View.GONE
-        binding.list.visibility = if (isEmpty) View.GONE else View.VISIBLE
-    }
-
-    private fun addCurrentPage() {
-        val tab = TabsRepository.activeTab()
-        if (tab == null || tab.url.isBlank() || tab.url == SearchEngine.START_PAGE) {
-            Ui.toast(this, "Open a page in the browser first")
-            return
-        }
-        val bookmark = BookmarksRepository.add(tab.url, tab.title)
-        if (bookmark == null) {
-            Ui.toast(this, "Could not save this page")
-        } else {
+        if (changed) {
             ChangeBus.bookmarksChanged()
-            Ui.toast(this, "Bookmarked")
-            reload()
+            list.post { refresh() }
         }
     }
 
-    private fun saveCurrentGroup() {
-        val group = TabsRepository.activeGroup()
-        if (group == null) {
-            Ui.toast(this, "No active tab group")
-            return
-        }
-        val snapshot = BookmarksRepository.bookmarkGroup(group.id)
-        if (snapshot == null) {
-            Ui.toast(this, "The current group has no tabs to save")
+    // ------------------------------------------------------------------ data
+
+    private fun refresh() {
+        BookmarksRepository.load()
+        val folders = BookmarksRepository.childFolders(path)
+        val bookmarks = BookmarksRepository.sortedIn(path)
+        val rows = ArrayList<Row>()
+        folders.forEach { folder -> rows.add(Row(folder, null)) }
+        bookmarks.forEach { bookmark -> rows.add(Row(null, bookmark)) }
+        adapter.rows = rows
+        adapter.notifyDataSetChanged()
+        empty.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
+        list.visibility = if (rows.isEmpty()) View.GONE else View.VISIBLE
+        toolbar.title = if (path.isEmpty()) "Bookmarks" else BookmarksRepository.labelOf(path)
+        toolbar.subtitle = if (path.isEmpty()) {
+            "${folders.size} folders · ${bookmarks.size} bookmarks · " + UiPrefs.labelFor(UiPrefs.sortMode(path))
         } else {
+            "$path · ${bookmarks.size} bookmarks"
+        }
+        updateSelectionBar()
+    }
+
+    private fun updateSelectionBar() {
+        if (selecting) {
+            selectionBar.visibility = View.VISIBLE
+            selectionLabel.text = if (selection.isEmpty()) {
+                "Tap items to select"
+            } else {
+                "${selection.size} selected"
+            }
+        } else {
+            selectionBar.visibility = View.GONE
+        }
+        adapter.notifyDataSetChanged()
+    }
+
+    private fun clearSelection() {
+        selecting = false
+        selection.clear()
+        updateSelectionBar()
+    }
+
+    private fun toggleSelection(bookmark: Bookmark) {
+        selecting = true
+        if (!selection.remove(bookmark.id)) selection.add(bookmark.id)
+        updateSelectionBar()
+    }
+
+    private fun deleteSelection() {
+        if (selection.isEmpty()) return
+        val count = selection.size
+        Ui.confirm(
+            this,
+            "Delete $count bookmarks?",
+            "They are removed from this device.",
+            "Delete"
+        ) {
+            BookmarksRepository.deleteMany(selection)
             ChangeBus.bookmarksChanged()
-            Ui.toast(this, "Saved group “${snapshot.name}” with ${snapshot.items.size} tabs")
-            reload()
+            clearSelection()
+            refresh()
+            Ui.toast(this, "Deleted $count bookmarks")
         }
     }
+
+    private fun moveSelection() {
+        if (selection.isEmpty()) return
+        chooseFolder("Move ${selection.size} bookmarks to") { target ->
+            val moved = BookmarksRepository.moveMany(selection, target)
+            ChangeBus.bookmarksChanged()
+            clearSelection()
+            refresh()
+            Ui.toast(this, "Moved $moved bookmarks")
+        }
+    }
+
+    private fun chooseFolder(title: String, onPick: (String) -> Unit) {
+        val folders = BookmarksRepository.allFolders()
+        val labels = folders.map { folder ->
+            val depth = folder.count { it == '/' }
+            "   ".repeat(depth) + folder.substringAfterLast('/')
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(title)
+            .setItems(labels.toTypedArray()) { _, which -> onPick(folders[which]) }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    // --------------------------------------------------------------- actions
 
     private fun openUrl(url: String) {
         if (url.isBlank()) return
@@ -276,152 +332,325 @@ class BookmarksActivity : BaseActivity() {
         startActivity(intent)
     }
 
-    private fun showBookmarkMenu(bookmark: Bookmark, anchor: View) {
-        val popup = androidx.appcompat.widget.PopupMenu(this, anchor)
-        popup.menu.add("Open").setOnMenuItemClickListener {
-            openUrl(bookmark.url)
-            true
-        }
-        popup.menu.add("Edit").setOnMenuItemClickListener {
-            editBookmark(bookmark)
-            true
-        }
-        popup.menu.add("Delete").setOnMenuItemClickListener {
-            BookmarksRepository.delete(bookmark.id)
+    private fun addBookmark() {
+        val folder = path.ifEmpty { BookmarksRepository.FOLDER_SPEED_DIAL }
+        Panels.editBookmark(this, null, "", folder) {
             ChangeBus.bookmarksChanged()
-            reload()
-            true
-        }
-        popup.show()
-    }
-
-    private fun editBookmark(bookmark: Bookmark) {
-        Panels.editBookmark(this, bookmark, bookmark.url) {
-            ChangeBus.bookmarksChanged()
-            reload()
+            refresh()
         }
     }
 
-    private fun editBookmarkFull(existing: Bookmark?, url: String) {
-        Panels.editBookmark(this, existing, url) {
-            ChangeBus.bookmarksChanged()
-            rebuildChips()
-            reload()
+    private fun addFolder() {
+        Ui.input(this, "New folder", "", "Folder name") { name ->
+            val created = BookmarksRepository.createFolder(path, name)
+            if (created == null) {
+                Ui.toast(this, "That folder already exists")
+            } else {
+                refresh()
+                Ui.toast(this, "Folder created")
+            }
         }
     }
 
-    private fun restoreSnapshot(snapshot: GroupSnapshot) {
-        val error = BookmarksRepository.restoreSnapshot(snapshot.id)
-        if (error != null) {
-            Ui.toast(this, error)
-            return
+    private fun selectAll() {
+        selecting = true
+        selection.clear()
+        adapter.rows.forEach { row -> row.bookmark?.let { selection.add(it.id) } }
+        if (selection.isEmpty()) {
+            Ui.toast(this, "No bookmarks in this folder")
+            selecting = false
         }
-        Ui.toast(this, "Restored “${snapshot.name}” with ${snapshot.items.size} tabs")
-        startActivity(Intent(this, MainActivity::class.java))
-        finish()
+        updateSelectionBar()
     }
 
-    private fun confirmDeleteSnapshot(snapshot: GroupSnapshot) {
+    private fun showSort() {
+        val modes = UiPrefs.SORT_LABELS
         MaterialAlertDialogBuilder(this)
-            .setTitle("Delete saved group?")
-            .setMessage("“${snapshot.name}” with ${snapshot.items.size} tabs will be removed from saved groups. Open tabs are not affected.")
+            .setTitle("Sort this folder")
+            .setItems(modes.map { it.second }.toTypedArray()) { _, which ->
+                UiPrefs.setSortMode(path, modes[which].first)
+                refresh()
+            }
             .setNegativeButton("Cancel", null)
-            .setPositiveButton("Delete") { _, _ ->
-                BookmarksRepository.deleteSnapshot(snapshot.id)
-                ChangeBus.bookmarksChanged()
-                reload()
+            .show()
+    }
+
+    private fun showFolderMenu(folder: String) {
+        val label = BookmarksRepository.labelOf(folder)
+        val options = arrayListOf(
+            "Open",
+            "New folder inside",
+            "Add a bookmark here",
+            "Rename",
+            "Move to another folder",
+            "Delete folder"
+        )
+        MaterialAlertDialogBuilder(this)
+            .setTitle(label)
+            .setItems(options.toTypedArray()) { _, which ->
+                when (which) {
+                    0 -> {
+                        path = folder
+                        refresh()
+                    }
+                    1 -> Ui.input(this, "New folder in “$label”", "", "Folder name") { name ->
+                        val created = BookmarksRepository.createFolder(folder, name)
+                        if (created == null) Ui.toast(this, "That folder already exists") else refresh()
+                    }
+                    2 -> Panels.editBookmark(this, null, "", folder) {
+                        ChangeBus.bookmarksChanged()
+                        refresh()
+                    }
+                    3 -> Ui.input(this, "Rename folder", label, "Folder name") { name ->
+                        if (BookmarksRepository.renameFolderPath(folder, name)) {
+                            if (path.startsWith(folder)) path = BookmarksRepository.parentOf(folder)
+                            refresh()
+                        } else {
+                            Ui.toast(this, "Could not rename that folder")
+                        }
+                    }
+                    4 -> chooseFolder("Move “$label” into") { parent ->
+                        if (BookmarksRepository.moveFolder(folder, parent)) {
+                            refresh()
+                            Ui.toast(this, "Folder moved")
+                        } else {
+                            Ui.toast(this, "Could not move that folder")
+                        }
+                    }
+                    else -> Ui.confirm(
+                        this,
+                        "Delete “$label”?",
+                        "The folder and everything inside it is deleted.",
+                        "Delete"
+                    ) {
+                        BookmarksRepository.deleteFolderTree(folder)
+                        ChangeBus.bookmarksChanged()
+                        refresh()
+                    }
+                }
             }
             .show()
     }
 
-    // ------------------------------------------------------------------ rows
-
-    private sealed class Row {
-        data class Header(val title: String) : Row()
-        data class BookmarkRow(val bookmark: Bookmark) : Row()
-        data class SnapshotRow(val snapshot: GroupSnapshot) : Row()
+    private fun showBookmarkMenu(bookmark: Bookmark) {
+        val options = arrayOf("Open", "Edit", "Move to folder…", "Copy link", "Select", "Delete")
+        MaterialAlertDialogBuilder(this)
+            .setTitle(bookmark.title.ifBlank { Ui.shortUrl(bookmark.url) })
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> openUrl(bookmark.url)
+                    1 -> Panels.editBookmark(this, bookmark, bookmark.url) {
+                        ChangeBus.bookmarksChanged()
+                        refresh()
+                    }
+                    2 -> chooseFolder("Move to") { target ->
+                        BookmarksRepository.moveToFolder(bookmark.id, target)
+                        ChangeBus.bookmarksChanged()
+                        refresh()
+                    }
+                    3 -> {
+                        val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                            as android.content.ClipboardManager
+                        clipboard.setPrimaryClip(
+                            android.content.ClipData.newPlainText("link", bookmark.url)
+                        )
+                        Ui.toast(this, "Link copied")
+                    }
+                    4 -> toggleSelection(bookmark)
+                    else -> {
+                        BookmarksRepository.delete(bookmark.id)
+                        ChangeBus.bookmarksChanged()
+                        refresh()
+                    }
+                }
+            }
+            .show()
     }
 
-    private class BookmarksAdapter(
-        private val onBookmarkClick: (Bookmark) -> Unit,
-        private val onBookmarkMore: (Bookmark, View) -> Unit,
-        private val onRestoreSnapshot: (GroupSnapshot) -> Unit,
-        private val onDeleteSnapshot: (GroupSnapshot) -> Unit
-    ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+    // ----------------------------------------------------------------- views
 
-        private val rows = ArrayList<Row>()
+    private fun actionRow(): View {
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.setPadding(Ui.dp(this, 8f), 0, Ui.dp(this, 8f), Ui.dp(this, 4f))
+        row.addView(
+            actionButton("＋ Bookmark") { addBookmark() },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        row.addView(
+            actionButton("📁 Folder") { addFolder() },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        row.addView(
+            actionButton("⇅ Sort") { showSort() },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        row.addView(
+            actionButton("✓ Select") { selectAll() },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        return row
+    }
 
-        fun submit(newRows: List<Row>) {
-            rows.clear()
-            rows.addAll(newRows)
-            notifyDataSetChanged()
-        }
+    private fun actionButton(label: String, onClick: () -> Unit): TextView {
+        val button = TextView(this)
+        button.text = label
+        button.textSize = 11f
+        button.gravity = Gravity.CENTER
+        button.setPadding(Ui.dp(this, 4f), Ui.dp(this, 8f), Ui.dp(this, 4f), Ui.dp(this, 8f))
+        button.setTextColor(ThemeManager.accentColor())
+        button.setOnClickListener { onClick() }
+        return button
+    }
 
-        override fun getItemViewType(position: Int): Int = when (rows[position]) {
-            is Row.Header -> TYPE_HEADER
-            is Row.BookmarkRow -> TYPE_BOOKMARK
-            is Row.SnapshotRow -> TYPE_SNAPSHOT
-        }
+    private inner class ManagerAdapter : RecyclerView.Adapter<CardHolder>() {
+
+        var rows: List<Row> = emptyList()
 
         override fun getItemCount(): Int = rows.size
 
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
-            val inflater = LayoutInflater.from(parent.context)
-            return when (viewType) {
-                TYPE_HEADER -> HeaderHolder(ItemSectionBinding.inflate(inflater, parent, false))
-                TYPE_SNAPSHOT -> SnapshotHolder(ItemSnapshotBinding.inflate(inflater, parent, false))
-                else -> BookmarkHolder(ItemBookmarkBinding.inflate(inflater, parent, false))
-            }
-        }
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): CardHolder = cardShell()
 
-        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
-            when (val row = rows[position]) {
-                is Row.Header -> (holder as HeaderHolder).bind(row.title)
-                is Row.BookmarkRow -> (holder as BookmarkHolder).bind(row.bookmark)
-                is Row.SnapshotRow -> (holder as SnapshotHolder).bind(row.snapshot)
-            }
-        }
-
-        private inner class HeaderHolder(private val binding: ItemSectionBinding) :
-            RecyclerView.ViewHolder(binding.root) {
-            fun bind(title: String) {
-                binding.sectionTitle.text = title
-            }
-        }
-
-        private inner class BookmarkHolder(private val binding: ItemBookmarkBinding) :
-            RecyclerView.ViewHolder(binding.root) {
-            fun bind(bookmark: Bookmark) {
-                binding.bookmarkTitle.text = bookmark.title
-                binding.bookmarkUrl.text = Ui.shortUrl(bookmark.url)
-                binding.bookmarkRow.setOnClickListener { onBookmarkClick(bookmark) }
-                binding.bookmarkMore.setOnClickListener { onBookmarkMore(bookmark, binding.bookmarkMore) }
-                binding.bookmarkRow.setOnLongClickListener {
-                    onBookmarkMore(bookmark, binding.bookmarkMore)
-                    true
+        override fun onBindViewHolder(holder: CardHolder, position: Int) {
+            val row = rows.getOrNull(position) ?: return
+            val folder = row.folder
+            val bookmark = row.bookmark
+            holder.check.visibility = View.GONE
+            holder.overflow.visibility = if (selecting) View.GONE else View.VISIBLE
+            if (folder != null) {
+                holder.glyph.visibility = View.VISIBLE
+                holder.glyph.text = "📁"
+                holder.icon.visibility = View.GONE
+                holder.title.text = BookmarksRepository.labelOf(folder)
+                val kids = BookmarksRepository.childFolders(folder).size
+                val items = BookmarksRepository.countIn(folder)
+                holder.sub.text = "$items · $kids"
+                holder.card.background = Ui.roundedStroke(
+                    panel(), divider(), Ui.dp(this@BookmarksActivity, 1f).toFloat(),
+                    Ui.dp(this@BookmarksActivity, 12f).toFloat()
+                )
+                holder.card.setOnClickListener {
+                    path = folder
+                    refresh()
                 }
+                holder.overflow.setOnClickListener { showFolderMenu(folder) }
+            } else if (bookmark != null) {
+                holder.glyph.visibility = View.GONE
+                holder.icon.visibility = View.VISIBLE
+                holder.icon.setImageDrawable(
+                    Favicons.drawable(this@BookmarksActivity, bookmark.url, 26)
+                )
+                holder.title.text = bookmark.title.ifBlank { Avatars.hostLabel(bookmark.url) }
+                holder.sub.text = if (bookmark.nickname.isNotBlank()) bookmark.nickname
+                else Ui.shortUrl(bookmark.url)
+                val selected = selection.contains(bookmark.id)
+                holder.check.visibility = if (selecting) View.VISIBLE else View.GONE
+                holder.check.text = if (selected) "✓" else " "
+                holder.card.background = Ui.roundedStroke(
+                    if (selected) Ui.withAlpha(ThemeManager.accentColor(), 36) else panel(),
+                    if (selected) ThemeManager.accentColor() else divider(),
+                    Ui.dp(this@BookmarksActivity, if (selected) 2f else 1f).toFloat(),
+                    Ui.dp(this@BookmarksActivity, 12f).toFloat()
+                )
+                holder.card.setOnClickListener {
+                    if (selecting) toggleSelection(bookmark) else openUrl(bookmark.url)
+                }
+                holder.overflow.setOnClickListener { showBookmarkMenu(bookmark) }
             }
-        }
-
-        private inner class SnapshotHolder(private val binding: ItemSnapshotBinding) :
-            RecyclerView.ViewHolder(binding.root) {
-            fun bind(snapshot: GroupSnapshot) {
-                binding.snapshotColor.backgroundTintList = ColorStateList.valueOf(snapshot.color)
-                binding.snapshotName.text = snapshot.name
-                val meta = StringBuilder()
-                meta.append(snapshot.items.size)
-                meta.append(if (snapshot.items.size == 1) " tab" else " tabs")
-                meta.append(" · saved ").append(Ui.whenText(snapshot.createdAt))
-                binding.snapshotMeta.text = meta.toString()
-                binding.btnRestore.setOnClickListener { onRestoreSnapshot(snapshot) }
-                binding.btnDeleteSnapshot.setOnClickListener { onDeleteSnapshot(snapshot) }
-            }
-        }
-
-        companion object {
-            private const val TYPE_HEADER = 0
-            private const val TYPE_BOOKMARK = 1
-            private const val TYPE_SNAPSHOT = 2
         }
     }
+
+    private inner class CardHolder(
+        val card: LinearLayout,
+        val glyph: TextView,
+        val icon: ImageView,
+        val title: TextView,
+        val sub: TextView,
+        val check: TextView,
+        val overflow: TextView
+    ) : RecyclerView.ViewHolder(card)
+
+    private fun cardShell(): CardHolder {
+        val card = LinearLayout(this)
+        card.orientation = LinearLayout.VERTICAL
+        card.gravity = Gravity.CENTER_HORIZONTAL
+        card.setPadding(Ui.dp(this, 4f), Ui.dp(this, 8f), Ui.dp(this, 4f), Ui.dp(this, 8f))
+        card.background = Ui.roundedStroke(
+            panel(), divider(), Ui.dp(this, 1f).toFloat(), Ui.dp(this, 12f).toFloat()
+        )
+        card.layoutParams = RecyclerView.LayoutParams(
+            RecyclerView.LayoutParams.MATCH_PARENT,
+            Ui.dp(this, 112f)
+        ).apply {
+            setMargins(
+                Ui.dp(this@BookmarksActivity, 4f), Ui.dp(this@BookmarksActivity, 4f),
+                Ui.dp(this@BookmarksActivity, 4f), Ui.dp(this@BookmarksActivity, 4f)
+            )
+        }
+
+        val media = LinearLayout(this)
+        media.orientation = LinearLayout.VERTICAL
+        media.gravity = Gravity.CENTER
+        val glyph = TextView(this)
+        glyph.text = "📁"
+        glyph.textSize = 26f
+        media.addView(glyph)
+        val icon = ImageView(this)
+        icon.visibility = View.GONE
+        media.addView(icon, LinearLayout.LayoutParams(Ui.dp(this, 30f), Ui.dp(this, 30f)))
+        card.addView(
+            media,
+            LinearLayout.LayoutParams(Ui.dp(this, 40f), Ui.dp(this, 40f)).apply {
+                bottomMargin = Ui.dp(this@BookmarksActivity, 4f)
+            }
+        )
+
+        val title = TextView(this)
+        title.textSize = 10.5f
+        title.maxLines = 2
+        title.gravity = Gravity.CENTER_HORIZONTAL
+        title.ellipsize = android.text.TextUtils.TruncateAt.END
+        title.setTextColor(text())
+        card.addView(title)
+
+        val sub = TextView(this)
+        sub.textSize = 9.5f
+        sub.maxLines = 1
+        sub.gravity = Gravity.CENTER_HORIZONTAL
+        sub.setTextColor(muted())
+        card.addView(sub)
+
+        val check = TextView(this)
+        check.textSize = 11f
+        check.gravity = Gravity.CENTER
+        check.setTextColor(Color.WHITE)
+        check.background = Ui.rounded(ThemeManager.accentColor(), Ui.dp(this, 9f).toFloat())
+        check.visibility = View.GONE
+        card.addView(
+            check,
+            LinearLayout.LayoutParams(Ui.dp(this, 18f), Ui.dp(this, 18f)).apply {
+                topMargin = Ui.dp(this@BookmarksActivity, 2f)
+            }
+        )
+        val overflow = TextView(this)
+        overflow.text = "⋮"
+        overflow.textSize = 13f
+        overflow.gravity = Gravity.END
+        overflow.setTextColor(muted())
+        overflow.setPadding(Ui.dp(this, 4f), 0, Ui.dp(this, 4f), 0)
+        card.addView(
+            overflow,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                Ui.dp(this, 14f)
+            )
+        )
+        return CardHolder(card, glyph, icon, title, sub, check, overflow)
+    }
+
+    private fun background(): Int = if (ThemeManager.isNight()) 0xFF0E1116.toInt() else 0xFFF5F6FA.toInt()
+    private fun panel(): Int = if (ThemeManager.isNight()) 0xFF1A1E26.toInt() else Color.WHITE
+    private fun text(): Int = if (ThemeManager.isNight()) 0xFFE8EAEF.toInt() else 0xFF1B1D22.toInt()
+    private fun muted(): Int = if (ThemeManager.isNight()) 0xFF9AA3B2.toInt() else 0xFF6B7280.toInt()
+    private fun divider(): Int = if (ThemeManager.isNight()) 0xFF262B34.toInt() else 0xFFE6E8EE.toInt()
 }

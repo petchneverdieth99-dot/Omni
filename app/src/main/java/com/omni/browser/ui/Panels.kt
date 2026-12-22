@@ -202,6 +202,18 @@ object Panels {
         return row
     }
 
+    private fun button(activity: Activity, label: String, onClick: () -> Unit): View {
+        val button = TextView(activity)
+        button.text = label
+        button.textSize = 12f
+        button.gravity = Gravity.CENTER
+        button.setPadding(dp(activity, 12), dp(activity, 8), dp(activity, 12), dp(activity, 8))
+        button.setTextColor(ThemeManager.accentColor())
+        button.background = Ui.rounded(chipColor(), dp(activity, 14).toFloat())
+        button.setOnClickListener { onClick() }
+        return button
+    }
+
     private fun buttonRow(activity: Activity, buttons: List<Pair<String, () -> Unit>>): View {
         val row = LinearLayout(activity)
         row.orientation = LinearLayout.HORIZONTAL
@@ -343,7 +355,10 @@ object Panels {
         HistoryRepository.load()
         ClosedTabsRepository.load()
         var query = ""
+        val selected = LinkedHashSet<String>()
+        var selecting = false
         var render: () -> Unit = {}
+        val selectedClosed = LinkedHashSet<String>()
         val sheet = createSheet(
             activity,
             "History",
@@ -354,6 +369,44 @@ object Panels {
                 render()
             }
         )
+
+        fun selectionBar(): View {
+            val row = LinearLayout(activity)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.gravity = Gravity.CENTER_VERTICAL
+            row.setPadding(dp(activity, 4), dp(activity, 6), dp(activity, 4), dp(activity, 6))
+
+            val label = Ui.label(
+                activity,
+                "${selected.size + selectedClosed.size} selected",
+                11.5f,
+                mutedColor()
+            )
+            row.addView(label, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+            row.addView(
+                button(activity, "Delete") {
+                    selected.forEach { id -> HistoryRepository.delete(id) }
+                    selectedClosed.forEach { id -> ClosedTabsRepository.remove(id) }
+                    val count = selected.size + selectedClosed.size
+                    selected.clear()
+                    selectedClosed.clear()
+                    selecting = false
+                    render()
+                    Ui.toast(activity, "Deleted $count entries")
+                }
+            )
+            row.addView(
+                button(activity, "Cancel") {
+                    selected.clear()
+                    selectedClosed.clear()
+                    selecting = false
+                    render()
+                }
+            )
+            return row
+        }
+
         render = {
             sheet.content.removeAllViews()
             val closed = ClosedTabsRepository.entries.filter {
@@ -362,66 +415,97 @@ object Panels {
             }
             if (closed.isNotEmpty()) {
                 sheet.content.addView(section(activity, "Recently closed · ${closed.size}"))
-                closed.take(20).forEach { entry ->
-                    sheet.content.addView(
-                        item(
-                            activity,
-                            entry.title.ifBlank { Avatars.hostLabel(entry.url) },
-                            Ui.whenText(entry.closedAt) + " · " + Avatars.hostLabel(entry.url),
-                            leading = avatar(activity, entry.title.ifBlank { entry.url }),
-                            trailing = "Reopen",
-                            onClick = {
+                closed.take(30).forEach { entry ->
+                    val isSelected = selectedClosed.contains(entry.id)
+                    val row = item(
+                        activity,
+                        (if (isSelected) "✓ " else "") + entry.title.ifBlank { Avatars.hostLabel(entry.url) },
+                        Ui.whenText(entry.closedAt) + " · " + Avatars.hostLabel(entry.url),
+                        leading = avatar(activity, entry.title.ifBlank { entry.url }),
+                        trailing = if (selecting) null else "Reopen",
+                        onClick = {
+                            if (selecting) {
+                                if (!selectedClosed.remove(entry.id)) selectedClosed.add(entry.id)
+                                render()
+                            } else {
                                 sheet.dialog.dismiss()
                                 onOpen(entry.url)
-                            },
-                            onLongClick = {
-                                ClosedTabsRepository.remove(entry.id)
-                                render()
                             }
-                        )
+                        },
+                        onLongClick = {
+                            selecting = true
+                            if (!selectedClosed.remove(entry.id)) selectedClosed.add(entry.id)
+                            render()
+                        }
                     )
+                    sheet.content.addView(row)
                 }
             }
-            val visits = HistoryRepository.search(query).take(150)
+
+            val visits = HistoryRepository.search(query).take(200)
             sheet.content.addView(section(activity, "Visits · ${visits.size}"))
             if (visits.isEmpty()) {
                 sheet.content.addView(empty(activity, "No history yet"))
             }
             visits.forEach { entry ->
+                val isSelected = selected.contains(entry.id)
                 sheet.content.addView(
                     item(
                         activity,
-                        entry.title.ifBlank { Avatars.hostLabel(entry.url) },
+                        (if (isSelected) "✓ " else "") + entry.title.ifBlank { Avatars.hostLabel(entry.url) },
                         Ui.whenText(entry.visitedAt) + " · " + Ui.shortUrl(entry.url),
                         leading = avatar(activity, entry.title.ifBlank { entry.url }),
+                        trailing = null,
                         onClick = {
-                            sheet.dialog.dismiss()
-                            onOpen(entry.url)
+                            if (selecting) {
+                                if (!selected.remove(entry.id)) selected.add(entry.id)
+                                render()
+                            } else {
+                                sheet.dialog.dismiss()
+                                onOpen(entry.url)
+                            }
                         },
                         onLongClick = {
-                            HistoryRepository.delete(entry.id)
+                            selecting = true
+                            if (!selected.remove(entry.id)) selected.add(entry.id)
                             render()
                         }
                     )
                 )
             }
-            sheet.content.addView(
-                buttonRow(
-                    activity,
-                    listOf(
-                        "Clear history" to {
-                            Ui.confirm(activity, "Clear history?", "All ${HistoryRepository.entries.size} visits will be deleted.", "Clear") {
-                                HistoryRepository.clear()
+
+            if (selecting) {
+                sheet.content.addView(selectionBar())
+            } else {
+                sheet.content.addView(
+                    buttonRow(
+                        activity,
+                        listOf(
+                            "Select all" to {
+                                selecting = true
+                                visits.forEach { entry -> selected.add(entry.id) }
+                                closed.forEach { entry -> selectedClosed.add(entry.id) }
+                                render()
+                            },
+                            "Clear history" to {
+                                Ui.confirm(
+                                    activity,
+                                    "Clear history?",
+                                    "All ${HistoryRepository.entries.size} visits will be deleted.",
+                                    "Clear"
+                                ) {
+                                    HistoryRepository.clear()
+                                    render()
+                                }
+                            },
+                            "Clear closed tabs" to {
+                                ClosedTabsRepository.clear()
                                 render()
                             }
-                        },
-                        "Clear closed tabs" to {
-                            ClosedTabsRepository.clear()
-                            render()
-                        }
+                        )
                     )
                 )
-            )
+            }
         }
         render()
         sheet.dialog.show()

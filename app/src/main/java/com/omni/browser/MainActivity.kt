@@ -8,6 +8,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -15,6 +16,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -30,6 +32,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
+import android.webkit.WebHistoryItem
 import android.webkit.WebViewClient
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -44,6 +47,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.GravityCompat
 import androidx.drawerlayout.widget.DrawerLayout
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.snackbar.Snackbar
 import com.omni.browser.browser.Blocker
 import com.omni.browser.browser.ContextScript
 import com.omni.browser.browser.ExtensionsRepository
@@ -73,7 +77,9 @@ import com.omni.browser.ui.SettingsActivity
 import com.omni.browser.ui.TabStripView
 import com.omni.browser.ui.TabsActivity
 import com.omni.browser.util.Avatars
+import com.omni.browser.util.Favicons
 import com.omni.browser.util.ThemeManager
+import com.omni.browser.util.Thumbnails
 import com.omni.browser.util.Translator
 import com.omni.browser.util.Ui
 import org.json.JSONObject
@@ -85,9 +91,21 @@ class MainActivity : BaseActivity() {
         const val EXTRA_PREVIEW_RULE = "preview_rule"
         const val EXTRA_ARM_PICK = "arm_pick"
         private const val REQUEST_STORAGE_PERMISSION = 4401
+        private const val REQUEST_MEDIA_PERMISSION = 4402
         private const val DESKTOP_UA =
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) " +
                 "Chrome/125.0.0.0 Safari/537.36"
+
+        /**
+         * A normal Chrome user agent. The default WebView string carries the
+         * "; wv" token plus "Version/4.0", which is exactly what Google, TikTok
+         * and a few banks look at to decide that a browser is "not secure" and
+         * to show the "unusual traffic" captcha. Without those tokens the same
+         * login pages behave normally.
+         */
+        private const val CHROME_UA =
+            "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) " +
+                "Chrome/125.0.0.0 Mobile Safari/537.36"
 
         private data class StableHint(val label: String, val matchType: String, val value: String)
     }
@@ -121,6 +139,7 @@ class MainActivity : BaseActivity() {
     private var findActive = false
     private var pendingFileCallback: ValueCallback<Array<Uri>>? = null
     private var pendingDownloadUrl: String? = null
+    private var pendingMediaRequest: PermissionRequest? = null
     private var pendingHighlightRuleId: String? = null
     private var noteImageCallback: ((Uri) -> Unit)? = null
     private var homeImageCallback: ((Uri) -> Unit)? = null
@@ -158,6 +177,14 @@ class MainActivity : BaseActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        try {
+            window.setSoftInputMode(
+                android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+                    android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED
+            )
+        } catch (t: Throwable) {
+            // ignore: the manifest value is used instead
+        }
         TabsRepository.load()
         RulesRepository.load()
         BookmarksRepository.load()
@@ -194,7 +221,7 @@ class MainActivity : BaseActivity() {
         if (desktopMode != SettingsRepository.desktopMode) {
             desktopMode = SettingsRepository.desktopMode
             webViews.values.forEach { view ->
-                view.settings.userAgentString = if (desktopMode) DESKTOP_UA else null
+                view.settings.userAgentString = if (desktopMode) DESKTOP_UA else CHROME_UA
                 view.reload()
             }
         }
@@ -270,6 +297,24 @@ class MainActivity : BaseActivity() {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_MEDIA_PERMISSION) {
+            val request = pendingMediaRequest
+            pendingMediaRequest = null
+            if (request == null) return
+            val granted = grantResults.isNotEmpty() &&
+                grantResults.all { it == PackageManager.PERMISSION_GRANTED }
+            if (granted) {
+                try {
+                    request.grant(request.resources)
+                } catch (t: Throwable) {
+                    request.deny()
+                }
+            } else {
+                request.deny()
+                Ui.toast(this, "Camera and microphone stay blocked")
+            }
+            return
+        }
         if (requestCode == REQUEST_STORAGE_PERMISSION) {
             val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
             val url = pendingDownloadUrl
@@ -318,6 +363,10 @@ class MainActivity : BaseActivity() {
         tabStrip.onToggleCollapse = { }
         tabStrip.onNewTab = { openNewTab(SearchEngine.START_PAGE) }
         tabStrip.onLongPressTab = { tabId -> tabLongPress(tabId) }
+        tabStrip.onTabMoved = {
+            ChangeBus.tabsChanged()
+            updateChrome()
+        }
 
         // homepage
         homePage.onSearch = { value -> openFromHome(value) }
@@ -367,19 +416,7 @@ class MainActivity : BaseActivity() {
             else Ui.toast(this, "No page to go back to")
         }
         btnBack.setOnLongClickListener {
-            val view = currentWebView()
-            if (view == null) {
-                Ui.toast(this, "Open a page first")
-            } else {
-                val list = view.copyBackForwardList()
-                val steps = list.currentIndex
-                if (steps > 0) {
-                    view.goBackOrForward(-steps)
-                    Ui.toast(this, "Rewound to the first page of this tab")
-                } else {
-                    Ui.toast(this, "Already at the first page")
-                }
-            }
+            showHistoryJump(forward = false)
             true
         }
         btnForward.setOnClickListener {
@@ -388,19 +425,7 @@ class MainActivity : BaseActivity() {
             else Ui.toast(this, "No page to go forward to")
         }
         btnForward.setOnLongClickListener {
-            val view = currentWebView()
-            if (view == null) {
-                Ui.toast(this, "Open a page first")
-            } else {
-                val list = view.copyBackForwardList()
-                val steps = list.size - 1 - list.currentIndex
-                if (steps > 0) {
-                    view.goBackOrForward(steps)
-                    Ui.toast(this, "Fast-forwarded to the last page of this tab")
-                } else {
-                    Ui.toast(this, "Already at the last page")
-                }
-            }
+            showHistoryJump(forward = true)
             true
         }
         btnReload.setOnClickListener { reloadOrStop() }
@@ -424,6 +449,7 @@ class MainActivity : BaseActivity() {
             navigateToInput()
             true
         }
+        urlInput.setOnClickListener { showKeyboard(urlInput) }
 
         setupSuggestions()
 
@@ -542,6 +568,10 @@ class MainActivity : BaseActivity() {
             Panels.installApp(this, activeUrl(), TabsRepository.activeTab()?.title ?: "", { url ->
                 openUrlInNewTab(url)
             })
+        }
+        findViewById<TextView>(R.id.btnOpenExternal).setOnClickListener {
+            drawerLayout.closeDrawers()
+            openInAnotherBrowser()
         }
         findViewById<TextView>(R.id.btnNewGroupRight).setOnClickListener {
             drawerLayout.closeDrawers()
@@ -700,12 +730,117 @@ class MainActivity : BaseActivity() {
         }
     }
 
+    /**
+     * Long press on back/forward: a quick list of the pages of this tab, so the
+     * user can jump several steps instead of tapping one step at a time.
+     */
+    private fun showHistoryJump(forward: Boolean) {
+        val view = currentWebView()
+        if (view == null) {
+            Ui.toast(this, "Open a page first")
+            return
+        }
+        val list = view.copyBackForwardList()
+        val current = list.currentIndex
+        val indices = ArrayList<Int>()
+        val labels = ArrayList<String>()
+        if (forward) {
+            for (index in current + 1 until list.size) {
+                indices.add(index)
+                labels.add(historyLabel(list.getItemAtIndex(index)))
+            }
+        } else {
+            for (index in current - 1 downTo 0) {
+                indices.add(index)
+                labels.add(historyLabel(list.getItemAtIndex(index)))
+            }
+        }
+        if (labels.isEmpty()) {
+            Ui.toast(this, if (forward) "Already at the last page" else "Already at the first page")
+            return
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(if (forward) "Pages ahead in this tab" else "Recent pages in this tab")
+            .setItems(labels.toTypedArray()) { _, which ->
+                val target = indices[which]
+                view.goBackOrForward(target - current)
+            }
+            .show()
+    }
+
+    private fun historyLabel(item: WebHistoryItem?): String {
+        if (item == null) return "(unknown page)"
+        val title = item.title ?: ""
+        val url = item.url ?: ""
+        if (title.isNotBlank()) return title.take(60) + " · " + Ui.shortUrl(url)
+        return Ui.shortUrl(url).ifBlank { url.take(60) }
+    }
+
+    /** Explicitly opens the keyboard; Android sometimes ignores the first tap. */
+    private fun showKeyboard(view: View) {
+        try {
+            view.requestFocus()
+            val manager = getSystemService(Context.INPUT_METHOD_SERVICE)
+                as android.view.inputmethod.InputMethodManager
+            manager.showSoftInput(view, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+            view.postDelayed({
+                try {
+                    manager.showSoftInput(
+                        view,
+                        android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT
+                    )
+                } catch (t: Throwable) {
+                    // ignore
+                }
+            }, 220L)
+        } catch (t: Throwable) {
+            // A missing IME must never crash the browser.
+        }
+    }
+
     private fun hideKeyboard() {
         try {
             val manager = getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
             manager.hideSoftInputFromWindow(urlInput.windowToken, 0)
         } catch (t: Throwable) {
             // ignore
+        }
+    }
+
+    /** Grants a WebView media request after the runtime permission is in place. */
+    private fun grantMedia(request: PermissionRequest) {
+        val needed = ArrayList<String>()
+        request.resources.forEach { resource ->
+            when (resource) {
+                PermissionRequest.RESOURCE_VIDEO_CAPTURE ->
+                    if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.CAMERA)
+                        != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        needed.add(android.Manifest.permission.CAMERA)
+                    }
+                PermissionRequest.RESOURCE_AUDIO_CAPTURE ->
+                    if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO)
+                        != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        needed.add(android.Manifest.permission.RECORD_AUDIO)
+                    }
+            }
+        }
+        if (needed.isEmpty()) {
+            try {
+                request.grant(request.resources)
+            } catch (t: Throwable) {
+                Ui.toast(this, "Could not start the camera")
+            }
+            return
+        }
+        pendingMediaRequest = request
+        try {
+            requestPermissions(needed.toTypedArray(), REQUEST_MEDIA_PERMISSION)
+        } catch (t: Throwable) {
+            pendingMediaRequest = null
+            request.deny()
+            Ui.toast(this, "This device cannot grant camera access")
         }
     }
 
@@ -754,6 +889,33 @@ class MainActivity : BaseActivity() {
         openNewTab(url)
     }
 
+    /** Opens a link in a new tab without leaving the current page (Chrome style). */
+    private fun openInBackground(url: String) {
+        if (url.isBlank()) return
+        val groupId = TabsRepository.activeGroupId.ifBlank {
+            TabsRepository.ensureDefaultGroup().id
+        }
+        TabsRepository.insertTab(groupId, TabsRepository.activeTabId, url, "New tab")
+        ChangeBus.tabsChanged()
+        tabStrip.refresh()
+        updateChrome()
+        Ui.toast(this, "Opened in a new tab (background)")
+    }
+
+    /** Hands the page to another installed browser (needed for Google sign-in). */
+    private fun openInAnotherBrowser() {
+        val url = activeUrl()
+        if (!url.startsWith("http")) {
+            Ui.toast(this, "Open a website first")
+            return
+        }
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (t: Throwable) {
+            Ui.toast(this, "No other browser is installed")
+        }
+    }
+
     private fun openHomeTab() {
         openNewTab(SettingsRepository.homepage.ifBlank { SearchEngine.START_PAGE })
     }
@@ -781,6 +943,13 @@ class MainActivity : BaseActivity() {
 
     private fun showTab(tabId: String) {
         val tab = TabsRepository.tab(tabId) ?: return
+        val previous = displayedTabId
+        if (previous != null && previous != tabId) {
+            val previousView = webViews[previous]
+            if (previousView != null && previousView.visibility == View.VISIBLE) {
+                Thumbnails.capture(previous, previousView)
+            }
+        }
         TabsRepository.selectTab(tabId)
         if (SearchEngine.isHomeUrl(tab.url)) {
             webViews.values.forEach { it.visibility = View.GONE }
@@ -817,6 +986,7 @@ class MainActivity : BaseActivity() {
         if (url.startsWith("http")) {
             ClosedTabsRepository.add(url, tab.title, tab.groupId)
         }
+        Thumbnails.drop(tabId)
         webViews.remove(tabId)?.let { view ->
             try {
                 webContainer.removeView(view)
@@ -833,6 +1003,27 @@ class MainActivity : BaseActivity() {
         }
         cleanupIncognito()
         showTab(TabsRepository.activeTabId)
+        offerUndo(tab)
+    }
+
+    /** "You just closed a tab - redo it?" prompt, Material snackbar with UNDO. */
+    private fun offerUndo(tab: com.omni.browser.data.BrowserTab) {
+        try {
+            val label = tab.title.ifBlank { Ui.shortUrl(tab.url) }
+            Snackbar.make(
+                drawerLayout,
+                "Closed “" + label.take(40) + "”",
+                Snackbar.LENGTH_LONG
+            ).setAction("UNDO") {
+                val restored = TabsRepository.restoreTab(tab.groupId, tab.url, tab.title)
+                TabsRepository.selectTab(restored.id)
+                ChangeBus.tabsChanged()
+                showTab(restored.id)
+                Ui.toast(this, "Tab restored")
+            }.show()
+        } catch (t: Throwable) {
+            // The snackbar is a convenience, never a crash source.
+        }
     }
 
     private fun closeCurrentTab() {
@@ -1152,7 +1343,7 @@ class MainActivity : BaseActivity() {
         SettingsRepository.save()
         switchDesktop.isChecked = desktopMode
         val view = currentWebView() ?: return
-        view.settings.userAgentString = if (desktopMode) DESKTOP_UA else null
+        view.settings.userAgentString = if (desktopMode) DESKTOP_UA else CHROME_UA
         view.reload()
         Ui.toast(this, if (desktopMode) "Desktop site requested" else "Mobile site requested")
     }
@@ -1218,7 +1409,11 @@ class MainActivity : BaseActivity() {
             override fun afterTextChanged(s: android.text.Editable?) {}
         })
         urlInput.setOnFocusChangeListener { _, hasFocus ->
-            if (!hasFocus) hideSuggestions()
+            if (hasFocus) {
+                urlInput.postDelayed({ showKeyboard(urlInput) }, 120L)
+            } else {
+                hideSuggestions()
+            }
         }
     }
 
@@ -1354,7 +1549,8 @@ class MainActivity : BaseActivity() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 safeBrowsingEnabled = true
             }
-            if (desktopMode) userAgentString = DESKTOP_UA
+            userAgentString = if (desktopMode) DESKTOP_UA else CHROME_UA
+            setGeolocationEnabled(false)
         }
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(view, SettingsRepository.thirdPartyCookies)
@@ -1365,6 +1561,18 @@ class MainActivity : BaseActivity() {
             startDownload(url, userAgent, contentDisposition, mimeType)
         }
         view.setOnLongClickListener { handleLongPress(view) }
+        // The first tap on a page input used to be swallowed to focus the
+        // WebView, so the keyboard only appeared on the second tap.
+        view.setOnTouchListener { webView, event ->
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                try {
+                    webView.requestFocusFromTouch()
+                } catch (t: Throwable) {
+                    // ignore
+                }
+            }
+            false
+        }
         attachBridge(view)
         if (loadNow) loadInto(view, tab.url)
         return view
@@ -1505,6 +1713,14 @@ class MainActivity : BaseActivity() {
             if (newProgress >= 100) btnReload.text = "⟳"
         }
 
+        override fun onReceivedIcon(view: WebView, icon: Bitmap?) {
+            super.onReceivedIcon(view, icon)
+            if (icon == null) return
+            val url = view.url ?: return
+            Favicons.put(this@MainActivity, url, icon)
+            tabStrip.refresh()
+        }
+
         override fun onReceivedTitle(view: WebView, title: String?) {
             val tabId = view.tag as? String ?: return
             if (!title.isNullOrBlank()) {
@@ -1531,8 +1747,17 @@ class MainActivity : BaseActivity() {
         }
 
         override fun onPermissionRequest(request: PermissionRequest) {
-            request.deny()
-            Ui.toast(this@MainActivity, "Camera and microphone access is blocked in Omni")
+            val origin = request.origin?.host ?: "This page"
+            MaterialAlertDialogBuilder(this@MainActivity)
+                .setTitle("Camera and microphone")
+                .setMessage(
+                    "$origin asks for the camera or microphone. Sites need this to sign in " +
+                        "with a selfie check, to upload a video or to record one."
+                )
+                .setNegativeButton("Block") { _, _ -> request.deny() }
+                .setPositiveButton("Allow") { _, _ -> grantMedia(request) }
+                .setOnCancelListener { request.deny() }
+                .show()
         }
 
         override fun onCreateWindow(
@@ -1838,7 +2063,8 @@ class MainActivity : BaseActivity() {
         }
 
         if (link.isNotBlank()) {
-            add("Open in new tab") { openUrlInNewTab(link, outsideGroup = true) }
+            add("Open in new tab (background)") { openInBackground(link) }
+            add("Open in new tab and switch") { openUrlInNewTab(link, outsideGroup = true) }
             add("Open in new tab in this group") {
                 val groupId = TabsRepository.activeGroupId.ifBlank {
                     TabsRepository.ensureDefaultGroup().id

@@ -91,8 +91,8 @@ object BookmarksRepository {
     ): Bookmark? {
         if (url.isBlank()) return null
         load()
-        val cleanFolder = folder.ifBlank { FOLDER_SPEED_DIAL }
-        if (!folders.contains(cleanFolder)) folders.add(cleanFolder)
+        val cleanFolder = normalizePath(folder).ifBlank { FOLDER_SPEED_DIAL }
+        ensureFolderPath(cleanFolder)
         val existing = bookmarks.firstOrNull { it.url == url }
         if (existing != null) {
             existing.title = title.ifBlank { existing.title }
@@ -118,7 +118,7 @@ object BookmarksRepository {
 
     fun update(bookmark: Bookmark) {
         load()
-        if (!folders.contains(bookmark.folder)) folders.add(bookmark.folder)
+        ensureFolderPath(bookmark.folder)
         val index = bookmarks.indexOfFirst { it.id == bookmark.id }
         if (index >= 0) bookmarks[index] = bookmark else bookmarks.add(bookmark)
         save()
@@ -156,9 +156,69 @@ object BookmarksRepository {
         return bookmarks.firstOrNull { it.url == url }
     }
 
-    fun bookmarksIn(folder: String): List<Bookmark> {
+    fun bookmarksIn(folder: String): List<Bookmark> = sortedIn(folder)
+
+    /** Bookmarks of one folder, ordered by that folder's sort mode. */
+    fun sortedIn(folder: String): List<Bookmark> {
         load()
-        return bookmarks.filter { it.folder == folder }.sortedBy { it.createdAt }
+        val clean = normalizePath(folder)
+        val list = bookmarks.filter { it.folder.equals(clean, true) }
+        return applySort(list, UiPrefs.sortMode(clean))
+    }
+
+    fun applySort(list: List<Bookmark>, mode: String): List<Bookmark> = when (mode) {
+        UiPrefs.SORT_AZ -> list.sortedBy { it.title.ifBlank { it.url }.lowercase() }
+        UiPrefs.SORT_ZA -> list.sortedByDescending { it.title.ifBlank { it.url }.lowercase() }
+        UiPrefs.SORT_NEW -> list.sortedByDescending { it.createdAt }
+        UiPrefs.SORT_OLD -> list.sortedBy { it.createdAt }
+        else -> list.sortedWith(compareBy({ it.order }, { it.createdAt }))
+    }
+
+    /** Saves a manual order (drag and drop) and switches the folder to manual. */
+    fun reorderFolder(folder: String, orderedIds: List<String>) {
+        load()
+        var next = 0L
+        orderedIds.forEach { id ->
+            val bookmark = bookmarks.firstOrNull { it.id == id }
+            if (bookmark != null) bookmark.order = next++
+        }
+        UiPrefs.setSortMode(folder, UiPrefs.SORT_MANUAL)
+        save()
+    }
+
+    /** Bookmarks of a folder and of every folder below it. */
+    fun bookmarksUnder(folder: String): List<Bookmark> {
+        load()
+        val clean = normalizePath(folder)
+        if (clean.isBlank()) return bookmarks.toList()
+        val prefix = "$clean/"
+        return bookmarks.filter { it.folder.equals(clean, true) || it.folder.startsWith(prefix, true) }
+    }
+
+    fun deleteMany(ids: Collection<String>): Int {
+        load()
+        if (ids.isEmpty()) return 0
+        val before = bookmarks.size
+        bookmarks.removeAll { ids.contains(it.id) }
+        val removed = before - bookmarks.size
+        if (removed > 0) save()
+        return removed
+    }
+
+    fun moveMany(ids: Collection<String>, folder: String): Int {
+        load()
+        val clean = normalizePath(folder).ifBlank { FOLDER_SPEED_DIAL }
+        ensureFolderPath(clean)
+        var moved = 0
+        ids.forEach { id ->
+            val bookmark = bookmarks.firstOrNull { it.id == id }
+            if (bookmark != null) {
+                bookmark.folder = clean
+                moved++
+            }
+        }
+        if (moved > 0) save()
+        return moved
     }
 
     fun search(query: String): List<Bookmark> {
@@ -179,33 +239,171 @@ object BookmarksRepository {
         return ordered
     }
 
-    fun addFolder(name: String): Boolean {
+    /** Folders that are shown as chips on the homepage (top level only). */
+    fun topLevelFolders(): List<String> {
+        load()
+        return allFolders().filter { !it.contains('/') }
+    }
+
+    fun normalizePath(path: String): String =
+        path.split('/').map { it.trim() }.filter { it.isNotEmpty() }.joinToString("/")
+
+    fun parentOf(path: String): String {
+        val clean = normalizePath(path)
+        if (!clean.contains('/')) return ""
+        return clean.substringBeforeLast('/')
+    }
+
+    fun labelOf(path: String): String {
+        val clean = normalizePath(path)
+        if (!clean.contains('/')) return clean
+        return clean.substringAfterLast('/')
+    }
+
+    fun folderExists(path: String): Boolean {
+        load()
+        val clean = normalizePath(path)
+        return folders.any { it.equals(clean, true) }
+    }
+
+    /** Adds every missing level of a path, e.g. "Work/Design/Logos". */
+    fun ensureFolderPath(path: String) {
+        load()
+        val clean = normalizePath(path)
+        if (clean.isEmpty()) return
+        var current = ""
+        var changed = false
+        clean.split('/').forEach { segment ->
+            current = if (current.isEmpty()) segment else "$current/$segment"
+            if (folders.none { it.equals(current, true) }) {
+                folders.add(current)
+                changed = true
+            }
+        }
+        if (changed) save()
+    }
+
+    /** Folders directly inside [parent] ("" means the root). */
+    fun childFolders(parent: String): List<String> {
+        load()
+        val base = normalizePath(parent)
+        val result = ArrayList<String>()
+        if (base.isEmpty()) {
+            listOf(FOLDER_SPEED_DIAL, FOLDER_BAR).forEach { result.add(it) }
+            folders.filter { !it.contains('/') && it != FOLDER_SPEED_DIAL && it != FOLDER_BAR }
+                .sorted()
+                .forEach { result.add(it) }
+            return result
+        }
+        val prefix = "$base/"
+        folders.filter { it.startsWith(prefix, true) }
+            .map { prefix + it.substring(prefix.length).substringBefore('/') }
+            .distinct()
+            .sorted()
+            .forEach { result.add(it) }
+        return result
+    }
+
+    fun countIn(folder: String): Int {
+        load()
+        val clean = normalizePath(folder)
+        return bookmarks.count { it.folder.equals(clean, true) }
+    }
+
+    fun addFolder(name: String): Boolean = createFolder("", name) != null
+
+    /** Creates a folder inside [parent]; returns the new path or null. */
+    fun createFolder(parent: String, name: String): String? {
         load()
         val clean = name.trim()
-        if (clean.isEmpty() || folders.any { it.equals(clean, true) }) return false
-        folders.add(clean)
+        if (clean.isEmpty() || clean.contains('/')) return null
+        val base = normalizePath(parent)
+        val path = if (base.isEmpty()) clean else "$base/$clean"
+        if (folders.any { it.equals(path, true) }) return null
+        ensureFolderPath(path)
+        return path
+    }
+
+    fun renameFolder(oldName: String, newName: String): Boolean = renameFolderPath(oldName, newName)
+
+    fun renameFolderPath(path: String, newName: String): Boolean {
+        load()
+        val clean = normalizePath(path)
+        if (clean.isEmpty() || clean == FOLDER_SPEED_DIAL || clean == FOLDER_BAR) return false
+        val name = newName.trim()
+        if (name.isEmpty() || name.contains('/')) return false
+        val parent = parentOf(clean)
+        val target = if (parent.isEmpty()) name else "$parent/$name"
+        if (folders.any { it.equals(target, true) && !it.equals(clean, true) }) return false
+        val oldPrefix = "$clean/"
+        val newPrefix = "$target/"
+        val descendants = folders.filter { it.startsWith(oldPrefix, true) }
+        descendants.forEach { folder ->
+            val moved = newPrefix + folder.substring(oldPrefix.length)
+            if (folders.none { it.equals(moved, true) }) folders.add(moved)
+        }
+        descendants.forEach { folders.remove(it) }
+        val index = folders.indexOfFirst { it.equals(clean, true) }
+        if (index >= 0) folders[index] = target else folders.add(target)
+        bookmarks.forEach { bookmark ->
+            if (bookmark.folder.equals(clean, true)) {
+                bookmark.folder = target
+            } else if (bookmark.folder.startsWith(oldPrefix, true)) {
+                bookmark.folder = newPrefix + bookmark.folder.substring(oldPrefix.length)
+            }
+        }
         save()
         return true
     }
 
-    fun renameFolder(oldName: String, newName: String): Boolean {
+    fun deleteFolder(name: String): Boolean = deleteFolderTree(name)
+
+    /** Deletes a folder, everything inside it and its nested folders. */
+    fun deleteFolderTree(path: String): Boolean {
         load()
-        val clean = newName.trim()
-        if (clean.isEmpty() || oldName == FOLDER_SPEED_DIAL) return false
-        if (folders.any { it.equals(clean, true) && !it.equals(oldName, true) }) return false
-        val index = folders.indexOfFirst { it.equals(oldName, true) }
-        if (index < 0) return false
-        folders[index] = clean
-        bookmarks.filter { it.folder.equals(oldName, true) }.forEach { it.folder = clean }
+        val clean = normalizePath(path)
+        if (clean.isEmpty() || clean == FOLDER_SPEED_DIAL || clean == FOLDER_BAR) return false
+        val prefix = "$clean/"
+        if (folders.none { it.equals(clean, true) || it.startsWith(prefix, true) }) return false
+        folders.removeAll { it.equals(clean, true) || it.startsWith(prefix, true) }
+        bookmarks.forEach { bookmark ->
+            if (bookmark.folder.equals(clean, true) || bookmark.folder.startsWith(prefix, true)) {
+                bookmark.folder = FOLDER_SPEED_DIAL
+            }
+        }
         save()
         return true
     }
 
-    fun deleteFolder(name: String): Boolean {
+    /** Moves a folder (with everything inside it) under another folder. */
+    fun moveFolder(path: String, newParent: String): Boolean {
         load()
-        if (name == FOLDER_SPEED_DIAL) return false
-        folders.removeAll { it.equals(name, true) }
-        bookmarks.filter { it.folder.equals(name, true) }.forEach { it.folder = FOLDER_SPEED_DIAL }
+        val clean = normalizePath(path)
+        if (clean.isEmpty() || clean == FOLDER_SPEED_DIAL || clean == FOLDER_BAR) return false
+        val parent = normalizePath(newParent)
+        if (parent == clean || parent.startsWith("$clean/", true)) return false
+        val name = labelOf(clean)
+        val target = if (parent.isEmpty()) name else "$parent/$name"
+        if (target.equals(clean, true)) return false
+        if (folders.any { it.equals(target, true) }) return false
+        ensureFolderPath(parent)
+        val oldPrefix = "$clean/"
+        val newPrefix = "$target/"
+        val descendants = folders.filter { it.startsWith(oldPrefix, true) }
+        descendants.forEach { folder ->
+            val moved = newPrefix + folder.substring(oldPrefix.length)
+            if (folders.none { it.equals(moved, true) }) folders.add(moved)
+        }
+        descendants.forEach { folders.remove(it) }
+        val index = folders.indexOfFirst { it.equals(clean, true) }
+        if (index >= 0) folders[index] = target else folders.add(target)
+        bookmarks.forEach { bookmark ->
+            if (bookmark.folder.equals(clean, true)) {
+                bookmark.folder = target
+            } else if (bookmark.folder.startsWith(oldPrefix, true)) {
+                bookmark.folder = newPrefix + bookmark.folder.substring(oldPrefix.length)
+            }
+        }
         save()
         return true
     }
@@ -213,8 +411,9 @@ object BookmarksRepository {
     fun moveToFolder(bookmarkId: String, folder: String): Boolean {
         load()
         val bookmark = bookmarks.firstOrNull { it.id == bookmarkId } ?: return false
-        if (!folders.contains(folder)) folders.add(folder)
-        bookmark.folder = folder
+        val clean = normalizePath(folder).ifBlank { FOLDER_SPEED_DIAL }
+        ensureFolderPath(clean)
+        bookmark.folder = clean
         save()
         return true
     }

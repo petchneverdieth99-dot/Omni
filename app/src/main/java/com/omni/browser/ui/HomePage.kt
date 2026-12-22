@@ -192,7 +192,13 @@ class HomePageView @JvmOverloads constructor(
         searchField.background = null
         searchField.setTextColor(if (ThemeManager.isNight()) Color.WHITE else 0xFF111111.toInt())
         searchField.setHintTextColor(if (ThemeManager.isNight()) 0xFF8A93A6.toInt() else 0xFF6B7280.toInt())
+        searchField.isFocusableInTouchMode = true
+        searchField.isCursorVisible = true
         searchField.imeOptions = EditorInfo.IME_ACTION_GO
+        searchField.setOnClickListener { openKeyboard() }
+        searchField.setOnFocusChangeListener { _, hasFocus ->
+            if (hasFocus) openKeyboard()
+        }
         searchField.inputType = android.text.InputType.TYPE_CLASS_TEXT or
             android.text.InputType.TYPE_TEXT_VARIATION_URI
         searchField.setOnEditorActionListener { textView, actionId, _ ->
@@ -225,6 +231,31 @@ class HomePageView @JvmOverloads constructor(
         return card
     }
 
+    /** Opens the keyboard for the homepage search box (first tap included). */
+    private fun openKeyboard() {
+        try {
+            searchField.requestFocus()
+            val manager = context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
+                as android.view.inputmethod.InputMethodManager
+            manager.showSoftInput(
+                searchField,
+                android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT
+            )
+            searchField.postDelayed({
+                try {
+                    manager.showSoftInput(
+                        searchField,
+                        android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT
+                    )
+                } catch (t: Throwable) {
+                    // ignore
+                }
+            }, 220L)
+        } catch (t: Throwable) {
+            // ignore: a missing IME must not break the homepage
+        }
+    }
+
     private fun submitSearch(text: String) {
         val value = text.trim()
         if (value.isEmpty()) return
@@ -245,7 +276,7 @@ class HomePageView @JvmOverloads constructor(
         chips.orientation = LinearLayout.HORIZONTAL
         strip.addView(chips)
 
-        BookmarksRepository.allFolders().forEach { folder ->
+        BookmarksRepository.topLevelFolders().forEach { folder ->
             val chip = TextView(context)
             chip.text = folder
             chip.textSize = 12.5f

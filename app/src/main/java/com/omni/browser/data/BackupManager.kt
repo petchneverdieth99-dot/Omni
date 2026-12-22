@@ -39,7 +39,8 @@ object BackupManager {
         "notes.json",
         "downloads.json",
         "zoom.json",
-        "site_apps.json"
+        "site_apps.json",
+        "uiprefs.json"
     )
 
     fun snapshot(): JSONObject {
@@ -76,7 +77,7 @@ object BackupManager {
         return JSONObject().apply {
             put("format", FORMAT)
             put("version", VERSION)
-            put("app", "Omni Browser 2.0")
+            put("app", "Omni Browser 3.0")
             put("createdAt", System.currentTimeMillis())
             put("data", data)
         }

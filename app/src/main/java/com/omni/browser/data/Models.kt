@@ -69,7 +69,8 @@ data class Bookmark(
     var description: String = "",
     var nickname: String = "",
     var folder: String = "Speed dial",
-    var createdAt: Long = 0L
+    var createdAt: Long = 0L,
+    var order: Long = 0L
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -79,6 +80,7 @@ data class Bookmark(
         put("nickname", nickname)
         put("folder", folder)
         put("createdAt", createdAt)
+        put("order", order)
     }
 
     /** Text used by bookmark search: title, url, nickname and notes. */
@@ -93,7 +95,8 @@ data class Bookmark(
             description = o.optString("description"),
             nickname = o.optString("nickname"),
             folder = o.optString("folder", "Speed dial").ifBlank { "Speed dial" },
-            createdAt = o.optLong("createdAt", 0L)
+            createdAt = o.optLong("createdAt", 0L),
+            order = o.optLong("order", 0L)
         )
     }
 }

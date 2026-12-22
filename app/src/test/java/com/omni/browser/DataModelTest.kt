@@ -92,10 +92,13 @@ class DataModelTest {
 
     @Test
     fun translatorBuildsPercentageEncodedLinks() {
-        val page = Translator.pageUrl("https://example.com/a b", "th")
-        assertTrue(page.startsWith("https://translate.google.com/translate?"))
-        assertTrue(page.contains("tl=th"))
-        assertTrue(page.contains("https%3A%2F%2Fexample.com%2Fa+b"))
+        val page = Translator.pageUrl("https://example.com/a/b?q=1", "th")
+        assertTrue(page.startsWith("https://example-com.translate.goog/a/b"))
+        assertTrue(page.contains("_x_tr_tl=th"))
+        assertTrue(page.contains("q=1"))
+        assertTrue(Translator.pageUrl("https://danbooru.donmai.us/posts", "th")
+            .startsWith("https://danbooru-donmai-us.translate.goog/posts"))
+        assertTrue(Translator.legacyPageUrl("https://example.com/a b", "th").contains("tl=th"))
         assertTrue(Translator.textUrl("hi there", "en").contains("hi+there"))
         assertTrue(Translator.imageUrl("https://example.com/i.png").contains("uploadbyurl"))
         assertTrue(Translator.dictionaryUrl("omni", "en").contains("define+omni"))
@@ -111,5 +114,42 @@ class DataModelTest {
     fun languageLabelsFallBackToTheCode() {
         assertEquals("Thai", Translator.labelFor("th"))
         assertEquals("xx", Translator.labelFor("xx"))
+    }
+
+    @Test
+    fun bookmarkOrderSurvivesJson() {
+        val bookmark = Bookmark(id = "b2", url = "https://example.com", title = "Example", order = 7L)
+        val restored = Bookmark.fromJson(JSONObject(bookmark.toJson().toString()))
+        assertEquals(7L, restored.order)
+    }
+
+    @Test
+    fun manualSortUsesTheStoredOrder() {
+        val first = Bookmark(id = "a", url = "https://a.example", title = "B title", order = 2L)
+        val second = Bookmark(id = "b", url = "https://b.example", title = "A title", order = 1L)
+        val manual = com.omni.browser.data.BookmarksRepository.applySort(
+            listOf(first, second),
+            com.omni.browser.data.UiPrefs.SORT_MANUAL
+        )
+        assertEquals(listOf("b", "a"), manual.map { it.id })
+        val az = com.omni.browser.data.BookmarksRepository.applySort(
+            listOf(first, second),
+            com.omni.browser.data.UiPrefs.SORT_AZ
+        )
+        assertEquals(listOf("b", "a"), az.map { it.id })
+        val za = com.omni.browser.data.BookmarksRepository.applySort(
+            listOf(first, second),
+            com.omni.browser.data.UiPrefs.SORT_ZA
+        )
+        assertEquals(listOf("a", "b"), za.map { it.id })
+    }
+
+    @Test
+    fun nestedFolderPathsAreNormalised() {
+        val repository = com.omni.browser.data.BookmarksRepository
+        assertEquals("Work/Design/Logos", repository.normalizePath(" Work / Design /Logos "))
+        assertEquals("Work/Design", repository.parentOf("Work/Design/Logos"))
+        assertEquals("Logos", repository.labelOf("Work/Design/Logos"))
+        assertEquals("", repository.parentOf("Work"))
     }
 }

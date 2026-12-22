@@ -129,8 +129,8 @@ jobs:
       - name: Collect APKs
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/release/*.apk dist/OmniBrowser-2.0.1-release.apk
-          cp app/build/outputs/apk/debug/*.apk dist/OmniBrowser-2.0.1-debug.apk
+          cp app/build/outputs/apk/release/*.apk dist/OmniBrowser-3.0-release.apk
+          cp app/build/outputs/apk/debug/*.apk dist/OmniBrowser-3.0-debug.apk
           ls -lh dist
 
       - name: Upload build artifact
@@ -144,12 +144,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v2.0.1"
+          TAG="v3.0.0"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/*.apk --clobber
           else
             gh release create "$TAG" dist/*.apk \
-              --title "Omni Browser 2.0.1 - crash fix" \
+              --title "Omni Browser 3.0" \
               --notes-file RELEASE_NOTES.md \
               --target "$GITHUB_SHA"
           fi

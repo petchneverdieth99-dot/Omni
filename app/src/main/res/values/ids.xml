@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Ids for views the tab switcher builds in code. -->
+    <item name="groupDot" type="id" />
+    <item name="groupAdd" type="id" />
+    <item name="tabCard" type="id" />
+    <item name="tabPreview" type="id" />
+    <item name="tabIcon" type="id" />
+    <item name="tabClose" type="id" />
+    <item name="bookmarkCard" type="id" />
+</resources>

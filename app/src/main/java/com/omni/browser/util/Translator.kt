@@ -26,9 +26,41 @@ object Translator {
     fun labelFor(code: String): String =
         LANGUAGES.firstOrNull { it.first == code }?.second ?: code
 
+    /**
+     * Page translation that actually works inside a WebView.
+     *
+     * `translate.google.com/translate?u=...` is the old redirector: it needs a
+     * desktop cookie jar and now answers with the "unusual traffic" captcha.
+     * The proxy host Google itself uses for translated pages
+     * (`example-com.translate.goog/path`) serves the already translated HTML,
+     * so it renders normally here.
+     */
     fun pageUrl(url: String, target: String): String {
         if (url.isBlank() || !url.startsWith("http")) return url
         if (url.contains("translate.goog")) return url
+        return try {
+            val uri = java.net.URI(url)
+            val host = uri.host
+            if (host.isNullOrBlank()) return legacyPageUrl(url, target)
+            val proxyHost = host.replace("-", "--").replace(".", "-") + ".translate.goog"
+            val path = uri.rawPath?.takeIf { it.isNotBlank() } ?: "/"
+            val query = uri.rawQuery
+            val builder = StringBuilder("https://").append(proxyHost).append(path)
+            if (!query.isNullOrBlank()) {
+                builder.append('?').append(query).append('&')
+            } else {
+                builder.append('?')
+            }
+            builder.append("_x_tr_sl=auto&_x_tr_tl=").append(target)
+            builder.append("&_x_tr_hl=").append(target)
+            builder.toString()
+        } catch (t: Throwable) {
+            legacyPageUrl(url, target)
+        }
+    }
+
+    /** Kept for pages whose host cannot be parsed into a proxy domain. */
+    fun legacyPageUrl(url: String, target: String): String {
         val encoded = URLEncoder.encode(url, "UTF-8")
         return "https://translate.google.com/translate?sl=auto&tl=$target&u=$encoded"
     }

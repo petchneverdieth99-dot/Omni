@@ -250,6 +250,78 @@ object TabsRepository {
         return null
     }
 
+    /** Moves a tab to another position inside its own group (tab strip drag). */
+    fun moveTabInGroup(tabId: String, targetIndex: Int): Boolean {
+        load()
+        val tab = tabs.firstOrNull { it.id == tabId } ?: return false
+        val siblings = tabs.filter { it.groupId == tab.groupId }
+        val from = siblings.indexOfFirst { it.id == tabId }
+        if (from < 0) return false
+        val to = targetIndex.coerceIn(0, siblings.size - 1)
+        if (to == from) return false
+        val reordered = siblings.toMutableList()
+        reordered.add(to, reordered.removeAt(from))
+        var cursor = 0
+        for (index in tabs.indices) {
+            if (tabs[index].groupId == tab.groupId) {
+                tabs[index] = reordered[cursor]
+                cursor++
+            }
+        }
+        save()
+        return true
+    }
+
+    /** Moves a tab next to another tab, switching groups when needed. */
+    fun moveTabNextTo(tabId: String, targetId: String): String? {
+        load()
+        val tab = tabs.firstOrNull { it.id == tabId } ?: return "Tab not found"
+        val target = tabs.firstOrNull { it.id == targetId } ?: return "Tab not found"
+        if (tab.id == target.id) return "Same tab"
+        val source = group(tab.groupId)
+        val destination = group(target.groupId) ?: return "Target group not found"
+        if (source?.locked == true) return "Source group “${source.name}” is locked"
+        if (destination.locked) return "Target group “${destination.name}” is locked"
+        tab.groupId = target.groupId
+        tab.updatedAt = System.currentTimeMillis()
+        tabs.remove(tab)
+        val index = tabs.indexOfFirst { it.id == target.id }
+        if (index >= 0) tabs.add(index + 1, tab) else tabs.add(tab)
+        if (activeTabId == tab.id) activeGroupId = tab.groupId
+        save()
+        return null
+    }
+
+    /** Merges every tab of [sourceId] into [targetId] and drops the empty group. */
+    fun mergeGroups(sourceId: String, targetId: String): String? {
+        load()
+        if (sourceId == targetId) return "Same group"
+        val source = group(sourceId) ?: return "Group not found"
+        val target = group(targetId) ?: return "Group not found"
+        if (source.locked || target.locked) return "A locked group cannot be merged"
+        tabs.filter { it.groupId == sourceId }.forEach { it.groupId = targetId }
+        groups.remove(source)
+        if (activeGroupId == sourceId) activeGroupId = targetId
+        save()
+        return null
+    }
+
+    /** Recreates a tab that was just closed (undo). */
+    fun restoreTab(groupId: String, url: String, title: String): BrowserTab {
+        load()
+        val group = group(groupId) ?: ensureDefaultGroup()
+        val tab = BrowserTab(
+            id = newId(),
+            groupId = group.id,
+            url = url,
+            title = title,
+            updatedAt = System.currentTimeMillis()
+        )
+        tabs.add(tab)
+        save()
+        return tab
+    }
+
     fun selectTab(tabId: String): Boolean {
         val tab = tab(tabId) ?: return false
         activeTabId = tab.id

@@ -1,3 +1,92 @@
+# Omni Browser 3.0
+
+Version 3.0 fixes the four things that made the browser hard to live with, and
+rebuilds the tabs, the tab switcher, the bookmark manager and the context menu.
+
+## 1. Fixes
+
+- **Sign-in on YouTube, TikTok, WTR-Lab and friends.** The WebView used to send
+  its default user agent, which contains the `; wv` token and `Version/4.0`.
+  Google reads exactly those tokens and answers with "this browser or app may not
+  be secure". Omni now always sends a normal Chrome for Android user agent, keeps
+  cookies and third-party cookies on, enables DOM storage and database storage,
+  and allows popups, so normal login forms work. Camera and microphone requests
+  (selfie checks, video upload) now ask you once and then really work — before
+  they were denied silently. If a Google page still insists, the right sidebar
+  has **Open in another browser**.
+- **Keyboard.** The keyboard is now opened explicitly for the address bar, for
+  the homepage search box and for the first tap on any input inside a page. The
+  window also asks for `adjustResize`, and the first tap in a page is no longer
+  eaten by focusing the WebView.
+- **Translate.** Page translation now uses the `…translate.goog` proxy that
+  Google itself serves translated pages from, instead of the old
+  `translate.google.com/translate?u=` redirector that returns the captcha page.
+  The translate panel still offers text, image and dictionary translation.
+- **"Our systems have detected unusual traffic".** That captcha comes from the
+  WebView fingerprint (user agent + missing cookies). With the Chrome user agent
+  and the cookie/storage settings above, Google search behaves like a normal
+  browser; if a page still challenges, use **Open in another browser**.
+
+## 2. Tabs
+
+- Closing a tab now shows **Closed “… ” · UNDO** — one tap puts the tab back in
+  its own group.
+- **Press and hold a tab chip for 500 ms, then drag it left or right** to change
+  the tab order. The order is saved.
+- Every tab chip shows the **real site favicon** on the left, captured from the
+  page itself (no third-party favicon service).
+
+## 3. Tab switcher
+
+- Tabs and groups are laid out in a **four column grid**.
+- Every tab card shows a **preview of the page** (captured when you leave the
+  tab), the **site favicon** top left and a **× close button** top right.
+- Group headers show the colour, the name, the tab count and buttons to add a tab
+  or open the group menu (rename, lock, merge into another group, close all).
+- **Drag a tab card** onto another tab: inside a group it reorders, onto a single
+  tab of another group it creates a new group with both tabs, onto a bigger group
+  it moves the tab there.
+
+## 4. Bookmarks
+
+- The manager is a **four column grid like a file explorer**, with folder tiles
+  and bookmark tiles that carry the site favicon.
+- **Real folder nesting**: a folder can live inside a folder ("Work/Design/Logos"),
+  created with **New folder inside** on a folder tile.
+- Drag and drop: a bookmark dropped on a folder moves into it, a folder dropped on
+  a folder becomes its child, and a bookmark dropped on a bookmark sets the manual
+  order.
+- **Sorting per folder**: A → Z, Z → A, newest first, oldest first or manual.
+- **Bulk selection**: select all or use the ⋮ menu on a tile, then Delete or Move
+  the whole selection to another folder in one go.
+
+## 5. History panel
+
+- Long-press a visit or a recently closed tab to start a selection, then
+  **Delete** the selection. **Select all**, **Clear history** and
+  **Clear closed tabs** are still one tap away.
+
+## 6. Context menu (press and hold for 500 ms on a page)
+
+- Links: **Open in new tab (background)**, **Open in new tab and switch**,
+  **Open in new tab in this group**, **Preview page**, **Copy link address**,
+  **Copy link text**.
+- Images: **Download image**, open the image in a new tab, copy the image address,
+  translate the text inside the image.
+- Text: **Copy selected text**, search for the selection.
+
+## 7. Back and forward
+
+- **Press and hold back or forward for 500 ms** and a list of the recent pages of
+  that tab pops up, so you can jump several steps at once instead of tapping
+  one step at a time.
+
+Version code 4, version name 3.0, same signing key, so it installs straight over
+2.0.1 and keeps every tab, bookmark and setting. Settings → Local data →
+**Last crash log** still records anything that goes wrong.
+
+---
+
 # Omni Browser 2.0.1 — crash fix
 
 This release fixes the crash that made the app close right after it opened, and
