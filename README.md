@@ -86,8 +86,8 @@ CI (`.github/workflows/build.yml`) runs on every branch push:
 1. `tools/rules-test` — the jsdom suite for the page scripts.
 2. `:app:testDebugUnitTest`, `:app:assembleDebug`, `:app:assembleRelease`.
 3. APK inspection (signature, badging, contents) written to `BUILD_INFO.md`.
-4. Release upload: the `v2.0.0` release gets `OmniBrowser-2.0-release.apk` and
-   `OmniBrowser-2.0-debug.apk`.
+4. Release upload: the `v2.0.1` release gets `OmniBrowser-2.0.1-release.apk` and
+   `OmniBrowser-2.0.1-debug.apk` (installs over 2.0 with the same signing key).
 
 `keystore/omni-release.jks` is committed on purpose so that every build of the
 same version line can upgrade the previous install.
