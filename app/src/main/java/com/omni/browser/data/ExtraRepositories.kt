@@ -254,6 +254,12 @@ object DownloadsRepository {
         Store.write(FILE, array.toString())
     }
 
+    fun reload() {
+        entries.clear()
+        loaded = false
+        load()
+    }
+
     fun add(url: String, fileName: String, mimeType: String, downloadId: Long): DownloadEntry {
         load()
         val entry = DownloadEntry(

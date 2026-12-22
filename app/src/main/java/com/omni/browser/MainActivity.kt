@@ -656,7 +656,7 @@ class MainActivity : BaseActivity() {
                 LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { marginEnd = Ui.dp(this, 4f) }
+                ).apply { marginEnd = Ui.dp(this@MainActivity, 4f) }
             )
         }
         val more = TextView(this)
