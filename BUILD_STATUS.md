@@ -6,8 +6,9 @@ the Actions tab so the commit list no longer shows stale red marks; the causes
 and fixes are recorded below so nothing is lost.
 
 Current state: **green** — `:app:testDebugUnitTest`, the jsdom page-script suite,
-`:app:assembleDebug`, `:app:assembleRelease` (R8), the R8 keep-check, APK
-inspection and the release upload all pass on the branch tip (latest: 4.1, run 30,
+`:app:assembleDebug`, `:app:assembleRelease` (R8), the R8 keep-check
+(`keep-check.md`), APK inspection and the release upload all pass on the branch
+tip (latest: 4.1, run 32,
 release [v4.1.0](https://github.com/petchneverdieth99-dot/Omni/releases/tag/v4.1.0)).
 
 | Commit | What failed | Root cause | Fixed by |
@@ -48,6 +49,7 @@ tab for the same reason as the earlier ones.
 | Commit | What failed | Root cause | Fixed by |
 | --- | --- | --- | --- |
 | `4bc857d` 4.1 cyberpunk theme | nothing — first 4.1 run was green | R8 is enabled for the first time, so the workflow gained a keep-check that greps the release `classes.dex` for the entry-point classes and the filter asset | run 30 (`51178716912`) |
+| `8a128f3` 4.1 icon + keep-check | `Check R8 kept the entry points` | the list included `WebPanelHost`, an internal class that R8 is free to rename (only classes the framework instantiates by name must survive) and the step printed nothing, because Actions logs are unreadable from this environment | `bf0eeb5` — the check now lists exactly the framework-instantiated classes, writes `keep-check.md` (committed) and only then fails; run 32 (`51181841970`) is green with every class `ok` |
 
 Release `v4.1.0`: `OmniBrowser-4.1-release.apk` **1,739,904 B** (was 5,356,553 B in
 4.0 — R8 + resource shrinking + `en`/`th` only) and `OmniBrowser-4.1-debug.apk`
