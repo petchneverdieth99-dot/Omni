@@ -130,26 +130,43 @@ jobs:
 
       - name: Check R8 kept the entry points
         run: |
+          # R8 is enabled for the release build, so prove that the classes the
+          # framework instantiates by name survived shrinking, and that the
+          # filter asset is still inside the APK.
           APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
           unzip -p "$APK" classes.dex > /tmp/classes.dex
-          STATUS=0
-          for name in OmniApp MainActivity BaseActivity HomePageView TabStripView TabsActivity BookmarksActivity SettingsActivity WebPanelHost; do
+          : > /tmp/keep.txt
+          MISSING=""
+          for name in OmniApp MainActivity BaseActivity HomePageView TabStripView TabsActivity BookmarksActivity SettingsActivity FiltersActivity ExtensionsActivity; do
             if grep -a -q "com/omni/browser.*$name" /tmp/classes.dex; then
-              echo "keep-check ok: $name"
+              echo "ok       $name" >> /tmp/keep.txt
             else
-              echo "keep-check FAILED: $name was renamed or removed by R8"
-              STATUS=1
+              echo "MISSING  $name" >> /tmp/keep.txt
+              MISSING="$MISSING $name"
             fi
           done
-          for asset in assets/filters/omni-base.txt; do
-            if unzip -l "$APK" | grep -q "$asset"; then
-              echo "asset ok: $asset"
-            else
-              echo "asset FAILED: $asset missing from the APK"
-              STATUS=1
-            fi
-          done
-          exit $STATUS
+          if unzip -l "$APK" | grep -q "assets/filters/omni-base.txt"; then
+            echo "ok       assets/filters/omni-base.txt" >> /tmp/keep.txt
+          else
+            echo "MISSING  assets/filters/omni-base.txt" >> /tmp/keep.txt
+            MISSING="$MISSING filters-asset"
+          fi
+          cat /tmp/keep.txt
+          {
+            echo "# R8 keep-check (run $GITHUB_RUN_NUMBER)"
+            echo
+            echo '```'
+            cat /tmp/keep.txt
+            echo '```'
+          } > keep-check.md
+          git add -f keep-check.md
+          git commit -m "chore: r8 keep-check [skip ci]" > /dev/null 2>&1 || true
+          git pull --rebase origin "${GITHUB_REF_NAME}" > /dev/null 2>&1 || true
+          git push origin "HEAD:${GITHUB_REF_NAME}" > /dev/null 2>&1 || echo "could not push keep-check"
+          if [ -n "$MISSING" ]; then
+            echo "missing:$MISSING"
+            exit 1
+          fi
 
       - name: Collect APKs
         run: |
