@@ -75,7 +75,7 @@ object EditorScript {
         var sel = node.tagName.toLowerCase();
         if (node.className && typeof node.className === 'string') {
           var cls = node.className.trim().split(/\s+/).filter(function (c) {
-            return c && c.indexOf('__omni') !== 0;
+            return c && c.indexOf('__omni') !== 0 && /^[A-Za-z_-][A-Za-z0-9_-]*$/.test(c);
           }).slice(0, 2);
           for (var i = 0; i < cls.length; i++) { sel += '.' + cls[i]; }
         }

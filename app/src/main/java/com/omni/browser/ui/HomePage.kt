@@ -159,13 +159,15 @@ class HomePageView @JvmOverloads constructor(
         column.orientation = LinearLayout.VERTICAL
         column.gravity = Gravity.CENTER_HORIZONTAL
         val hour = TextView(context)
-        hour.text = android.text.format.DateFormat.format("HH:mm", System.currentTimeMillis()) as String
+        hour.text = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+            .format(java.util.Date())
         hour.textSize = 40f
         hour.setTextColor(foreground)
         hour.setTypeface(hour.typeface, android.graphics.Typeface.BOLD)
         column.addView(hour)
         val date = TextView(context)
-        date.text = android.text.format.DateFormat.format("EEEE, d MMMM", System.currentTimeMillis()) as String
+        date.text = java.text.SimpleDateFormat("EEEE, d MMMM", java.util.Locale.getDefault())
+            .format(java.util.Date())
         date.textSize = 12f
         date.alpha = 0.75f
         date.setTextColor(foreground)
