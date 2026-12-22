@@ -606,6 +606,16 @@ class MainActivity : BaseActivity() {
     }
 
     private fun updateChrome() {
+        try {
+            applyChrome()
+        } catch (t: Throwable) {
+            // Chrome state is cosmetic: a bad bookmark or zoom entry must not
+            // take the whole browser down.
+            android.util.Log.e("OmniChrome", "updateChrome failed", t)
+        }
+    }
+
+    private fun applyChrome() {
         val tab = TabsRepository.activeTab()
         val url = tab?.url ?: ""
         if (!urlInput.hasFocus()) {

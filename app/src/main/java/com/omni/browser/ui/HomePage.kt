@@ -9,6 +9,7 @@ import android.text.TextUtils
 import android.util.AttributeSet
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -78,8 +79,13 @@ class HomePageView @JvmOverloads constructor(
 
     fun refresh() {
         if (!isAttachedToWindow) return
-        applyBackground()
-        rebuild()
+        try {
+            applyBackground()
+            rebuild()
+        } catch (t: Throwable) {
+            // A single broken tile/background must never take the browser down.
+            android.util.Log.e("OmniHome", "home page rebuild failed", t)
+        }
     }
 
     private fun applyBackground() {
@@ -197,6 +203,10 @@ class HomePageView @JvmOverloads constructor(
                 true
             } else false
         }
+        // The search box is reused across rebuilds so the typed text and the
+        // cursor survive; its old parent has to let go of it first, otherwise
+        // ViewGroup.addView throws "The specified child already has a parent".
+        (searchField.parent as? ViewGroup)?.removeView(searchField)
         card.addView(
             searchField,
             LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {

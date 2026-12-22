@@ -1,6 +1,7 @@
 package com.omni.browser.ui
 
 import com.omni.browser.BaseActivity
+import com.omni.browser.BuildConfig
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -28,6 +29,7 @@ import com.omni.browser.data.SettingsRepository
 import com.omni.browser.data.Store
 import com.omni.browser.data.TabsRepository
 import com.omni.browser.databinding.ActivitySettingsBinding
+import com.omni.browser.util.CrashLog
 import com.omni.browser.util.ThemeManager
 import com.omni.browser.util.Translator
 import com.omni.browser.util.Ui
@@ -246,6 +248,10 @@ class SettingsActivity : BaseActivity() {
 
         content.addView(header("Local data"))
         content.addView(row("Storage used", "${Store.totalSizeBytes() / 1024} KB") { })
+        content.addView(row(
+            "Last crash log",
+            if (CrashLog.has()) "Tap to view or copy the report" else "No crashes recorded"
+        ) { showCrashLog() })
         content.addView(row("Clear cookies and cache", "Signs you out of websites") {
             Ui.confirm(this, "Clear cookies and cache?", "You will be signed out of most websites.", "Clear") {
                 clearBrowsingData()
@@ -263,7 +269,7 @@ class SettingsActivity : BaseActivity() {
 
         content.addView(header("About"))
         content.addView(note(
-            "Omni Browser 0.1 · package com.omni.browser\n\n" +
+            "Omni Browser ${BuildConfig.VERSION_NAME} · package $packageName\n\n" +
                 "Everything you save stays in this app's private storage on this device. " +
                 "Web pages are treated as untrusted: page scripts cannot read your tabs, " +
                 "bookmarks, rules or backups."
@@ -370,7 +376,7 @@ class SettingsActivity : BaseActivity() {
             listOf(
                 "settings.json", "tabs.json", "bookmarks.json", "rules.json",
                 "history.json", "closed_tabs.json", "notes.json", "downloads.json",
-                "zoom.json", "site_apps.json", "notes", "share", "home",
+                "zoom.json", "site_apps.json", "crash.log", "notes", "share", "home",
                 "extensions", "ext_storage", "lists", "extensions_index.json"
             ).forEach { name ->
                 val file = Store.file(name)
@@ -389,6 +395,47 @@ class SettingsActivity : BaseActivity() {
         } catch (t: Throwable) {
             Ui.toast(this, "Reset failed: ${t.message}")
         }
+    }
+
+    private fun showCrashLog() {
+        val log = CrashLog.read()
+        if (log.isBlank()) {
+            Ui.toast(this, "No crashes recorded")
+            return
+        }
+        val view = android.widget.TextView(this).apply {
+            text = log
+            textSize = 10f
+            typeface = android.graphics.Typeface.MONOSPACE
+            setTextIsSelectable(true)
+            setPadding(
+                Ui.dp(this@SettingsActivity, 16f), Ui.dp(this@SettingsActivity, 8f),
+                Ui.dp(this@SettingsActivity, 16f), Ui.dp(this@SettingsActivity, 8f)
+            )
+        }
+        val scroll = android.widget.ScrollView(this).apply { addView(view) }
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("Last crash log")
+            .setView(scroll)
+            .setPositiveButton("Copy") { _, _ ->
+                try {
+                    val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                        as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(
+                        android.content.ClipData.newPlainText("Omni crash log", log)
+                    )
+                    Ui.toast(this, "Crash log copied")
+                } catch (t: Throwable) {
+                    Ui.toast(this, "Could not copy the log")
+                }
+            }
+            .setNeutralButton("Clear") { _, _ ->
+                CrashLog.clear()
+                Ui.toast(this, "Crash log cleared")
+                rebuild()
+            }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     // ------------------------------------------------------------------ views

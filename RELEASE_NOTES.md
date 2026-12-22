@@ -1,3 +1,36 @@
+# Omni Browser 2.0.1 — crash fix
+
+This release fixes the crash that made the app close right after it opened, and
+the crash behind most toolbar and speed-dial buttons.
+
+## What was wrong
+
+The homepage reuses one search box between every rebuild (that is how your typed
+text and the cursor survive when the clock, tabs or bookmarks refresh). On the
+second rebuild the search box was added to a new card while it still belonged to
+the old one, and Android throws
+
+`IllegalStateException: The specified child already has a parent`
+
+for that. Because the homepage is rebuilt on resume and after almost every action
+(add tab, bookmark button, folder chip, Edit, tile menu, zoom, translate…), the
+app died on launch and on any of those buttons.
+
+## What changed
+
+- The homepage now detaches the search box before re-adding it, so every rebuild
+  is safe and the typed text still survives.
+- A failed homepage rebuild is logged instead of killing the browser.
+- New **crash log recorder**: the last stack trace is saved to `crash.log` and can
+  be opened, copied or cleared from **Settings → Local data → Last crash log**.
+- Settings now shows the real version instead of the old 0.1 label.
+
+Version code 3, version name 2.0.1. Installs straight over 2.0 (same signing key,
+your data and tabs are kept). If anything still crashes, open that crash-log row
+and send the copied text — it says exactly which line broke.
+
+---
+
 # Omni Browser 2.0
 
 Omni Browser 2.0 is a ground-up revamp of the browser shell: a Chrome-like new
