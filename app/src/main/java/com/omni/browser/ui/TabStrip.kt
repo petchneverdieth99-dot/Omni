@@ -93,7 +93,7 @@ class TabStripView @JvmOverloads constructor(
 
         val count = TextView(context)
         val tabCount = TabsRepository.tabsIn(group.id).size
-        count.text = if (collapsedGroups.contains(group.id) || !active) " $tabCount" else ""
+        count.text = " $tabCount"
         count.textSize = 11f
         count.setTextColor(if (active) group.color else mutedText())
         chip.addView(count)

@@ -180,6 +180,23 @@ object TabsRepository {
         return tab
     }
 
+    /** Adds a tab right after [afterTabId], so it opens next to the current tab. */
+    fun insertTab(groupId: String, afterTabId: String, url: String, title: String = ""): BrowserTab {
+        load()
+        val group = group(groupId) ?: ensureDefaultGroup()
+        val tab = BrowserTab(
+            id = newId(),
+            groupId = group.id,
+            url = url,
+            title = title,
+            updatedAt = System.currentTimeMillis()
+        )
+        val index = tabs.indexOfFirst { it.id == afterTabId }
+        if (index >= 0) tabs.add(index + 1, tab) else tabs.add(tab)
+        save()
+        return tab
+    }
+
     fun updateTab(id: String, url: String? = null, title: String? = null, touch: Boolean = true) {
         val tab = tab(id) ?: return
         if (url != null) tab.url = url

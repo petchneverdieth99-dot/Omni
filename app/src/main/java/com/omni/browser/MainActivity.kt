@@ -372,11 +372,17 @@ class MainActivity : BaseActivity() {
         }
         btnBack.setOnLongClickListener {
             val view = currentWebView()
-            if (view != null && view.canGoBackOrForward(-5)) {
-                view.goBackOrForward(-5)
-                Ui.toast(this, "Rewound 5 pages")
-            } else if (view != null && view.canGoBack()) {
-                view.goBack()
+            if (view == null) {
+                Ui.toast(this, "Open a page first")
+            } else {
+                val list = view.copyBackForwardList()
+                val steps = list.currentIndex
+                if (steps > 0) {
+                    view.goBackOrForward(-steps)
+                    Ui.toast(this, "Rewound to the first page of this tab")
+                } else {
+                    Ui.toast(this, "Already at the first page")
+                }
             }
             true
         }
@@ -387,11 +393,17 @@ class MainActivity : BaseActivity() {
         }
         btnForward.setOnLongClickListener {
             val view = currentWebView()
-            if (view != null && view.canGoBackOrForward(5)) {
-                view.goBackOrForward(5)
-                Ui.toast(this, "Skipped 5 pages forward")
-            } else if (view != null && view.canGoForward()) {
-                view.goForward()
+            if (view == null) {
+                Ui.toast(this, "Open a page first")
+            } else {
+                val list = view.copyBackForwardList()
+                val steps = list.size - 1 - list.currentIndex
+                if (steps > 0) {
+                    view.goBackOrForward(steps)
+                    Ui.toast(this, "Fast-forwarded to the last page of this tab")
+                } else {
+                    Ui.toast(this, "Already at the last page")
+                }
             }
             true
         }
@@ -715,9 +727,16 @@ class MainActivity : BaseActivity() {
     /** Opens a link outside the current group (a fresh "Home" group). */
     private fun openUrlInNewTab(url: String, outsideGroup: Boolean = false) {
         if (outsideGroup) {
-            val group = TabsRepository.groups.firstOrNull { it.name == "Home" && !it.incognito }
-                ?: TabsRepository.createGroup("Home", Ui.GROUP_COLORS[0])
-            openNewTab(url, group.id)
+            val currentGroupId = TabsRepository.activeGroupId
+            val target = TabsRepository.groups.firstOrNull {
+                it.id != currentGroupId && !it.incognito && !it.locked && it.name == "Home"
+            } ?: TabsRepository.groups.firstOrNull {
+                it.id != currentGroupId && !it.incognito && !it.locked
+            } ?: TabsRepository.createGroup("Home", Ui.GROUP_COLORS[0])
+            val afterId = TabsRepository.activeTabId
+            val tab = TabsRepository.insertTab(target.id, afterId, url, "New tab")
+            TabsRepository.selectTab(tab.id)
+            showTab(tab.id)
             return
         }
         val active = TabsRepository.activeTab()
@@ -950,13 +969,7 @@ class MainActivity : BaseActivity() {
     }
 
     private fun showLens() {
-        Ui.input(this, "Search with Lens", "", "Paste an image address") { value ->
-            if (value.startsWith("http")) {
-                openUrlInNewTab(Translator.imageUrl(value))
-            } else {
-                Ui.toast(this, "Lens needs an image address (https://…)")
-            }
-        }
+        openUrlInNewTab("https://lens.google.com/")
     }
 
     private fun toUrl(input: String): String {
@@ -1819,7 +1832,14 @@ class MainActivity : BaseActivity() {
 
         if (link.isNotBlank()) {
             add("Open in new tab") { openUrlInNewTab(link, outsideGroup = true) }
-            add("Open in new tab in this group") { openNewTab(link) }
+            add("Open in new tab in this group") {
+                val groupId = TabsRepository.activeGroupId.ifBlank {
+                    TabsRepository.ensureDefaultGroup().id
+                }
+                val tab = TabsRepository.insertTab(groupId, TabsRepository.activeTabId, link, "New tab")
+                TabsRepository.selectTab(tab.id)
+                showTab(tab.id)
+            }
             add("Preview page") { PreviewSheet(this, link) { url -> openUrlInNewTab(url) }.show() }
             add("Copy link address") {
                 val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
