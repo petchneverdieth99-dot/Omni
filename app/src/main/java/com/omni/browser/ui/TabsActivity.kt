@@ -18,6 +18,7 @@ import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.omni.browser.BaseActivity
+import com.omni.browser.R
 import com.omni.browser.data.BrowserTab
 import com.omni.browser.data.BookmarksRepository
 import com.omni.browser.data.ChangeBus
