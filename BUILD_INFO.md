@@ -1,9 +1,9 @@
 # Omni APK build info
 
-- commit: `8db85890ddcec9dd8949be44db544eeef50465c0`
-- run: #29
-- built: Tue Dec 22 21:12:34 UTC 2026
-- apk size: 5.2M
+- commit: `4bc857daafc800d43382ac4ac966b6bd10dc7d45`
+- run: #30
+- built: Tue Dec 22 21:54:55 UTC 2026
+- apk size: 1.7M
 
 ## Signature
 ```
@@ -28,7 +28,7 @@ V2 Signer: public key MD5 digest: 4a09eba056c054415a91c3b6530f69c9
 ```
 ## Package
 ```
-package: name='com.omni.browser' versionCode='5' versionName='4.0' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
+package: name='com.omni.browser' versionCode='6' versionName='4.1' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
 minSdkVersion:'26'
 targetSdkVersion:'35'
 uses-permission: name='android.permission.INTERNET'
@@ -38,8 +38,8 @@ uses-permission: name='android.permission.RECORD_AUDIO'
 uses-permission: name='android.permission.WRITE_EXTERNAL_STORAGE' maxSdkVersion='28'
 uses-permission: name='com.omni.browser.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
 application-label:'Omni'
-application-label-af:'Omni'
-application-label-am:'Omni'
+application-label-th:'Omni'
+application-icon-160:'res/BW.xml'
 ```
 ## Contents (first entries)
 ```
@@ -48,21 +48,21 @@ Archive:  app/build/outputs/apk/release/app-release.apk
 ---------  ---------- -----   ----
        56  1981-01-01 01:01   META-INF/com/android/build/gradle/app-metadata.properties
       120  1981-01-01 01:01   META-INF/version-control-info.textproto
-     3394  1981-01-01 01:01   assets/dexopt/baseline.prof
-      242  1981-01-01 01:01   assets/dexopt/baseline.profm
-  9312908  1981-01-01 01:01   classes.dex
-   860656  1981-01-01 01:01   classes2.dex
+     1968  1981-01-01 01:01   assets/dexopt/baseline.prof
+      262  1981-01-01 01:01   assets/dexopt/baseline.profm
+  1820792  1981-01-01 01:01   classes.dex
      6167  1981-01-01 01:01   assets/filters/omni-base.txt
-     1738  1981-01-01 01:01   DebugProbesKt.bin
-        6  1981-01-01 01:01   META-INF/androidx.activity_activity-ktx.version
-        6  1981-01-01 01:01   META-INF/androidx.activity_activity.version
-        6  1981-01-01 01:01   META-INF/androidx.annotation_annotation-experimental.version
-        6  1981-01-01 01:01   META-INF/androidx.appcompat_appcompat-resources.version
-        6  1981-01-01 01:01   META-INF/androidx.appcompat_appcompat.version
-       67  1981-01-01 01:01   META-INF/androidx.arch.core_core-runtime.version
-        6  1981-01-01 01:01   META-INF/androidx.cardview_cardview.version
-        6  1981-01-01 01:01   META-INF/androidx.coordinatorlayout_coordinatorlayout.version
-        7  1981-01-01 01:01   META-INF/androidx.core_core-ktx.version
-        7  1981-01-01 01:01   META-INF/androidx.core_core.version
-        6  1981-01-01 01:01   META-INF/androidx.cursoradapter_cursoradapter.version
+      928  1981-01-01 01:01   kotlin/annotation/annotation.kotlin_builtins
+     3685  1981-01-01 01:01   kotlin/collections/collections.kotlin_builtins
+      200  1981-01-01 01:01   kotlin/coroutines/coroutines.kotlin_builtins
+      646  1981-01-01 01:01   kotlin/internal/internal.kotlin_builtins
+    18661  1981-01-01 01:01   kotlin/kotlin.kotlin_builtins
+     3399  1981-01-01 01:01   kotlin/ranges/ranges.kotlin_builtins
+     2426  1981-01-01 01:01   kotlin/reflect/reflect.kotlin_builtins
+     9204  1981-01-01 01:01   AndroidManifest.xml
+      744  1981-01-01 01:01   res/-1.xml
+     2180  1981-01-01 01:01   res/-4.xml
+      352  1981-01-01 01:01   res/-5.xml
+      712  1981-01-01 01:01   res/-7.xml
+      828  1981-01-01 01:01   res/-8.xml
 ```
