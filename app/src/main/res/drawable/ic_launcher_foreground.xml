@@ -4,12 +4,22 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Cyberpunk 2077 mark: a neon yellow ring, a cyan core and a magenta shard. -->
     <path
         android:fillColor="#00000000"
         android:pathData="M54,54 m-27,0 a27,27 0 1,0 54,0 a27,27 0 1,0 -54,0"
-        android:strokeColor="#7C9CFF"
-        android:strokeWidth="7" />
+        android:strokeColor="#FCEE0A"
+        android:strokeWidth="6" />
     <path
-        android:fillColor="#00C2A8"
+        android:fillColor="#00000000"
+        android:pathData="M54,54 m-36,0 a36,36 0 0,1 18,-31"
+        android:strokeColor="#00F0FF"
+        android:strokeAlpha="0.85"
+        android:strokeWidth="3" />
+    <path
+        android:fillColor="#00F0FF"
         android:pathData="M54,54 m-11,0 a11,11 0 1,0 22,0 a11,11 0 1,0 -22,0" />
+    <path
+        android:fillColor="#FF2A6D"
+        android:pathData="M70,24 h10 l-14,26 h-9 z" />
 </vector>

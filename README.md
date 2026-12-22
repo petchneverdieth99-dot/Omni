@@ -1,4 +1,4 @@
-# Omni Browser 4.0
+# Omni Browser 4.1 · Night City
 
 A small, private Android browser built around three ideas:
 
@@ -13,7 +13,20 @@ Package `com.omni.browser` · minSdk 26 · targetSdk 35 · Kotlin + WebView.
 
 ---
 
-## 0. What is new in 4.0
+## 0. What is new in 4.1
+
+- **Cyberpunk 2077 theme**: Night City blacks, neon yellow / cyan / magenta, a
+  monospaced brand type and 1 dp neon hairlines on every card, chip and row. The
+  theme is always dark while it is on, and it can be switched off in Settings.
+- **Neon accents**: yellow, cyan, magenta, purple, lime — accents saved by older
+  versions are mapped automatically.
+- **Smaller, faster download**: R8 code shrinking + resource shrinking + only the
+  `en`/`th` resources ship, so the release APK drops from ~5.4 MB to ~1.7 MB.
+- **Crash hardening**: the web panel WebView is destroyed with the activity,
+  translation never touches a dead WebView, tab reordering can no longer hit an
+  empty range, and forced-redirect blocking has a trusted sign-in allow list.
+
+## 0.1 What is new in 4.0
 
 - **Bot checks pass.** A document-start shim gives the WebView the Chrome
   properties Cloudflare Turnstile, reCAPTCHA and hCaptcha look for.
@@ -105,8 +118,9 @@ CI (`.github/workflows/build.yml`) runs on every branch push:
 1. `tools/rules-test` — the jsdom suite for the page scripts.
 2. `:app:testDebugUnitTest`, `:app:assembleDebug`, `:app:assembleRelease`.
 3. APK inspection (signature, badging, contents) written to `BUILD_INFO.md`.
-4. Release upload: the `v4.0.0` release gets `OmniBrowser-4.0-release.apk` and
-   `OmniBrowser-4.0-debug.apk` (installs over 2.x / 3.0 with the same signing key).
+4. Release upload: the `v4.1.0` release gets `OmniBrowser-4.1-release.apk` (~1.7 MB,
+   R8 + resource shrinking) and `OmniBrowser-4.1-debug.apk` (installs over 2.x, 3.0
+   and 4.0 with the same signing key).
 
 `keystore/omni-release.jks` is committed on purpose so that every build of the
 same version line can upgrade the previous install.

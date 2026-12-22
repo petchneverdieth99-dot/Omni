@@ -128,6 +128,29 @@ jobs:
           git commit -m "chore: apk build info [skip ci]" > /dev/null 2>&1 || true
           git push origin "HEAD:${GITHUB_REF_NAME}" > /dev/null 2>&1 || echo "could not push build info"
 
+      - name: Check R8 kept the entry points
+        run: |
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          unzip -p "$APK" classes.dex > /tmp/classes.dex
+          STATUS=0
+          for name in OmniApp MainActivity BaseActivity HomePageView TabStripView TabsActivity BookmarksActivity SettingsActivity WebPanelHost; do
+            if grep -a -q "com/omni/browser.*$name" /tmp/classes.dex; then
+              echo "keep-check ok: $name"
+            else
+              echo "keep-check FAILED: $name was renamed or removed by R8"
+              STATUS=1
+            fi
+          done
+          for asset in assets/filters/omni-base.txt; do
+            if unzip -l "$APK" | grep -q "$asset"; then
+              echo "asset ok: $asset"
+            else
+              echo "asset FAILED: $asset missing from the APK"
+              STATUS=1
+            fi
+          done
+          exit $STATUS
+
       - name: Collect APKs
         run: |
           mkdir -p dist

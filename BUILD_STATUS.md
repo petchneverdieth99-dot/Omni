@@ -6,9 +6,9 @@ the Actions tab so the commit list no longer shows stale red marks; the causes
 and fixes are recorded below so nothing is lost.
 
 Current state: **green** — `:app:testDebugUnitTest`, the jsdom page-script suite,
-`:app:assembleDebug`, `:app:assembleRelease`, APK inspection and the release
-upload all pass on the branch tip (latest: 4.0, run 28, release
-[v4.0.0](https://github.com/petchneverdieth99-dot/Omni/releases/tag/v4.0.0)).
+`:app:assembleDebug`, `:app:assembleRelease` (R8), the R8 keep-check, APK
+inspection and the release upload all pass on the branch tip (latest: 4.1, run 30,
+release [v4.1.0](https://github.com/petchneverdieth99-dot/Omni/releases/tag/v4.1.0)).
 
 | Commit | What failed | Root cause | Fixed by |
 | --- | --- | --- | --- |
@@ -42,6 +42,16 @@ Run 28 (`51168609008`, commit `4adc883`) is green and published release `v4.0.0`
 with `OmniBrowser-4.0-release.apk` (5,356,553 B) and `OmniBrowser-4.0-debug.apk`
 (6,604,671 B). The superseded red run `51167699808` was removed from the Actions
 tab for the same reason as the earlier ones.
+
+## 4.1 cycle
+
+| Commit | What failed | Root cause | Fixed by |
+| --- | --- | --- | --- |
+| `4bc857d` 4.1 cyberpunk theme | nothing — first 4.1 run was green | R8 is enabled for the first time, so the workflow gained a keep-check that greps the release `classes.dex` for the entry-point classes and the filter asset | run 30 (`51178716912`) |
+
+Release `v4.1.0`: `OmniBrowser-4.1-release.apk` **1,739,904 B** (was 5,356,553 B in
+4.0 — R8 + resource shrinking + `en`/`th` only) and `OmniBrowser-4.1-debug.apk`
+6,139,630 B.
 
 ## Verification
 
