@@ -133,7 +133,7 @@ object Panels {
         val content = LinearLayout(activity)
         content.orientation = LinearLayout.VERTICAL
         content.setPadding(dp(activity, 12), dp(activity, 4), dp(activity, 12), dp(activity, 18))
-        scroll.addView(content, ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        scroll.addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         dialog.setContentView(root)

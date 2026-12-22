@@ -8,7 +8,7 @@ package com.omni.browser.browser
  */
 object EditorScript {
 
-    const val SCRIPT = """
+    val SCRIPT = """
 (function () {
   if (window.__omniEditorActive) { return; }
   window.__omniEditorActive = true;

@@ -63,11 +63,11 @@ object ThemeManager {
 
     /** Gradient stop colours for the homepage backgrounds. */
     fun gradientFor(key: String): Pair<Int, Int> = when (key) {
-        "ocean" -> 0xFF0B1E3A to 0xFF0F6E8C
-        "sunset" -> 0xFF3B1053 to 0xFFE05A3A
-        "midnight" -> 0xFF07090F to 0xFF1B2440
-        "mint" -> 0xFF06251F to 0xFF1E7F63
-        "graphite" -> 0xFF15171C to 0xFF3A3F4B
-        else -> 0xFF121A33 to 0xFF0C3B36
+        "ocean" -> 0xFF0B1E3A.toInt() to 0xFF0F6E8C.toInt()
+        "sunset" -> 0xFF3B1053.toInt() to 0xFFE05A3A.toInt()
+        "midnight" -> 0xFF07090F.toInt() to 0xFF1B2440.toInt()
+        "mint" -> 0xFF06251F.toInt() to 0xFF1E7F63.toInt()
+        "graphite" -> 0xFF15171C.toInt() to 0xFF3A3F4B.toInt()
+        else -> 0xFF121A33.toInt() to 0xFF0C3B36.toInt()
     }
 }

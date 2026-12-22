@@ -3,7 +3,7 @@ package com.omni.browser.browser
 /** Reports the element long-pressed on a page so Kotlin can build the menu. */
 object ContextScript {
 
-    const val SCRIPT = """
+    val SCRIPT = """
 (function () {
   if (window.__omniContextInstalled) { return; }
   window.__omniContextInstalled = true;

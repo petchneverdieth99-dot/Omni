@@ -158,7 +158,7 @@ class BookmarksActivity : BaseActivity() {
                 reload()
             }
         }
-        chip("+ Folder") {
+        chip("+ Folder", false) {
             Ui.input(this, "New folder", "", "Folder name") { name ->
                 if (BookmarksRepository.addFolder(name)) {
                     ChangeBus.bookmarksChanged()
