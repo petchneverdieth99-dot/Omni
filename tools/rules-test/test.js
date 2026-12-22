@@ -197,7 +197,7 @@ new Promise((resolve) => {
     const w = dom.window;
     const posted = [];
     w.OmniBridge = { postMessage: (text) => { posted.push(JSON.parse(text)); } };
-    w.eval(rawString(CONTEXT_KT, 'const val SCRIPT ='));
+    w.eval(rawString(CONTEXT_KT, 'val SCRIPT ='));
 
     w.document.getElementById('link').dispatchEvent(
       new w.MouseEvent('contextmenu', { bubbles: true, cancelable: true })
@@ -228,7 +228,7 @@ new Promise((resolve) => {
     const w = dom.window;
     const posted = [];
     w.OmniBridge = { postMessage: (text) => { posted.push(JSON.parse(text)); } };
-    w.eval(rawString(EDITOR_KT, 'const val SCRIPT ='));
+    w.eval(rawString(EDITOR_KT, 'val SCRIPT ='));
 
     check('editor installed its overlay', !!w.document.getElementById('__omni_editor_root'));
     check('editor announced it is ready', posted.some((m) => m.type === 'editor-ready'));
