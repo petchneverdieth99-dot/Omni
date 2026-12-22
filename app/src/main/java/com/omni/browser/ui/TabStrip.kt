@@ -10,6 +10,7 @@ import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -20,17 +21,20 @@ import com.omni.browser.data.TabsRepository
 import com.omni.browser.util.Favicons
 
 /**
- * Chrome style tab strip: group chips + the tabs of the active group + the
- * new-tab button on the right.
+ * Chrome style tab strip in two rows.
  *
- * Every tab chip shows the real site favicon, and a chip can be dragged left or
- * right: press and hold for ~500 ms, then move the finger. The drop position is
- * saved with [TabsRepository.moveTabInGroup] so the order survives a restart.
+ *  - row one: the tab groups. Tapping a group jumps back to the tab that was
+ *    visible in it, exactly like Chrome remembers the active tab per group.
+ *  - row two: the tabs of the active group, each with its favicon and a ×.
+ *
+ * Long press (500 ms) starts a drag. Dragging a tab scrolls the row
+ * automatically at the edges, so a tab can be carried as far as the finger goes
+ * without lifting it, and dropping it saves the new order.
  */
 class TabStripView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null
-) : HorizontalScrollView(context, attrs) {
+) : LinearLayout(context, attrs) {
 
     var onSelectTab: ((String) -> Unit)? = null
     var onCloseTab: ((String) -> Unit)? = null
@@ -39,24 +43,56 @@ class TabStripView @JvmOverloads constructor(
     var onNewTab: (() -> Unit)? = null
     var onLongPressTab: ((String) -> Unit)? = null
     var onTabMoved: (() -> Unit)? = null
+    var onGroupMoved: (() -> Unit)? = null
 
-    private val collapsedGroups = HashSet<String>()
     private var night = false
     private val density = resources.displayMetrics.density
-    private val row = LinearLayout(context).apply {
-        orientation = LinearLayout.HORIZONTAL
+
+    private val groupScroll = HorizontalScrollView(context).apply {
+        isHorizontalScrollBarEnabled = false
+        isFillViewport = false
+    }
+    private val groupRow = LinearLayout(context).apply {
+        orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(6f), dp(4f), dp(6f), dp(4f))
+        setPadding(dp(6f), 0, dp(6f), 0)
+    }
+    private val tabScroll = HorizontalScrollView(context).apply {
+        isHorizontalScrollBarEnabled = false
+        isFillViewport = false
+    }
+    private val tabRow = LinearLayout(context).apply {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(6f), 0, dp(6f), 0)
     }
 
     private var dragTabId: String? = null
     private var dragChip: View? = null
     private var dropIndex = -1
 
+    private var dragGroupId: String? = null
+    private var dragGroupChip: View? = null
+    private var groupDropIndex = -1
+
     init {
-        isHorizontalScrollBarEnabled = false
-        isFillViewport = false
-        addView(row, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
+        orientation = VERTICAL
+        addView(
+            groupScroll,
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(34f))
+        )
+        addView(
+            tabScroll,
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(34f))
+        )
+        groupScroll.addView(
+            groupRow,
+            ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
+        tabScroll.addView(
+            tabRow,
+            ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
     }
 
     private fun dp(value: Float): Int = (value * density + 0.5f).toInt()
@@ -65,128 +101,177 @@ class TabStripView @JvmOverloads constructor(
         dragTabId = null
         dragChip = null
         dropIndex = -1
-        row.removeAllViews()
+        dragGroupId = null
+        dragGroupChip = null
+        groupDropIndex = -1
+        groupRow.removeAllViews()
+        tabRow.removeAllViews()
         night = com.omni.browser.util.ThemeManager.isNight()
         TabsRepository.load()
         val activeGroupId = TabsRepository.activeGroupId
+
         TabsRepository.groups.forEach { group ->
-            row.addView(groupChip(group, group.id == activeGroupId))
-            if (group.id == activeGroupId && !collapsedGroups.contains(group.id)) {
-                TabsRepository.tabsIn(group.id).forEach { tab ->
-                    row.addView(tabChip(tab.id, tab.title, tab.url))
-                }
-            }
+            groupRow.addView(groupChip(group, group.id == activeGroupId))
         }
-        row.addView(newTabButton())
+        // the ungrouped tabs get their own pseudo group chip so they stay reachable
+        val ungrouped = TabsRepository.ungroupedTabs()
+        if (ungrouped.isNotEmpty()) {
+            groupRow.addView(looseGroupChip(activeGroupId.isEmpty(), ungrouped.size))
+        }
+        groupRow.addView(groupPlusButton())
+
+        TabsRepository.tabsIn(activeGroupId).forEach { tab ->
+            tabRow.addView(tabChip(tab.id, tab.title, tab.url))
+        }
+        if (TabsRepository.tabsIn(activeGroupId).isEmpty()) {
+            val empty = TextView(context)
+            empty.text = "No tabs here yet"
+            empty.textSize = 11f
+            empty.setTextColor(mutedText())
+            empty.setPadding(dp(10f), 0, dp(10f), 0)
+            tabRow.addView(empty)
+        }
+        tabRow.addView(newTabButton())
     }
+
+    // ----------------------------------------------------------- group chips
 
     private fun groupChip(group: TabGroup, active: Boolean): View {
         val chip = LinearLayout(context)
-        chip.orientation = LinearLayout.HORIZONTAL
+        chip.orientation = HORIZONTAL
         chip.gravity = Gravity.CENTER_VERTICAL
         chip.setPadding(dp(9f), 0, dp(9f), 0)
+        chip.tag = "group:" + group.id
         chip.background = rounded(
-            if (active) withAlpha(group.color, 60) else withAlpha(if (night) Color.WHITE else Color.BLACK, 22),
+            if (active) withAlpha(group.color, 70) else withAlpha(if (night) Color.WHITE else Color.BLACK, 18),
             dp(9f)
         )
-        chip.layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            dp(30f)
-        ).apply { marginEnd = dp(4f) }
+        chip.layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, dp(28f)).apply {
+            marginEnd = dp(4f)
+        }
 
         val dot = View(context)
         dot.background = rounded(group.color, dp(4f))
-        chip.addView(dot, LinearLayout.LayoutParams(dp(7f), dp(7f)).apply { marginEnd = dp(6f) })
+        chip.addView(dot, LayoutParams(dp(7f), dp(7f)).apply { marginEnd = dp(6f) })
 
         val name = TextView(context)
         name.text = group.name
-        name.textSize = 12f
+        name.textSize = 11.5f
         name.maxLines = 1
         name.setTextColor(if (active) group.color else mutedText())
         name.setTypeface(name.typeface, Typeface.BOLD)
         chip.addView(name)
 
         val count = TextView(context)
-        val tabCount = TabsRepository.tabsIn(group.id).size
-        count.text = " $tabCount"
-        count.textSize = 11f
+        count.text = " " + TabsRepository.tabsIn(group.id).size
+        count.textSize = 10.5f
         count.setTextColor(if (active) group.color else mutedText())
         chip.addView(count)
 
         if (group.locked) {
             val lock = TextView(context)
             lock.text = " 🔒"
-            lock.textSize = 10f
+            lock.textSize = 9f
             chip.addView(lock)
         }
 
-        chip.setOnClickListener {
-            if (active) {
-                if (collapsedGroups.contains(group.id)) collapsedGroups.remove(group.id)
-                else collapsedGroups.add(group.id)
-                refresh()
-                onToggleCollapse?.invoke(group.id)
-            } else {
-                collapsedGroups.remove(group.id)
-                refresh()
-                onSelectGroup?.invoke(group.id)
-            }
-        }
+        chip.setOnClickListener { onSelectGroup?.invoke(group.id) }
+        attachGroupDrag(chip, group.id)
         return chip
     }
+
+    private fun looseGroupChip(active: Boolean, size: Int): View {
+        val chip = LinearLayout(context)
+        chip.orientation = HORIZONTAL
+        chip.gravity = Gravity.CENTER_VERTICAL
+        chip.setPadding(dp(9f), 0, dp(9f), 0)
+        chip.background = rounded(
+            if (active) withAlpha(com.omni.browser.util.ThemeManager.accentColor(), 70)
+            else withAlpha(if (night) Color.WHITE else Color.BLACK, 18),
+            dp(9f)
+        )
+        chip.layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, dp(28f)).apply {
+            marginEnd = dp(4f)
+        }
+        val name = TextView(context)
+        name.text = "Tabs"
+        name.textSize = 11.5f
+        name.setTextColor(if (active) com.omni.browser.util.ThemeManager.accentColor() else mutedText())
+        chip.addView(name)
+        val count = TextView(context)
+        count.text = " $size"
+        count.textSize = 10.5f
+        count.setTextColor(mutedText())
+        chip.addView(count)
+        chip.setOnClickListener { onSelectGroup?.invoke("") }
+        return chip
+    }
+
+    private fun groupPlusButton(): View {
+        val add = TextView(context)
+        add.text = "＋"
+        add.textSize = 13f
+        add.gravity = Gravity.CENTER
+        add.setTextColor(mutedText())
+        add.background = rounded(withAlpha(if (night) Color.WHITE else Color.BLACK, 18), dp(9f))
+        add.layoutParams = LayoutParams(dp(28f), dp(28f))
+        add.setOnClickListener { onToggleCollapse?.invoke("new-group") }
+        return add
+    }
+
+    // ------------------------------------------------------------- tab chips
 
     @SuppressLint("ClickableViewAccessibility")
     private fun tabChip(tabId: String, title: String, url: String): View {
         val chip = LinearLayout(context)
-        chip.orientation = LinearLayout.HORIZONTAL
+        chip.orientation = HORIZONTAL
         chip.gravity = Gravity.CENTER_VERTICAL
         chip.setPadding(dp(8f), 0, dp(2f), 0)
         chip.tag = "tab:$tabId"
         val active = tabId == TabsRepository.activeTabId
         chip.background = rounded(
             if (active) (if (night) 0xFF2C3442.toInt() else Color.WHITE)
-            else withAlpha(if (night) Color.WHITE else Color.BLACK, 22),
+            else withAlpha(if (night) Color.WHITE else Color.BLACK, 18),
             dp(9f)
         )
-        chip.layoutParams = LinearLayout.LayoutParams(dp(152f), dp(30f)).apply { marginEnd = dp(4f) }
+        chip.layoutParams = LayoutParams(dp(152f), dp(28f)).apply { marginEnd = dp(4f) }
 
         val icon = ImageView(context)
-        icon.setImageDrawable(Favicons.drawable(context, url, 14))
+        icon.setImageDrawable(Favicons.drawable(context, url, 13))
         icon.scaleType = ImageView.ScaleType.CENTER_INSIDE
-        chip.addView(icon, LinearLayout.LayoutParams(dp(14f), dp(14f)).apply { marginEnd = dp(6f) })
+        chip.addView(icon, LayoutParams(dp(13f), dp(13f)).apply { marginEnd = dp(6f) })
 
         val label = TextView(context)
-        val text = when {
+        label.text = when {
             SearchEngine.isHomeUrl(url) -> "New tab"
             title.isNotBlank() -> title
             else -> url
         }
-        label.text = text
-        label.textSize = 11.5f
+        label.textSize = 11f
         label.maxLines = 1
         label.ellipsize = android.text.TextUtils.TruncateAt.END
         label.setTextColor(if (active) (if (night) Color.WHITE else Color.BLACK) else mutedText())
         if (active) label.setTypeface(label.typeface, Typeface.BOLD)
-        chip.addView(label, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        chip.addView(label, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
 
         val close = TextView(context)
         close.text = "×"
-        close.textSize = 16f
+        close.textSize = 15f
         close.gravity = Gravity.CENTER
         close.setTextColor(if (active) (if (night) Color.WHITE else Color.BLACK) else mutedText())
         close.setPadding(dp(6f), 0, dp(6f), 0)
         close.setOnClickListener { onCloseTab?.invoke(tabId) }
-        chip.addView(close, LinearLayout.LayoutParams(dp(24f), dp(26f)))
+        chip.addView(close, LayoutParams(dp(24f), dp(24f)))
 
         chip.setOnClickListener { onSelectTab?.invoke(tabId) }
-        attachDrag(chip, tabId)
+        attachTabDrag(chip, tabId)
         return chip
     }
 
-    // ------------------------------------------------------------ drag & drop
+    // ------------------------------------------------------------- drag: tabs
 
     @SuppressLint("ClickableViewAccessibility")
-    private fun attachDrag(chip: View, tabId: String) {
+    private fun attachTabDrag(chip: View, tabId: String) {
         chip.setOnTouchListener(object : View.OnTouchListener {
             private var downX = 0f
             private var downY = 0f
@@ -225,7 +310,8 @@ class TabStripView @JvmOverloads constructor(
                             }
                         } else {
                             chip.translationX = event.rawX - downX
-                            updateDropIndex(chip.translationX + chip.width / 2f + chip.left)
+                            autoScroll(event.rawX)
+                            updateDropIndex(event.rawX)
                             return true
                         }
                     }
@@ -247,10 +333,25 @@ class TabStripView @JvmOverloads constructor(
         })
     }
 
+    /** The row keeps scrolling while the finger drags near either edge. */
+    private fun autoScroll(rawX: Float) {
+        val location = IntArray(2)
+        tabScroll.getLocationOnScreen(location)
+        val left = location[0].toFloat()
+        val right = left + tabScroll.width
+        val edge = dp(56f)
+        val step = when {
+            rawX < left + edge -> -((left + edge - rawX) / 2f)
+            rawX > right - edge -> ((rawX - (right - edge)) / 2f)
+            else -> 0f
+        }
+        if (step != 0f) tabScroll.scrollBy(step.toInt(), 0)
+    }
+
     private fun tabChips(): List<View> {
         val result = ArrayList<View>()
-        for (index in 0 until row.childCount) {
-            val child = row.getChildAt(index)
+        for (index in 0 until tabRow.childCount) {
+            val child = tabRow.getChildAt(index)
             val tag = child.tag as? String ?: continue
             if (tag.startsWith("tab:")) result.add(child)
         }
@@ -265,13 +366,15 @@ class TabStripView @JvmOverloads constructor(
         return -1
     }
 
-    private fun updateDropIndex(x: Float) {
+    private fun updateDropIndex(rawX: Float) {
         val chips = tabChips()
         if (chips.isEmpty()) return
+        val location = IntArray(2)
         var index = chips.size - 1
         for (i in chips.indices) {
-            val center = chips[i].left + chips[i].width / 2f
-            if (x < center) {
+            chips[i].getLocationOnScreen(location)
+            val center = location[0] + chips[i].width / 2f
+            if (rawX < center) {
                 index = i
                 break
             }
@@ -279,14 +382,107 @@ class TabStripView @JvmOverloads constructor(
         dropIndex = index
     }
 
+    // ------------------------------------------------------------ drag: groups
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun attachGroupDrag(chip: View, groupId: String) {
+        chip.setOnTouchListener(object : View.OnTouchListener {
+            private var downX = 0f
+            private var dragging = false
+            private val startDrag = Runnable {
+                dragging = true
+                dragGroupId = groupId
+                dragGroupChip = chip
+                groupDropIndex = groupIndex(groupId)
+                chip.alpha = 0.85f
+                chip.scaleX = 1.08f
+                chip.scaleY = 1.08f
+                try {
+                    chip.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                } catch (t: Throwable) {
+                    // ignore
+                }
+            }
+
+            override fun onTouch(view: View, event: MotionEvent): Boolean {
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downX = event.rawX
+                        dragging = false
+                        chip.postDelayed(startDrag, 500L)
+                    }
+
+                    MotionEvent.ACTION_MOVE -> {
+                        if (!dragging) {
+                            if (Math.abs(event.rawX - downX) > dp(12f)) chip.removeCallbacks(startDrag)
+                        } else {
+                            chip.translationX = event.rawX - downX
+                            updateGroupDropIndex(event.rawX)
+                            return true
+                        }
+                    }
+
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        chip.removeCallbacks(startDrag)
+                        if (dragging) {
+                            dragging = false
+                            val target = if (groupDropIndex >= 0) groupDropIndex else groupIndex(groupId)
+                            TabsRepository.moveGroup(groupId, target)
+                            refresh()
+                            onGroupMoved?.invoke()
+                            return true
+                        }
+                    }
+                }
+                return false
+            }
+        })
+    }
+
+    private fun groupChips(): List<View> {
+        val result = ArrayList<View>()
+        for (index in 0 until groupRow.childCount) {
+            val child = groupRow.getChildAt(index)
+            val tag = child.tag as? String ?: continue
+            if (tag.startsWith("group:")) result.add(child)
+        }
+        return result
+    }
+
+    private fun groupIndex(groupId: String): Int {
+        val chips = groupChips()
+        for (index in chips.indices) {
+            if (chips[index].tag == "group:$groupId") return index
+        }
+        return -1
+    }
+
+    private fun updateGroupDropIndex(rawX: Float) {
+        val chips = groupChips()
+        if (chips.isEmpty()) return
+        val location = IntArray(2)
+        var index = chips.size - 1
+        for (i in chips.indices) {
+            chips[i].getLocationOnScreen(location)
+            val center = location[0] + chips[i].width / 2f
+            if (rawX < center) {
+                index = i
+                break
+            }
+        }
+        groupDropIndex = index
+    }
+
+    // ------------------------------------------------------------- decorations
+
     private fun newTabButton(): View {
         val add = TextView(context)
         add.text = "+"
-        add.textSize = 18f
+        add.textSize = 17f
         add.gravity = Gravity.CENTER
         add.setTextColor(mutedText())
-        add.background = rounded(withAlpha(if (night) Color.WHITE else Color.BLACK, 22), dp(9f))
-        add.layoutParams = LinearLayout.LayoutParams(dp(32f), dp(30f))
+        add.background = rounded(withAlpha(if (night) Color.WHITE else Color.BLACK, 18), dp(9f))
+        add.layoutParams = LayoutParams(dp(30f), dp(28f))
         add.setOnClickListener { onNewTab?.invoke() }
         return add
     }

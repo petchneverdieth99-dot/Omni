@@ -165,6 +165,32 @@ class SettingsActivity : BaseActivity() {
             SettingsRepository.save()
         })
 
+        content.addView(header("Memory & safety"))
+        content.addView(switchRow(
+            "Sleep background tabs",
+            "Free the memory of tabs you are not looking at (they reload when reopened)",
+            SettingsRepository.sleepBackgroundTabs
+        ) { checked ->
+            SettingsRepository.sleepBackgroundTabs = checked
+            SettingsRepository.save()
+        })
+        content.addView(switchRow(
+            "Block forced redirects",
+            "Stops a page from jumping to another site when you did not tap a link",
+            SettingsRepository.blockHijackRedirects
+        ) { checked ->
+            SettingsRepository.blockHijackRedirects = checked
+            SettingsRepository.save()
+        })
+        content.addView(switchRow(
+            "Block popups",
+            "Popups only open when they come from a real tap",
+            SettingsRepository.blockPopups
+        ) { checked ->
+            SettingsRepository.blockPopups = checked
+            SettingsRepository.save()
+        })
+
         content.addView(header("Translate"))
         content.addView(row("Target language", Translator.labelFor(SettingsRepository.translateTarget)) {
             val codes = Translator.LANGUAGES.map { it.first }.toTypedArray()

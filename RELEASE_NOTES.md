@@ -1,3 +1,118 @@
+# Omni Browser 4.0
+
+Version 4.0 is about the two things a phone browser must never do: get stuck on a
+"verify you are human" page, and lose your work when you long-press something.
+On top of that the tab strip, the tab switcher, translation, the right sidebar
+and the left sidebar all got rebuilt.
+
+## 1. Fixes
+
+- **Site security checks (Cloudflare, reCAPTCHA, hCaptcha).** A plain WebView is
+  easy to tell apart from Chrome: it has no `window.chrome`, an empty plugin
+  list, no `navigator.userAgentData` and reports `navigator.webdriver`. Omni now
+  injects a shim before any page script runs
+  (`browser/StealthScript.kt`, through `WebViewCompat.addDocumentStartJavaScript`
+  with a `onPageStarted` fallback) that only fills in what a real Chrome for
+  Android already has. The Chrome user agent, cookies, DOM storage and the
+  third-party cookie switch from 3.0 stay in place. Nothing fakes a solved
+  challenge - you still tick the box, but the box now accepts the browser.
+- **Long-press anywhere on a page now opens the menu.** The WebView consumed the
+  long press for its own selection UI, so `OnLongClickListener` never fired. A
+  520 ms timer on the page's touch listener now asks the element under the finger
+  (`document.elementFromPoint`) and the WebView hit test, then shows one menu:
+  **Download image**, **Open image in new tab**, **Copy image address**,
+  **Translate text in image**, **Download video**, **Open video in new tab**,
+  **Copy video address**, **Preview page**, the link actions and the text
+  selection actions. One menu per gesture - the two sources cannot double-fire.
+
+## 2. Tab strip (two rows)
+
+- **Row 1 = tab groups, row 2 = the tabs of the open group.** Tapping a group
+  chip restores the tab you were last on in that group (group 1 / tab 5 =
+  YouTube → group 2 → tap group 1 → the YouTube tab comes back), because the tab
+  per group is remembered in `tabs.json` (`lastTabs`).
+- Group chips are draggable too: hold a chip for 500 ms and drag to reorder the
+  groups.
+- **A dragged tab scrolls the row at the edges**, so a tab can be carried as far
+  as the finger goes without lifting it. The drop position is applied on release
+  (no index churn mid-drag).
+- **Background tabs sleep automatically.** Tabs that are not on screen release
+  their WebView (URL and title stay in the session, so a sleeping tab reloads
+  when you come back). The last two tabs stay warm; `onStop` sleeps everything
+  but the visible tab. **Left sidebar → 💤 Sleep background tabs** does it on
+  demand, and Settings → Memory & safety turns it off.
+
+## 3. Translation
+
+- **Translating a page no longer opens a copy of it.** The text is translated in
+  place: the visible text nodes are read, sent to Google's translate endpoint in
+  a few batches (`util/PageTranslator.kt`), and written back into the same nodes,
+  in the same tab, with the same scroll position. **Show the original page**
+  puts the original strings back.
+- **No more reCAPTCHA on the translated page**, because the browser no longer
+  loads `…translate.goog` at all - there is no proxy domain left to challenge.
+- Auto-translate uses the same in-place path.
+
+## 4. Right sidebar
+
+- **Per-site text size from 50 % to 500 %** (`🔠 Text size`), stored per host in
+  `zoom.json`, applied to the WebView's text zoom on every load. `100 %` and
+  `Reset all` are one tap away.
+- **Stronger ad blocking.** The built-in filter list grew from 151 to 267 hosts
+  (exchanges, trackers, popunders and the redirect junk yards: popads, popcash,
+  propellerads, adsterra, hilltopads, clickadu, exoclick, juicyads, trafficjunky,
+  mgid, taboola, outbrain, revcontent, adnxs, rubicon, pubmatic, openx, criteo,
+  demdex, adsrvr and more).
+- **Forced redirects are blocked.** A navigation to another site is refused when
+  it did not come from a tap on a link (no tap in the last 1.2 s, or the last tap
+  landed on something that is not a link) and the target host is not in your
+  history. You get a toast naming the host instead of a junk page. **Block popups**
+  refuses `window.open` without a user gesture. Both switches live in Settings →
+  Memory & safety; `browser/AdGuardScript.kt` also removes self-opening ad
+  iframes and popunders from the page itself.
+
+## 5. Tabs & groups
+
+- **Five-column grid.** Groups and tabs look the same size, so a tab that is not
+  in a group looks like a tab, not like a group.
+- Tapping a group card opens that group in the same grid, where its tabs can be
+  rearranged by dragging.
+- **Drag a loose tab onto a group card** to move it in, **drag a loose tab onto
+  another loose tab** to fuse both into a new group, **drag a group onto a group**
+  to merge them.
+- **＋ Tab (no group)** adds a tab outside every group; **⋮ → Move out of every
+  group** takes an existing tab out.
+
+## 6. Left sidebar: web panels
+
+- **🪟 Web panels** pins mobile-sized websites beside the main tab: ChatGPT,
+  WhatsApp, X and Google Keep are suggested, and **📌 Pin this page to a web
+  panel** (right sidebar) pins anything you are looking at.
+- The panel is a slide-over with its own header, its own history, a chip row to
+  switch panels, a ⤢ button to widen it and ✕ to close it; long-press a chip to
+  unpin. Cookies are shared with the browser, so a site you are signed in to in
+  a tab is already signed in inside its panel.
+
+## Verification
+
+- Page scripts: `cd tools/rules-test && npm test` → **53/53 checks** (14 new for
+  the stealth shim and the ad guard).
+- Unit tests: `:app:testDebugUnitTest`.
+- APK and signature details are in `BUILD_INFO.md`, written by the successful run.
+
+## Honest limits
+
+- There is no Android device in the build environment, so every 4.0 feature is
+  verified by the CI build, the Kotlin compiler and the jsdom script suite - not
+  by hand on a phone.
+- Cloudflare and reCAPTCHA score the IP as well as the browser. The shim removes
+  the browser-side reason to fail; a flagged network can still be challenged.
+- Video download works for direct video URLs (`mp4`, `webm`, `m3u8`, `mpd`);
+  streaming players that build segments in JavaScript cannot be saved by any
+  WebView.
+
+---
+
 # Omni Browser 3.0
 
 Version 3.0 fixes the four things that made the browser hard to live with, and

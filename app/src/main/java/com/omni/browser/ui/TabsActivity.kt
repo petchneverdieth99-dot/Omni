@@ -1,6 +1,5 @@
 package com.omni.browser.ui
 
-import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
@@ -20,8 +19,8 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.omni.browser.BaseActivity
 import com.omni.browser.R
 import com.omni.browser.data.BrowserTab
-import com.omni.browser.data.BookmarksRepository
 import com.omni.browser.data.ChangeBus
+import com.omni.browser.data.ClosedTabsRepository
 import com.omni.browser.data.SearchEngine
 import com.omni.browser.data.TabGroup
 import com.omni.browser.data.TabsRepository
@@ -32,115 +31,87 @@ import com.omni.browser.util.ThemeManager
 import com.omni.browser.util.Ui
 
 /**
- * Chrome style tab switcher.
+ * Tabs & groups, five columns wide.
  *
- * Groups and their tabs are drawn in a four column grid. Every tab card shows a
- * preview of the page, the site favicon in the top left corner and a × in the
- * top right. Press and hold a tab card to drag it: inside one group it reorders,
- * on top of a tab of another group it joins or forms a new group.
+ * Root view: one card per group plus one card per tab that lives outside a group,
+ * so a plain tab looks exactly like a tab and no group is forced on it. A group
+ * card opens that group in the same five column grid, where its tabs can be
+ * rearranged by dragging.
+ *
+ * Drag and drop: a tab dropped on a group card joins it, a tab dropped on another
+ * loose tab creates a new group with both, a group dropped on a group merges them.
  */
 class TabsActivity : BaseActivity() {
 
+    private lateinit var toolbar: MaterialToolbar
     private lateinit var list: RecyclerView
     private lateinit var empty: TextView
+    private lateinit var newTabButton: MaterialButton
     private lateinit var adapter: SwitcherAdapter
+
+    private var insideGroupId = ""
+
     private var dragFrom: Row? = null
     private var dragTo: Row? = null
 
     private data class Row(
         val type: Int,
-        val group: TabGroup,
+        val group: TabGroup?,
         val tab: BrowserTab?
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         TabsRepository.load()
-        BookmarksRepository.load()
 
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
         root.setBackgroundColor(background())
 
-        val toolbar = MaterialToolbar(this)
-        toolbar.setTitle("Tabs & groups")
+        toolbar = MaterialToolbar(this)
         root.addView(
             toolbar,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                Ui.dp(this, 56f)
-            )
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 56f))
         )
         setSupportActionBar(toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
-
-        val hint = TextView(this)
-        hint.text = "Press and hold a tab, then drag it over another tab to reorder or to group"
-        hint.textSize = 11.5f
-        hint.setTextColor(muted())
-        hint.setPadding(Ui.dp(this, 16f), Ui.dp(this, 6f), Ui.dp(this, 16f), Ui.dp(this, 6f))
-        root.addView(hint)
+        toolbar.setNavigationOnClickListener { onSupportNavigateUp() }
 
         empty = TextView(this)
         empty.text = "No tabs yet.\nOpen a page and it will appear here."
         empty.gravity = Gravity.CENTER
-        empty.textSize = 14f
+        empty.textSize = 13f
         empty.setTextColor(muted())
         empty.visibility = View.GONE
-        root.addView(
-            empty,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                0,
-                1f
-            )
-        )
+        root.addView(empty, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         list = RecyclerView(this)
-        list.layoutManager = GridLayoutManager(this, 4)
-        list.setPadding(Ui.dp(this, 6f), 0, Ui.dp(this, 6f), Ui.dp(this, 12f))
+        list.layoutManager = GridLayoutManager(this, 5)
+        list.setPadding(Ui.dp(this, 4f), Ui.dp(this, 4f), Ui.dp(this, 4f), Ui.dp(this, 12f))
         list.clipToPadding = false
         adapter = SwitcherAdapter()
         list.adapter = adapter
-        (list.layoutManager as GridLayoutManager).spanSizeLookup = object :
-            GridLayoutManager.SpanSizeLookup() {
-            override fun getSpanSize(position: Int): Int {
-                val row = adapter.rows.getOrNull(position) ?: return 1
-                return if (row.type == TYPE_GROUP) 4 else 1
-            }
-        }
-        root.addView(
-            list,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                0,
-                1f
-            )
-        )
+        root.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         val buttons = LinearLayout(this)
         buttons.orientation = LinearLayout.HORIZONTAL
-        buttons.setPadding(
-            Ui.dp(this, 8f), Ui.dp(this, 4f), Ui.dp(this, 8f), Ui.dp(this, 10f)
-        )
+        buttons.setPadding(Ui.dp(this, 8f), Ui.dp(this, 4f), Ui.dp(this, 8f), Ui.dp(this, 10f))
 
-        val newGroup = MaterialButton(this)
-        newGroup.text = "New group"
-        newGroup.setOnClickListener { createGroupDialog() }
+        newTabButton = MaterialButton(this)
+        newTabButton.text = "＋ Tab (no group)"
+        newTabButton.setOnClickListener { addLooseTab() }
         buttons.addView(
-            newGroup,
+            newTabButton,
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                 marginEnd = Ui.dp(this@TabsActivity, 4f)
             }
         )
 
-        val saved = MaterialButton(this)
-        saved.text = "Saved groups"
-        saved.setOnClickListener {
-            startActivity(Intent(this, BookmarksActivity::class.java))
-        }
+        val newGroup = MaterialButton(this)
+        newGroup.text = "＋ Group"
+        newGroup.setOnClickListener { createGroupDialog() }
         buttons.addView(
-            saved,
+            newGroup,
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                 marginStart = Ui.dp(this@TabsActivity, 4f)
             }
@@ -149,11 +120,6 @@ class TabsActivity : BaseActivity() {
 
         setContentView(root)
         attachDrag()
-
-        if (TabsRepository.tabs.isEmpty()) {
-            empty.visibility = View.VISIBLE
-            list.visibility = View.GONE
-        }
         reload()
     }
 
@@ -163,6 +129,11 @@ class TabsActivity : BaseActivity() {
     }
 
     override fun onSupportNavigateUp(): Boolean {
+        if (insideGroupId.isNotEmpty()) {
+            insideGroupId = ""
+            reload()
+            return true
+        }
         finish()
         return true
     }
@@ -172,24 +143,25 @@ class TabsActivity : BaseActivity() {
     private fun reload() {
         TabsRepository.load()
         val rows = ArrayList<Row>()
-        TabsRepository.groups.forEach { group ->
-            rows.add(Row(TYPE_GROUP, group, null))
-            TabsRepository.tabsIn(group.id).forEach { tab -> rows.add(Row(TYPE_TAB, group, tab)) }
+        if (insideGroupId.isEmpty()) {
+            TabsRepository.groups.forEach { group -> rows.add(Row(TYPE_GROUP, group, null)) }
+            TabsRepository.ungroupedTabs().forEach { tab -> rows.add(Row(TYPE_TAB, null, tab)) }
+            toolbar.title = "Tabs & groups"
+            toolbar.subtitle = TabsRepository.groups.size.toString() + " groups · " +
+                TabsRepository.ungroupedTabs().size.toString() + " tabs outside groups"
+            newTabButton.visibility = View.VISIBLE
+        } else {
+            val group = TabsRepository.group(insideGroupId)
+            TabsRepository.tabsIn(insideGroupId).forEach { tab -> rows.add(Row(TYPE_TAB, group, tab)) }
+            toolbar.title = group?.name ?: "Group"
+            toolbar.subtitle = TabsRepository.tabsIn(insideGroupId).size.toString() +
+                " tabs · drag to rearrange"
+            newTabButton.visibility = View.GONE
         }
         adapter.rows = rows
         adapter.notifyDataSetChanged()
-        val isEmpty = TabsRepository.tabs.isEmpty()
-        empty.visibility = if (isEmpty) View.VISIBLE else View.GONE
-        list.visibility = if (isEmpty) View.GONE else View.VISIBLE
-    }
-
-    private fun indexInGroup(groupId: String, position: Int): Int {
-        var index = 0
-        for (i in 0 until position) {
-            val row = adapter.rows.getOrNull(i) ?: continue
-            if (row.type == TYPE_TAB && row.group.id == groupId) index++
-        }
-        return index
+        empty.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
+        list.visibility = if (rows.isEmpty()) View.GONE else View.VISIBLE
     }
 
     private fun attachDrag() {
@@ -197,29 +169,20 @@ class TabsActivity : BaseActivity() {
             override fun getMovementFlags(
                 recyclerView: RecyclerView,
                 viewHolder: RecyclerView.ViewHolder
-            ): Int {
-                val row = adapter.rows.getOrNull(viewHolder.bindingAdapterPosition) ?: return 0
-                return if (row.type == TYPE_TAB) {
-                    makeMovementFlags(
-                        ItemTouchHelper.UP or ItemTouchHelper.DOWN or
-                            ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT,
-                        0
-                    )
-                } else {
-                    0
-                }
-            }
+            ): Int = makeMovementFlags(
+                ItemTouchHelper.UP or ItemTouchHelper.DOWN or
+                    ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT,
+                0
+            )
 
             override fun onMove(
                 recyclerView: RecyclerView,
                 viewHolder: RecyclerView.ViewHolder,
                 target: RecyclerView.ViewHolder
             ): Boolean {
-                val from = adapter.rows.getOrNull(viewHolder.bindingAdapterPosition)
-                    ?: return false
+                val from = adapter.rows.getOrNull(viewHolder.bindingAdapterPosition) ?: return false
                 val to = adapter.rows.getOrNull(target.bindingAdapterPosition) ?: return false
-                if (from.type != TYPE_TAB || to.type != TYPE_TAB) return false
-                if (from.tab?.id == to.tab?.id) return false
+                if (from == to) return false
                 dragFrom = from
                 dragTo = to
                 return true
@@ -240,48 +203,53 @@ class TabsActivity : BaseActivity() {
         helper.attachToRecyclerView(list)
     }
 
-    /**
-     * Applies a finished drag. Doing the change on drop (and not during the
-     * drag) keeps the list consistent while the card is still moving.
-     */
     private fun applyDrop() {
         val from = dragFrom
         val to = dragTo
         dragFrom = null
         dragTo = null
         if (from == null || to == null) return
-        val tab = from.tab ?: return
-        val targetTab = to.tab ?: return
-        if (tab.id == targetTab.id) return
-        if (from.group.id == to.group.id) {
-            val targetIndex = adapter.rows
-                .takeWhile { it != to }
-                .count { it.type == TYPE_TAB && it.group.id == from.group.id }
-            TabsRepository.moveTabInGroup(tab.id, targetIndex)
-        } else {
-            val targetCount = TabsRepository.tabsIn(to.group.id).size
-            if (targetCount == 1) {
-                val created = TabsRepository.createGroup(
-                    from.group.name + " + " + to.group.name,
-                    from.group.color
-                )
-                TabsRepository.moveTab(tab.id, created.id)
-                TabsRepository.moveTab(targetTab.id, created.id)
-                Ui.toast(this, "Created group \u201C" + created.name + "\u201D")
-            } else {
-                val error = TabsRepository.moveTab(tab.id, to.group.id)
-                if (error != null) {
-                    Ui.toast(this, error)
+
+        val tab = from.tab
+        val targetTab = to.tab
+        val targetGroup = to.group
+
+        when {
+            // tab dropped on a group card: join that group
+            tab != null && targetGroup != null -> {
+                val error = TabsRepository.moveTab(tab.id, targetGroup.id)
+                if (error != null) Ui.toast(this, error)
+                else Ui.toast(this, "Moved to “${targetGroup.name}”")
+            }
+            // tab dropped on a loose tab: create a group with both
+            tab != null && targetTab != null && tab.id != targetTab.id -> {
+                if (from.group?.id == to.group?.id && insideGroupId.isNotEmpty()) {
+                    val index = adapter.rows.takeWhile { it != to }.count { it.type == TYPE_TAB }
+                    TabsRepository.moveTabInGroup(tab.id, index)
                 } else {
-                    Ui.toast(this, "Moved to \u201C" + to.group.name + "\u201D")
+                    val created = TabsRepository.createGroup(
+                        Avatars.hostLabel(tab.url).ifBlank { "Group" } + " + " +
+                            Avatars.hostLabel(targetTab.url).ifBlank { "tab" },
+                        Ui.GROUP_COLORS[TabsRepository.groups.size % Ui.GROUP_COLORS.size]
+                    )
+                    TabsRepository.moveTab(tab.id, created.id)
+                    TabsRepository.moveTab(targetTab.id, created.id)
+                    TabsRepository.selectTab(tab.id)
+                    Ui.toast(this, "Created group “${created.name}”")
                 }
+            }
+            // group dropped on a group: merge
+            from.group != null && targetGroup != null && from.group.id != targetGroup.id -> {
+                val error = TabsRepository.mergeGroups(from.group.id, targetGroup.id)
+                if (error != null) Ui.toast(this, error)
+                else Ui.toast(this, "Merged into “${targetGroup.name}”")
             }
         }
         ChangeBus.tabsChanged()
         list.post { reload() }
     }
 
-    // ---------------------------------------------------------------- actions
+    // --------------------------------------------------------------- actions
 
     private fun openTab(tab: BrowserTab) {
         TabsRepository.selectTab(tab.id)
@@ -297,18 +265,15 @@ class TabsActivity : BaseActivity() {
         }
         Thumbnails.drop(tab.id)
         if (tab.url.startsWith("http")) {
-            com.omni.browser.data.ClosedTabsRepository.add(tab.url, tab.title, tab.groupId)
+            ClosedTabsRepository.add(tab.url, tab.title, tab.groupId)
         }
         ChangeBus.tabsChanged()
         reload()
     }
 
-    private fun openGroup(group: TabGroup) {
-        if (TabsRepository.tabsIn(group.id).isEmpty()) {
-            Ui.toast(this, "This group has no tabs yet")
-            return
-        }
-        TabsRepository.selectGroup(group.id)
+    private fun addLooseTab() {
+        val tab = TabsRepository.addUngroupedTab(SearchEngine.START_PAGE, "New tab")
+        TabsRepository.selectTab(tab.id)
         ChangeBus.tabsChanged()
         finish()
     }
@@ -317,72 +282,102 @@ class TabsActivity : BaseActivity() {
         val tab = TabsRepository.addTab(group.id, SearchEngine.START_PAGE, "New tab")
         TabsRepository.selectTab(tab.id)
         ChangeBus.tabsChanged()
-        reload()
         finish()
     }
 
     private fun createGroupDialog() {
         Ui.input(this, "New tab group", "", "Group name") { name ->
-            val group = TabsRepository.createGroup(name, Ui.GROUP_COLORS[0])
-            val tab = TabsRepository.addTab(group.id, SearchEngine.START_PAGE, "New tab")
-            TabsRepository.selectTab(tab.id)
+            val group = TabsRepository.createGroup(
+                name,
+                Ui.GROUP_COLORS[TabsRepository.groups.size % Ui.GROUP_COLORS.size]
+            )
+            TabsRepository.selectGroup(group.id)
             ChangeBus.tabsChanged()
             reload()
-            finish()
+            Ui.toast(this, "Group “${group.name}” created")
         }
     }
 
     private fun showGroupMenu(group: TabGroup) {
-        val options = ArrayList<String>()
-        val actions = ArrayList<() -> Unit>()
-        options.add("Add a tab here")
-        actions.add { addTabTo(group) }
-        options.add("Open this group")
-        actions.add { openGroup(group) }
-        options.add(if (group.locked) "Unlock group" else "Lock group")
-        actions.add {
-            val error = TabsRepository.setGroupLocked(group.id, !group.locked)
-            if (error != null) Ui.toast(this, error) else reload()
-        }
-        options.add("Rename group")
-        actions.add {
-            Ui.input(this, "Rename group", group.name, "Group name") { name ->
-                val error = TabsRepository.renameGroup(group.id, name)
-                if (error != null) Ui.toast(this, error) else reload()
-            }
-        }
-        val others = TabsRepository.groups.filter { it.id != group.id }
-        if (others.isNotEmpty()) {
-            options.add("Merge into another group")
-            actions.add {
-                MaterialAlertDialogBuilder(this)
-                    .setTitle("Merge “${group.name}” into")
-                    .setItems(others.map { it.name }.toTypedArray()) { _, which ->
-                        val error = TabsRepository.mergeGroups(group.id, others[which].id)
+        val options = arrayListOf(
+            "Open group",
+            "Add a tab here",
+            "Add a tab outside any group",
+            if (group.locked) "Unlock group" else "Lock group",
+            "Rename group",
+            "Close every tab in this group"
+        )
+        MaterialAlertDialogBuilder(this)
+            .setTitle(group.name)
+            .setItems(options.toTypedArray()) { _, which ->
+                when (which) {
+                    0 -> {
+                        insideGroupId = group.id
+                        reload()
+                    }
+                    1 -> addTabTo(group)
+                    2 -> addLooseTab()
+                    3 -> {
+                        val error = TabsRepository.setGroupLocked(group.id, !group.locked)
+                        if (error != null) Ui.toast(this, error) else reload()
+                    }
+                    4 -> Ui.input(this, "Rename group", group.name, "Group name") { name ->
+                        val error = TabsRepository.renameGroup(group.id, name)
+                        if (error != null) Ui.toast(this, error) else reload()
+                    }
+                    else -> Ui.confirm(
+                        this,
+                        "Close “${group.name}”?",
+                        "Every tab in this group will be closed.",
+                        "Close"
+                    ) {
+                        val error = TabsRepository.closeAllInGroup(group.id)
                         if (error != null) Ui.toast(this, error)
                         ChangeBus.tabsChanged()
                         reload()
                     }
-                    .show()
+                }
             }
-        }
-        options.add("Close every tab in this group")
-        actions.add {
-            Ui.confirm(
-                this,
-                "Close “${group.name}”?",
-                "Every tab in this group will be closed.",
-                "Close"
-            ) {
-                val error = TabsRepository.closeAllInGroup(group.id)
-                if (error != null) Ui.toast(this, error)
-                ChangeBus.tabsChanged()
-                reload()
-            }
-        }
+            .show()
+    }
+
+    private fun showTabMenu(tab: BrowserTab) {
+        val groups = TabsRepository.groups
+        val options = arrayListOf(
+            "Open",
+            "Move out of every group",
+            "Close tab"
+        )
         MaterialAlertDialogBuilder(this)
-            .setTitle(group.name)
-            .setItems(options.toTypedArray()) { _, which -> actions[which].invoke() }
+            .setTitle(tab.title.ifBlank { Ui.shortUrl(tab.url) })
+            .setItems(options.toTypedArray()) { _, which ->
+                when (which) {
+                    0 -> openTab(tab)
+                    1 -> {
+                        tab.groupId = ""
+                        TabsRepository.save()
+                        ChangeBus.tabsChanged()
+                        reload()
+                        Ui.toast(this, "Tab is now outside every group")
+                    }
+                    else -> closeTab(tab)
+                }
+            }
+            .setNeutralButton("Move to group…") { _, _ ->
+                if (groups.isEmpty()) {
+                    Ui.toast(this, "No groups yet")
+                } else {
+                    MaterialAlertDialogBuilder(this)
+                        .setTitle("Move to group")
+                        .setItems(groups.map { it.name }.toTypedArray()) { _, index ->
+                            val error = TabsRepository.moveTab(tab.id, groups[index].id)
+                            if (error != null) Ui.toast(this, error)
+                            ChangeBus.tabsChanged()
+                            reload()
+                        }
+                        .show()
+                }
+            }
             .show()
     }
 
@@ -397,26 +392,29 @@ class TabsActivity : BaseActivity() {
         override fun getItemViewType(position: Int): Int = rows[position].type
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
-            return if (viewType == TYPE_GROUP) {
-                GroupHolder(groupHeader())
-            } else {
-                TabHolder(tabCard())
-            }
+            return if (viewType == TYPE_GROUP) GroupHolder(groupCard()) else TabHolder(tabCard())
         }
 
-        @SuppressLint("SetTextI18n")
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
             val row = rows.getOrNull(position) ?: return
             if (holder is GroupHolder) {
-                val group = row.group
-                holder.dot.background = Ui.rounded(group.color, Ui.dp(this@TabsActivity, 6f).toFloat())
-                holder.name.text = group.name
+                val group = row.group ?: return
+                holder.tile.background = Ui.roundedStroke(
+                    Ui.withAlpha(group.color, 40), group.color,
+                    Ui.dp(this@TabsActivity, 1.5f).toFloat(),
+                    Ui.dp(this@TabsActivity, 12f).toFloat()
+                )
+                holder.icon.text = "📁"
+                holder.icon.setTextColor(group.color)
+                holder.title.text = group.name
                 val count = TabsRepository.tabsIn(group.id).size
-                holder.meta.text = "$count tab" + (if (count == 1) "" else "s") +
-                    (if (group.locked) " · locked" else "") +
-                    (if (group.incognito) " · incognito" else "")
-                holder.root.setOnClickListener { openGroup(group) }
-                holder.add.setOnClickListener { addTabTo(group) }
+                holder.count.text = "$count tab" + (if (count == 1) "" else "s")
+                holder.more.text = "⋮"
+                holder.thumb.visibility = View.GONE
+                holder.card.setOnClickListener {
+                    insideGroupId = group.id
+                    reload()
+                }
                 holder.more.setOnClickListener { showGroupMenu(group) }
             } else if (holder is TabHolder) {
                 val tab = row.tab ?: return
@@ -427,158 +425,164 @@ class TabsActivity : BaseActivity() {
                 }
                 holder.title.text = title
                 val active = tab.id == TabsRepository.activeTabId
-                holder.card.background = Ui.roundedStroke(
+                holder.tile.background = Ui.roundedStroke(
                     if (active) Ui.withAlpha(ThemeManager.accentColor(), 40) else panel(),
                     if (active) ThemeManager.accentColor() else divider(),
                     Ui.dp(this@TabsActivity, if (active) 2f else 1f).toFloat(),
                     Ui.dp(this@TabsActivity, 12f).toFloat()
                 )
                 val thumb = Thumbnails.get(tab.id)
+                holder.thumb.visibility = View.VISIBLE
                 if (thumb != null) {
-                    holder.preview.setImageBitmap(thumb)
-                    holder.preview.scaleType = ImageView.ScaleType.CENTER_CROP
+                    holder.thumb.setImageBitmap(thumb)
+                    holder.thumb.scaleType = ImageView.ScaleType.CENTER_CROP
                 } else {
-                    holder.preview.setImageDrawable(
-                        Avatars.of(this@TabsActivity, title, 40)
-                    )
-                    holder.preview.scaleType = ImageView.ScaleType.CENTER
+                    holder.thumb.setImageDrawable(Avatars.of(this@TabsActivity, title, 34))
+                    holder.thumb.scaleType = ImageView.ScaleType.CENTER
                 }
-                holder.icon.setImageDrawable(Favicons.drawable(this@TabsActivity, tab.url, 14))
+                holder.icon.text = ""
+                holder.icon.visibility = View.GONE
+                holder.iconView.visibility = View.VISIBLE
+                holder.iconView.setImageDrawable(Favicons.drawable(this@TabsActivity, tab.url, 12))
+                holder.count.text = if (tab.groupId.isEmpty()) "no group" else ""
+                holder.more.visibility = View.VISIBLE
+                holder.more.text = "⋮"
+                holder.more.setOnClickListener { showTabMenu(tab) }
                 holder.card.setOnClickListener { openTab(tab) }
-                holder.close.setOnClickListener { closeTab(tab) }
             }
         }
     }
 
-    private inner class GroupHolder(val root: View) : RecyclerView.ViewHolder(root) {
-        val dot: View = root.findViewById(R.id.groupDot)
-        val name: TextView = root.findViewById(R.id.groupName)
-        val meta: TextView = root.findViewById(R.id.groupMeta)
-        val add: TextView = root.findViewById(R.id.groupAdd)
-        val more: TextView = root.findViewById(R.id.btnGroupMore)
+    private inner class GroupHolder(val card: View) : RecyclerView.ViewHolder(card) {
+        val tile: View = card.findViewById(R.id.groupTile)
+        val icon: TextView = card.findViewById(R.id.groupIcon)
+        val title: TextView = card.findViewById(R.id.groupName)
+        val count: TextView = card.findViewById(R.id.groupMeta)
+        val more: TextView = card.findViewById(R.id.btnGroupMore)
+        val thumb: ImageView = card.findViewById(R.id.tabPreview)
     }
 
     private inner class TabHolder(val card: View) : RecyclerView.ViewHolder(card) {
-        val preview: ImageView = card.findViewById(R.id.tabPreview)
-        val icon: ImageView = card.findViewById(R.id.tabIcon)
-        val close: TextView = card.findViewById(R.id.tabClose)
+        val tile: View = card.findViewById(R.id.tabCard)
+        val thumb: ImageView = card.findViewById(R.id.tabPreview)
+        val iconView: ImageView = card.findViewById(R.id.tabIcon)
+        val icon: TextView = card.findViewById(R.id.groupIcon)
         val title: TextView = card.findViewById(R.id.tabTitle)
+        val count: TextView = card.findViewById(R.id.groupMeta)
+        val more: TextView = card.findViewById(R.id.btnGroupMore)
     }
 
-    private fun groupHeader(): View {
-        val row = LinearLayout(this)
-        row.orientation = LinearLayout.HORIZONTAL
-        row.gravity = Gravity.CENTER_VERTICAL
-        row.setPadding(
-            Ui.dp(this, 10f), Ui.dp(this, 14f), Ui.dp(this, 6f), Ui.dp(this, 6f)
-        )
-        val dot = View(this)
-        dot.id = R.id.groupDot
-        row.addView(dot, LinearLayout.LayoutParams(Ui.dp(this, 10f), Ui.dp(this, 10f)).apply {
-            marginEnd = Ui.dp(this@TabsActivity, 8f)
-        })
-        val column = LinearLayout(this)
-        column.orientation = LinearLayout.VERTICAL
-        val name = TextView(this)
-        name.id = R.id.groupName
-        name.textSize = 14f
-        name.setTextColor(text())
-        column.addView(name)
-        val meta = TextView(this)
-        meta.id = R.id.groupMeta
-        meta.textSize = 11f
-        meta.setTextColor(muted())
-        column.addView(meta)
-        row.addView(column, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val add = TextView(this)
-        add.id = R.id.groupAdd
-        add.text = "+"
-        add.textSize = 18f
-        add.gravity = Gravity.CENTER
-        add.setTextColor(ThemeManager.accentColor())
-        row.addView(add, LinearLayout.LayoutParams(Ui.dp(this, 34f), Ui.dp(this, 34f)))
-        val more = TextView(this)
-        more.id = R.id.btnGroupMore
-        more.text = "⋮"
-        more.textSize = 17f
-        more.gravity = Gravity.CENTER
-        more.setTextColor(muted())
-        row.addView(more, LinearLayout.LayoutParams(Ui.dp(this, 34f), Ui.dp(this, 34f)))
-        return row
-    }
+    private fun groupCard(): View = cardShell(group = true)
 
-    private fun tabCard(): View {
+    private fun tabCard(): View = cardShell(group = false)
+
+    private fun cardShell(group: Boolean): View {
         val card = LinearLayout(this)
         card.orientation = LinearLayout.VERTICAL
-        card.id = R.id.tabCard
-        val params = RecyclerView.LayoutParams(
-            RecyclerView.LayoutParams.MATCH_PARENT,
-            RecyclerView.LayoutParams.WRAP_CONTENT
-        )
-        params.setMargins(
+        card.setPadding(
             Ui.dp(this, 4f), Ui.dp(this, 4f), Ui.dp(this, 4f), Ui.dp(this, 4f)
         )
-        card.layoutParams = params
-        card.setPadding(
-            Ui.dp(this, 4f), Ui.dp(this, 4f), Ui.dp(this, 4f), Ui.dp(this, 6f)
+        card.layoutParams = RecyclerView.LayoutParams(
+            RecyclerView.LayoutParams.MATCH_PARENT,
+            Ui.dp(this, 108f)
+        ).apply {
+            setMargins(
+                Ui.dp(this@TabsActivity, 3f), Ui.dp(this@TabsActivity, 3f),
+                Ui.dp(this@TabsActivity, 3f), Ui.dp(this@TabsActivity, 3f)
+            )
+        }
+
+        val tile = LinearLayout(this)
+        tile.id = if (group) R.id.groupTile else R.id.tabCard
+        tile.orientation = LinearLayout.VERTICAL
+        tile.gravity = Gravity.CENTER
+        tile.setPadding(Ui.dp(this, 4f), Ui.dp(this, 4f), Ui.dp(this, 4f), Ui.dp(this, 4f))
+        tile.background = Ui.roundedStroke(
+            panel(), divider(), Ui.dp(this, 1f).toFloat(), Ui.dp(this, 12f).toFloat()
+        )
+        card.addView(
+            tile,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.MATCH_PARENT
+            )
         )
 
-        val preview = FrameLayout(this)
-        val image = ImageView(this)
-        image.id = R.id.tabPreview
-        image.scaleType = ImageView.ScaleType.CENTER_CROP
-        image.setBackgroundColor(divider())
-        preview.addView(
-            image,
+        val top = FrameLayout(this)
+        val thumb = ImageView(this)
+        thumb.id = R.id.tabPreview
+        thumb.scaleType = ImageView.ScaleType.CENTER_CROP
+        top.addView(
+            thumb,
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         )
-        val icon = ImageView(this)
-        icon.id = R.id.tabIcon
-        preview.addView(
+        val icon = TextView(this)
+        icon.id = R.id.groupIcon
+        icon.textSize = 22f
+        icon.gravity = Gravity.CENTER
+        top.addView(
             icon,
-            FrameLayout.LayoutParams(Ui.dp(this, 16f), Ui.dp(this, 16f), Gravity.TOP or Gravity.START)
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+        val favicon = ImageView(this)
+        favicon.id = R.id.tabIcon
+        favicon.visibility = View.GONE
+        top.addView(
+            favicon,
+            FrameLayout.LayoutParams(Ui.dp(this, 14f), Ui.dp(this, 14f), Gravity.TOP or Gravity.START)
                 .apply {
-                    topMargin = Ui.dp(this@TabsActivity, 4f)
-                    marginStart = Ui.dp(this@TabsActivity, 4f)
+                    topMargin = Ui.dp(this@TabsActivity, 3f)
+                    marginStart = Ui.dp(this@TabsActivity, 3f)
                 }
         )
-        val close = TextView(this)
-        close.id = R.id.tabClose
-        close.text = "×"
-        close.textSize = 13f
-        close.gravity = Gravity.CENTER
-        close.setTextColor(Color.WHITE)
-        close.background = Ui.rounded(0xAA000000.toInt(), Ui.dp(this, 10f).toFloat())
-        preview.addView(
-            close,
-            FrameLayout.LayoutParams(Ui.dp(this, 20f), Ui.dp(this, 20f), Gravity.TOP or Gravity.END)
+        val more = TextView(this)
+        more.id = R.id.btnGroupMore
+        more.text = "⋮"
+        more.textSize = 12f
+        more.gravity = Gravity.CENTER
+        more.setTextColor(Color.WHITE)
+        more.background = Ui.rounded(0x99000000.toInt(), Ui.dp(this, 8f).toFloat())
+        top.addView(
+            more,
+            FrameLayout.LayoutParams(Ui.dp(this, 18f), Ui.dp(this, 18f), Gravity.TOP or Gravity.END)
                 .apply {
-                    topMargin = Ui.dp(this@TabsActivity, 4f)
-                    marginEnd = Ui.dp(this@TabsActivity, 4f)
+                    topMargin = Ui.dp(this@TabsActivity, 3f)
+                    marginEnd = Ui.dp(this@TabsActivity, 3f)
                 }
         )
-        card.addView(
-            preview,
+        tile.addView(
+            top,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                Ui.dp(this, 92f)
-            ).apply {
-                bottomMargin = Ui.dp(this@TabsActivity, 4f)
-            }
+                Ui.dp(this, 58f)
+            )
         )
 
         val title = TextView(this)
         title.id = R.id.tabTitle
-        title.textSize = 10.5f
-        title.maxLines = 1
+        title.textSize = 9.5f
+        title.maxLines = 2
+        title.gravity = Gravity.CENTER
         title.ellipsize = android.text.TextUtils.TruncateAt.END
         title.setTextColor(text())
-        card.addView(title)
+        tile.addView(title)
 
-        card.elevation = Ui.dp(this, 1f).toFloat()
+        val count = TextView(this)
+        count.id = R.id.groupMeta
+        count.textSize = 8.5f
+        count.gravity = Gravity.CENTER
+        count.setTextColor(muted())
+        tile.addView(count)
+
+        if (group) {
+            title.id = R.id.groupName
+        }
         return card
     }
 

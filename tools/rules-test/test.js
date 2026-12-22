@@ -259,6 +259,51 @@ new Promise((resolve) => {
     check('editor cleared its active flag', w.__omniEditorActive === false);
   }
 
+  // ------------------------------------------- 4.0: bot-check shim and ad guard
+  const STEALTH_KT = path.join(ROOT, 'app/src/main/java/com/omni/browser/browser/StealthScript.kt');
+  const ADGUARD_KT = path.join(ROOT, 'app/src/main/java/com/omni/browser/browser/AdGuardScript.kt');
+
+  {
+    const script = rawString(STEALTH_KT, 'val SCRIPT =');
+    const dom = new JSDOM('<!doctype html><html><body><p>hello</p></body></html>', {
+      url: 'https://example.com/', runScripts: 'outside-only', pretendToBeVisual: true
+    });
+    const w = dom.window;
+    let threw = null;
+    try { w.eval(script); } catch (e) { threw = e; }
+    check('stealth shim runs without throwing', threw === null, threw && threw.message);
+    check('stealth shim exposes window.chrome', !!w.chrome && typeof w.chrome === 'object');
+    check('stealth shim exposes chrome.runtime', !!w.chrome && !!w.chrome.runtime);
+    check('stealth shim reports the Chrome vendor', w.navigator.vendor === 'Google Inc.', w.navigator.vendor);
+    check('stealth shim hides the webdriver flag', !w.navigator.webdriver);
+    check('stealth shim fills navigator.plugins', w.navigator.plugins && w.navigator.plugins.length > 0);
+    check('stealth shim fills the UA client hints',
+      !!w.navigator.userAgentData && w.navigator.userAgentData.mobile === true && w.navigator.userAgentData.platform === 'Android');
+    check('stealth shim sets the once-only flag', w.__omniShim === true);
+    let secondThrew = null;
+    try { w.eval(script); } catch (e) { secondThrew = e; }
+    check('stealth shim is safe to run twice', secondThrew === null, secondThrew && secondThrew.message);
+  }
+
+  {
+    const script = rawString(ADGUARD_KT, 'val SCRIPT: String =');
+    const dom = new JSDOM(
+      '<!doctype html><html><body><iframe src="https://popads.net/frame"></iframe>' +
+        '<iframe src="https://example.com/embed"></iframe><div id="host"></div></body></html>',
+      { url: 'https://example.com/', runScripts: 'outside-only', pretendToBeVisual: true }
+    );
+    const w = dom.window;
+    let threw = null;
+    try { w.eval(script); } catch (e) { threw = e; }
+    check('ad guard runs without throwing', threw === null, threw && threw.message);
+    check('ad guard sets its once-only flag', w.__omniAdGuard === true);
+    const frames = w.document.querySelectorAll('iframe');
+    check('ad guard removed the known ad iframe', frames.length === 1, frames.length);
+    check('ad guard kept the normal iframe',
+      frames.length === 1 && String(frames[0].src).indexOf('example.com/embed') >= 0);
+    check('ad guard blocks a popunder without a tap', w.open('https://popads.net/x') === null);
+  }
+
   console.log('');
   console.log((failures === 0 ? 'ALL ' + checks + ' CHECKS PASSED' : failures + ' of ' + checks + ' CHECKS FAILED'));
   process.exit(failures === 0 ? 0 : 1);

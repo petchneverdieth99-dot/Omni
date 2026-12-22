@@ -33,6 +33,11 @@ object SettingsRepository {
     var translateTarget: String = "th"
     var bookmarkBarVisible: Boolean = true
 
+    // 4.0
+    var sleepBackgroundTabs: Boolean = true
+    var blockHijackRedirects: Boolean = true
+    var blockPopups: Boolean = true
+
     private var loaded = false
     private val lock = Any()
 
@@ -63,6 +68,9 @@ object SettingsRepository {
             autoTranslatePages = o.optBoolean("autoTranslatePages", autoTranslatePages)
             translateTarget = o.optString("translateTarget", translateTarget)
             bookmarkBarVisible = o.optBoolean("bookmarkBarVisible", bookmarkBarVisible)
+            sleepBackgroundTabs = o.optBoolean("sleepBackgroundTabs", sleepBackgroundTabs)
+            blockHijackRedirects = o.optBoolean("blockHijackRedirects", blockHijackRedirects)
+            blockPopups = o.optBoolean("blockPopups", blockPopups)
         } catch (t: Throwable) {
             // A corrupt settings file must never crash the browser.
         }
@@ -96,6 +104,9 @@ object SettingsRepository {
                 put("autoTranslatePages", autoTranslatePages)
                 put("translateTarget", translateTarget)
                 put("bookmarkBarVisible", bookmarkBarVisible)
+                put("sleepBackgroundTabs", sleepBackgroundTabs)
+                put("blockHijackRedirects", blockHijackRedirects)
+                put("blockPopups", blockPopups)
             }
             Store.write(FILE, o.toString(2))
         }

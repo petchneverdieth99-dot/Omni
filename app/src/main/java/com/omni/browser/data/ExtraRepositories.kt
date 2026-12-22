@@ -46,6 +46,19 @@ object HistoryRepository {
         Store.write(FILE, array.toString())
     }
 
+    /** True when the user has visited [host] before - used to allow real redirects. */
+    fun knowsHost(host: String): Boolean {
+        if (host.isBlank()) return false
+        load()
+        val needle = "//" + host.lowercase()
+        var checked = 0
+        for (entry in entries) {
+            if (checked++ > 600) break
+            if (entry.url.lowercase().contains(needle)) return true
+        }
+        return false
+    }
+
     fun add(url: String, title: String) {
         if (!url.startsWith("http")) return
         load()

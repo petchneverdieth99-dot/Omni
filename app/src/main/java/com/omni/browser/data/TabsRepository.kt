@@ -22,6 +22,9 @@ object TabsRepository {
     var activeGroupId: String = ""
     var activeTabId: String = ""
 
+    /** Remembers the tab that was visible in every group ("" = ungrouped tabs). */
+    val lastTabByGroup = LinkedHashMap<String, String>()
+
     private var loaded = false
 
     private fun newId(): String = UUID.randomUUID().toString().replace("-", "").substring(0, 12)
@@ -46,6 +49,14 @@ object TabsRepository {
             }
             activeGroupId = o.optString("activeGroupId")
             activeTabId = o.optString("activeTabId")
+            val last = o.optJSONObject("lastTabs")
+            if (last != null) {
+                val keys = last.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    lastTabByGroup[key] = last.optString(key)
+                }
+            }
         } catch (t: Throwable) {
             groups.clear()
             tabs.clear()
@@ -61,6 +72,7 @@ object TabsRepository {
     fun reload() {
         groups.clear()
         tabs.clear()
+        lastTabByGroup.clear()
         activeGroupId = ""
         activeTabId = ""
         loaded = false
@@ -77,6 +89,9 @@ object TabsRepository {
         o.put("tabs", tabArray)
         o.put("activeGroupId", activeGroupId)
         o.put("activeTabId", activeTabId)
+        val last = JSONObject()
+        lastTabByGroup.forEach { (groupId, tabId) -> last.put(groupId, tabId) }
+        o.put("lastTabs", last)
         Store.write(FILE, o.toString(2))
     }
 
@@ -309,10 +324,10 @@ object TabsRepository {
     /** Recreates a tab that was just closed (undo). */
     fun restoreTab(groupId: String, url: String, title: String): BrowserTab {
         load()
-        val group = group(groupId) ?: ensureDefaultGroup()
+        val group = if (groupId.isEmpty()) null else (group(groupId) ?: ensureDefaultGroup())
         val tab = BrowserTab(
             id = newId(),
-            groupId = group.id,
+            groupId = group?.id ?: "",
             url = url,
             title = title,
             updatedAt = System.currentTimeMillis()
@@ -326,15 +341,58 @@ object TabsRepository {
         val tab = tab(tabId) ?: return false
         activeTabId = tab.id
         activeGroupId = tab.groupId
+        lastTabByGroup[tab.groupId] = tab.id
+        save()
+        return true
+    }
+
+    /** The tab that was last visible in [groupId], if it still exists. */
+    fun lastTabIn(groupId: String): BrowserTab? {
+        load()
+        val id = lastTabByGroup[groupId] ?: return null
+        val remembered = tabs.firstOrNull { it.id == id && it.groupId == groupId }
+        return remembered
+    }
+
+    /** Tabs that are not inside any group. */
+    fun ungroupedTabs(): List<BrowserTab> = tabs.filter { it.groupId.isEmpty() }
+
+    fun addUngroupedTab(url: String, title: String = "New tab"): BrowserTab {
+        load()
+        val tab = BrowserTab(
+            id = newId(),
+            groupId = "",
+            url = url,
+            title = title,
+            updatedAt = System.currentTimeMillis()
+        )
+        tabs.add(tab)
+        save()
+        return tab
+    }
+
+    /** Reorders tab groups (drag in the first row of the tab strip). */
+    fun moveGroup(groupId: String, targetIndex: Int): Boolean {
+        load()
+        val from = groups.indexOfFirst { it.id == groupId }
+        if (from < 0) return false
+        val to = targetIndex.coerceIn(0, groups.size - 1)
+        if (to == from) return false
+        val group = groups.removeAt(from)
+        groups.add(to, group)
         save()
         return true
     }
 
     fun selectGroup(groupId: String): Boolean {
-        if (group(groupId) == null) return false
+        if (groupId.isNotEmpty() && group(groupId) == null) return false
         activeGroupId = groupId
-        val first = tabsIn(groupId).firstOrNull()
-        if (first != null) activeTabId = first.id
+        val remembered = lastTabIn(groupId)
+        val target = remembered ?: tabsIn(groupId).firstOrNull()
+        if (target != null) {
+            activeTabId = target.id
+            lastTabByGroup[groupId] = target.id
+        }
         save()
         return true
     }

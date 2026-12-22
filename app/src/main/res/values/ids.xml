@@ -8,4 +8,10 @@
     <item name="tabIcon" type="id" />
     <item name="tabClose" type="id" />
     <item name="bookmarkCard" type="id" />
+    <item name="groupTile" type="id" />
+    <item name="groupIcon" type="id" />
+    <item name="groupName" type="id" />
+    <item name="groupMeta" type="id" />
+    <item name="btnGroupMore" type="id" />
+    <item name="tabTitle" type="id" />
 </resources>

@@ -688,7 +688,13 @@ object Panels {
 
     // ------------------------------------------------------------- translate
 
-    fun translate(activity: Activity, pageUrl: String?, onOpenUrl: (String) -> Unit) {
+    fun translate(
+        activity: Activity,
+        pageUrl: String?,
+        onOpenUrl: (String) -> Unit,
+        onTranslatePage: ((String) -> Unit)? = null,
+        onShowOriginal: (() -> Unit)? = null
+    ) {
         var target = SettingsRepository.translateTarget
         var render: () -> Unit = {}
         val sheet = createSheet(activity, "Translate", "Target language · " + Translator.labelFor(target))
@@ -721,17 +727,38 @@ object Panels {
                 item(
                     activity,
                     "Translate this page",
-                    pageUrl?.takeIf { it.startsWith("http") } ?: "Open a website first",
+                    if (pageUrl != null && pageUrl.startsWith("http")) {
+                        "Stays in this tab · no copy, no captcha wall"
+                    } else {
+                        "Open a website first"
+                    },
                     onClick = {
                         if (pageUrl == null || !pageUrl.startsWith("http")) {
                             Ui.toast(activity, "Open a website first")
                         } else {
                             sheet.dialog.dismiss()
-                            onOpenUrl(Translator.pageUrl(pageUrl, target))
+                            if (onTranslatePage != null) {
+                                onTranslatePage(target)
+                            } else {
+                                onOpenUrl(Translator.pageUrl(pageUrl, target))
+                            }
                         }
                     }
                 )
             )
+            if (onShowOriginal != null) {
+                sheet.content.addView(
+                    item(
+                        activity,
+                        "Show the original page",
+                        "Puts the original text back",
+                        onClick = {
+                            sheet.dialog.dismiss()
+                            onShowOriginal.invoke()
+                        }
+                    )
+                )
+            }
             sheet.content.addView(
                 item(
                     activity,

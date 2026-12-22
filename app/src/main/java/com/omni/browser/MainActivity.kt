@@ -45,13 +45,17 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.view.GravityCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import androidx.drawerlayout.widget.DrawerLayout
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
+import com.omni.browser.browser.AdGuardScript
 import com.omni.browser.browser.Blocker
 import com.omni.browser.browser.ContextScript
 import com.omni.browser.browser.ExtensionsRepository
 import com.omni.browser.browser.RuleScript
+import com.omni.browser.browser.StealthScript
 import com.omni.browser.data.BackupManager
 import com.omni.browser.data.Bookmark
 import com.omni.browser.data.BookmarksRepository
@@ -65,6 +69,7 @@ import com.omni.browser.data.SearchEngine
 import com.omni.browser.data.SettingsRepository
 import com.omni.browser.data.SiteAppsRepository
 import com.omni.browser.data.TabsRepository
+import com.omni.browser.data.WebPanelsRepository
 import com.omni.browser.data.ZoomRepository
 import com.omni.browser.ui.BookmarksActivity
 import com.omni.browser.ui.ElementEditor
@@ -75,9 +80,11 @@ import com.omni.browser.ui.PreviewSheet
 import com.omni.browser.ui.RulesActivity
 import com.omni.browser.ui.SettingsActivity
 import com.omni.browser.ui.TabStripView
+import com.omni.browser.ui.WebPanelHost
 import com.omni.browser.ui.TabsActivity
 import com.omni.browser.util.Avatars
 import com.omni.browser.util.Favicons
+import com.omni.browser.util.PageTranslator
 import com.omni.browser.util.ThemeManager
 import com.omni.browser.util.Thumbnails
 import com.omni.browser.util.Translator
@@ -119,6 +126,12 @@ class MainActivity : BaseActivity() {
     private lateinit var btnBookmarkPage: TextView
     private lateinit var btnTabs: TextView
     private lateinit var btnZoom: TextView
+    private lateinit var webPanels: WebPanelHost
+    private var lastTouchAt = 0L
+    private var lastTouchWasAnchor = false
+    private var touchDownX = 0f
+    private var touchDownY = 0f
+    private var lastContextMenuAt = 0L
     private lateinit var btnTranslate: TextView
     private lateinit var btnBack: TextView
     private lateinit var btnForward: TextView
@@ -204,6 +217,16 @@ class MainActivity : BaseActivity() {
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         bindViews()
         setupUi()
+        WebPanelsRepository.load()
+        webPanels = WebPanelHost(this)
+        try {
+            (findViewById<ViewGroup>(android.R.id.content)).addView(webPanels.build())
+        } catch (t: Throwable) {
+            // the panel stays optional if the content view is not ready
+        }
+        webPanels.onClose {
+            if (TabsRepository.activeTabId.isNotEmpty()) showTab(TabsRepository.activeTabId)
+        }
         openSession()
         handleIncomingIntent(intent)
     }
@@ -270,6 +293,7 @@ class MainActivity : BaseActivity() {
 
     override fun onStop() {
         super.onStop()
+        sleepBackgroundTabs(keep = 1)
         TabsRepository.save()
         DownloadsRepository.save()
         BackupManager.maybeAutoBackup(this)
@@ -357,10 +381,13 @@ class MainActivity : BaseActivity() {
         tabStrip.onSelectTab = { tabId -> showTab(tabId) }
         tabStrip.onCloseTab = { tabId -> closeTab(tabId) }
         tabStrip.onSelectGroup = { groupId ->
+            // Chrome behaviour: coming back to a group lands on the tab you last
+            // looked at in that group, not on its first tab.
             TabsRepository.selectGroup(groupId)
             showTab(TabsRepository.activeTabId)
+            updateChrome()
         }
-        tabStrip.onToggleCollapse = { }
+        tabStrip.onToggleCollapse = { _ -> promptNewGroup() }
         tabStrip.onNewTab = { openNewTab(SearchEngine.START_PAGE) }
         tabStrip.onLongPressTab = { tabId -> tabLongPress(tabId) }
         tabStrip.onTabMoved = {
@@ -440,10 +467,18 @@ class MainActivity : BaseActivity() {
         btnBookmarkPage.setOnClickListener { bookmarkButtonPressed() }
         btnTranslate.setOnClickListener { translatePage() }
         btnTranslate.setOnLongClickListener {
-            Panels.translate(this, activeUrl(), { url -> openUrlInNewTab(url) })
+            Panels.translate(
+                this,
+                activeUrl(),
+                { url -> loadInActive(url) },
+                { target -> translatePage(target) },
+                { showOriginalPage() }
+            )
             true
         }
         btnZoom.setOnClickListener { showZoom() }
+        findViewById<TextView>(R.id.btnTextSize).setOnClickListener { showZoom() }
+        findViewById<TextView>(R.id.btnPinPanel).setOnClickListener { pinCurrentToPanel() }
         btnTabs.setOnClickListener { startActivity(Intent(this, TabsActivity::class.java)) }
         urlInput.setOnEditorActionListener { _, _, _ ->
             navigateToInput()
@@ -497,11 +532,32 @@ class MainActivity : BaseActivity() {
         }
         findViewById<TextView>(R.id.btnLeftTranslate).setOnClickListener {
             drawerLayout.closeDrawers()
-            Panels.translate(this, activeUrl(), { url -> openUrlInNewTab(url) })
+            Panels.translate(
+                this,
+                activeUrl(),
+                { url -> loadInActive(url) },
+                { target -> translatePage(target) },
+                { showOriginalPage() }
+            )
         }
         findViewById<TextView>(R.id.btnLeftExtensions).setOnClickListener {
             drawerLayout.closeDrawers()
             Panels.extensions(this)
+        }
+        findViewById<TextView>(R.id.btnLeftWebPanels).setOnClickListener {
+            drawerLayout.closeDrawers()
+            showWebPanelPicker()
+        }
+        findViewById<TextView>(R.id.btnLeftSleep).setOnClickListener {
+            drawerLayout.closeDrawers()
+            val before = webViews.size
+            sleepBackgroundTabs(keep = 1)
+            val freed = before - webViews.size
+            if (freed <= 0) {
+                Ui.toast(this, "Nothing to sleep — only this tab is open")
+            } else {
+                Ui.toast(this, "Slept $freed background tabs")
+            }
         }
         findViewById<TextView>(R.id.btnLeftRules).setOnClickListener {
             drawerLayout.closeDrawers()
@@ -592,6 +648,10 @@ class MainActivity : BaseActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (this@MainActivity::webPanels.isInitialized && webPanels.isOpen()) {
+                    webPanels.hide()
+                    return
+                }
                 if (drawerLayout.isDrawerOpen(GravityCompat.START) ||
                     drawerLayout.isDrawerOpen(GravityCompat.END)
                 ) {
@@ -941,6 +1001,32 @@ class MainActivity : BaseActivity() {
 
     private fun currentWebView(): WebView? = webViews[TabsRepository.activeTabId]
 
+    /**
+     * Releases the WebViews of tabs that are not on screen. The tab record keeps
+     * its URL, so a sleeping tab reloads when it is shown again - that is what
+     * gives the RAM back without losing the session.
+     */
+    private fun sleepBackgroundTabs(keep: Int = 2) {
+        if (!SettingsRepository.sleepBackgroundTabs) return
+        val active = TabsRepository.activeTabId
+        val idle = webViews.keys.filter { it != active }
+        val limit = keep.coerceAtLeast(0)
+        if (idle.size <= limit) return
+        idle.dropLast(limit).forEach { id ->
+            val view = webViews.remove(id) ?: return@forEach
+            Thumbnails.drop(id)
+            try {
+                (view.parent as? ViewGroup)?.removeView(view)
+                view.stopLoading()
+                view.loadUrl("about:blank")
+                view.destroy()
+            } catch (t: Throwable) {
+                // ignore: the tab is already gone
+            }
+        }
+        TabsRepository.save()
+    }
+
     private fun showTab(tabId: String) {
         val tab = TabsRepository.tab(tabId) ?: return
         val previous = displayedTabId
@@ -973,6 +1059,8 @@ class MainActivity : BaseActivity() {
         view.requestFocus()
         displayedTabId = tabId
         updateChrome()
+        // keep the last two tabs warm, park the rest so the app stays light
+        sleepBackgroundTabs(keep = 2)
     }
 
     private fun closeTab(tabId: String) {
@@ -1328,13 +1416,40 @@ class MainActivity : BaseActivity() {
         }
     }
 
-    private fun translatePage() {
+    private fun translatePage(target: String = SettingsRepository.translateTarget) {
         val url = activeUrl()
         if (url.isBlank() || !url.startsWith("http")) {
             Ui.toast(this, "Open a website first")
             return
         }
-        openUrlInNewTab(Translator.pageUrl(url, SettingsRepository.translateTarget))
+        translateInPlace(target)
+    }
+
+    /**
+     * Translates the open page by rewriting its text, so no copy of the page is
+     * opened and the browser never passes through translate.goog (whose proxy
+     * domain is what sites answered with a reCAPTCHA wall).
+     */
+    private fun translateInPlace(target: String) {
+        val view = currentWebView() ?: run {
+            Ui.toast(this, "Open a website first")
+            return
+        }
+        Ui.toast(this, "Translating to " + Translator.labelFor(target) + "…")
+        PageTranslator.translate(this, view, target) { count ->
+            if (isFinishing || isDestroyed) return@translate
+            if (count > 0) {
+                Ui.toast(this, "Translated $count blocks · this tab stays the same")
+            } else {
+                Ui.toast(this, "Nothing to translate here — try after the page loads")
+            }
+        }
+    }
+
+    private fun showOriginalPage() {
+        val view = currentWebView() ?: return
+        PageTranslator.showOriginal(view)
+        Ui.toast(this, "Showing the original text")
     }
 
     private fun toggleDesktopMode() {
@@ -1561,18 +1676,51 @@ class MainActivity : BaseActivity() {
             startDownload(url, userAgent, contentDisposition, mimeType)
         }
         view.setOnLongClickListener { handleLongPress(view) }
+        // WebView swallows long presses for its own selection UI, so the context
+        // menu is armed here with a timer instead of relying on OnLongClickListener.
+        val longPressRunnable = Runnable { longPressAt(view) }
         // The first tap on a page input used to be swallowed to focus the
         // WebView, so the keyboard only appeared on the second tap.
         view.setOnTouchListener { webView, event ->
-            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-                try {
-                    webView.requestFocusFromTouch()
-                } catch (t: Throwable) {
-                    // ignore
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    lastTouchAt = System.currentTimeMillis()
+                    touchDownX = event.x
+                    touchDownY = event.y
+                    webView.removeCallbacks(longPressRunnable)
+                    webView.postDelayed(longPressRunnable, 520L)
+                    try {
+                        webView.requestFocusFromTouch()
+                    } catch (t: Throwable) {
+                        // ignore
+                    }
+                }
+
+                MotionEvent.ACTION_MOVE -> {
+                    if (Math.abs(event.x - touchDownX) > Ui.dp(this, 10f) ||
+                        Math.abs(event.y - touchDownY) > Ui.dp(this, 10f)
+                    ) {
+                        webView.removeCallbacks(longPressRunnable)
+                    }
+                }
+
+                MotionEvent.ACTION_UP -> {
+                    webView.removeCallbacks(longPressRunnable)
+                    webView.postDelayed({
+                        val type = webView.hitTestResult?.type ?: -1
+                        lastTouchWasAnchor =
+                            type == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
+                                type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
+                    }, 120L)
+                }
+
+                MotionEvent.ACTION_CANCEL -> {
+                    webView.removeCallbacks(longPressRunnable)
                 }
             }
             false
         }
+        attachStealth(view)
         attachBridge(view)
         if (loadNow) loadInto(view, tab.url)
         return view
@@ -1589,7 +1737,12 @@ class MainActivity : BaseActivity() {
     private val omniWebViewClient = object : WebViewClient() {
 
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-            return openExternallyIfNeeded(request.url.toString())
+            val target = request.url.toString()
+            if (isClickHijack(view, target, request.isRedirect)) {
+                Ui.toast(this@MainActivity, "Blocked a forced redirect to " + Ui.hostOf(target))
+                return true
+            }
+            return openExternallyIfNeeded(target)
         }
 
         override fun shouldInterceptRequest(
@@ -1610,6 +1763,11 @@ class MainActivity : BaseActivity() {
 
         override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
             super.onPageStarted(view, url, favicon)
+            try {
+                view.evaluateJavascript(StealthScript.SCRIPT, null)
+            } catch (t: Throwable) {
+                // older WebView: the document-start hook is not available either
+            }
             val tabId = view.tag as? String ?: return
             val clean = normalizeUrl(url)
             TabsRepository.updateTab(tabId, url = clean, touch = true)
@@ -1766,6 +1924,11 @@ class MainActivity : BaseActivity() {
             isUserGesture: Boolean,
             resultMsg: Message
         ): Boolean {
+            // Popunders and ad popups open a window without a tap. Real popups
+            // (window.open from a click) are still shown.
+            if (SettingsRepository.blockPopups && !isUserGesture && !isDialog) {
+                return true
+            }
             val groupId = TabsRepository.activeGroupId.ifBlank {
                 TabsRepository.ensureDefaultGroup().id
             }
@@ -1873,7 +2036,9 @@ class MainActivity : BaseActivity() {
         if (lastAutoTranslation == key) return
         lastAutoTranslation = key
         try {
-            view.loadUrl(Translator.pageUrl(url, SettingsRepository.translateTarget))
+            PageTranslator.translate(this, view, SettingsRepository.translateTarget) { count ->
+                if (count > 0) Ui.toast(this, "Auto-translated to " + Translator.labelFor(SettingsRepository.translateTarget))
+            }
         } catch (t: Throwable) {
             // ignore
         }
@@ -1894,6 +2059,9 @@ class MainActivity : BaseActivity() {
             applyRules(view, url)
             applyBlockerCss(view, url)
             view.evaluateJavascript(ContextScript.SCRIPT, null)
+            if (SettingsRepository.adBlockEnabled) {
+                view.evaluateJavascript(AdGuardScript.SCRIPT, null)
+            }
         }
     }
 
@@ -2047,11 +2215,14 @@ class MainActivity : BaseActivity() {
     private var lastNativeLongPress = 0L
 
     private fun showContextMenu(payload: JSONObject) {
-        if (System.currentTimeMillis() - lastNativeLongPress < 700) return
+        val now = System.currentTimeMillis()
+        if (now - lastContextMenuAt < 450) return
+        lastContextMenuAt = now
         val link = payload.optString("href")
         val image = payload.optString("src")
         val linkText = payload.optString("text")
         val selection = payload.optString("selection")
+        val video = payload.optString("video")
         val isImage = payload.optBoolean("isImage")
 
         val labels = ArrayList<String>()
@@ -2097,6 +2268,15 @@ class MainActivity : BaseActivity() {
             }
             add("Translate text in image") { openUrlInNewTab(Translator.imageUrl(image)) }
         }
+        if (video.isNotBlank()) {
+            add("Download video") { startDownload(video, null, null, "video/mp4") }
+            add("Open video in new tab") { openUrlInNewTab(video) }
+            add("Copy video address") {
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("video", video))
+                Ui.toast(this, "Video address copied")
+            }
+        }
         if (selection.isNotBlank()) {
             add("Copy selected text") {
                 val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -2115,6 +2295,152 @@ class MainActivity : BaseActivity() {
             .setTitle(if (link.isNotBlank()) Ui.shortUrl(link) else "Page element")
             .setItems(labels.toTypedArray()) { _, which -> actions[which].invoke() }
             .show()
+    }
+
+    // ------------------------------------------------- 4.0 browser mechanics
+
+    /** Makes the WebView answer bot checks like a real Chrome for Android. */
+    private fun attachStealth(view: WebView) {
+        try {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                WebViewCompat.addDocumentStartJavaScript(view, StealthScript.SCRIPT, setOf("*"))
+            }
+        } catch (t: Throwable) {
+            // the onPageStarted fallback covers this
+        }
+    }
+
+    /**
+     * Long press anywhere on the page. The element under the finger is asked
+     * first so images, videos and links all get a menu, then the WebView hit
+     * test fills in what the script could not see.
+     */
+    private fun longPressAt(view: WebView) {
+        val scale = try {
+            view.scale.takeIf { it > 0f } ?: 1f
+        } catch (t: Throwable) {
+            1f
+        }
+        val pointX = ((touchDownX + view.scrollX) / scale).toInt()
+        val pointY = ((touchDownY + view.scrollY) / scale).toInt()
+        val script = """
+(function () {
+  try {
+    var el = document.elementFromPoint($pointX, $pointY);
+    var out = {};
+    if (!el) return '{}';
+    var img = el.tagName === 'IMG' ? el : (el.querySelector ? el.querySelector('img') : null);
+    if (img) {
+      var src = img.currentSrc || img.src || '';
+      if (src) { out.src = src; out.isImage = true; }
+    }
+    var vid = el.tagName === 'VIDEO' ? el : (el.querySelector ? el.querySelector('video') : null);
+    if (vid) {
+      var vsrc = vid.currentSrc || vid.src || '';
+      if (!vsrc) {
+        var sources = vid.querySelectorAll('source');
+        if (sources.length) vsrc = sources[0].src || '';
+      }
+      if (vsrc) out.video = vsrc;
+    }
+    var a = el.closest ? el.closest('a[href]') : (el.tagName === 'A' ? el : null);
+    if (a && a.href) out.href = a.href;
+    var sel = window.getSelection ? String(window.getSelection()) : '';
+    if (sel) out.selection = sel;
+    return JSON.stringify(out);
+  } catch (e) { return '{}'; }
+})()
+"""
+        view.evaluateJavascript(script) { result ->
+            val payload = decodeJsPayload(result)
+            val hit = view.hitTestResult
+            val hitType = hit?.type ?: -1
+            val extra = hit?.extra
+            if (!payload.has("href") && !extra.isNullOrBlank() &&
+                (hitType == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
+                    hitType == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE)
+            ) {
+                payload.put("href", extra)
+            }
+            if (hitType == WebView.HitTestResult.IMAGE_TYPE && !extra.isNullOrBlank() &&
+                !payload.has("src")
+            ) {
+                payload.put("src", extra)
+                payload.put("isImage", true)
+            }
+            if (payload.length() == 0) return@evaluateJavascript
+            showContextMenu(payload)
+        }
+    }
+
+    private fun decodeJsPayload(result: String?): JSONObject {
+        if (result.isNullOrBlank() || result == "null") return JSONObject()
+        val text = try {
+            JSONObject("{"v":$result}").optString("v")
+        } catch (t: Throwable) {
+            ""
+        }
+        if (text.isBlank()) return JSONObject()
+        return try {
+            JSONObject(text)
+        } catch (t: Throwable) {
+            JSONObject()
+        }
+    }
+
+    /**
+     * True when a page pushes the browser to another site without the user
+     * tapping a link: the classic forced redirect to a junk / ad site.
+     */
+    private fun isClickHijack(view: WebView, target: String, isRedirect: Boolean): Boolean {
+        if (!SettingsRepository.blockHijackRedirects) return false
+        if (!target.startsWith("http")) return false
+        if (isRedirect) return false
+        val currentHost = Ui.hostOf(view.url ?: activeUrl())
+        val targetHost = Ui.hostOf(target)
+        if (currentHost.isBlank() || targetHost.isBlank()) return false
+        if (currentHost == targetHost) return false
+        if (targetHost.endsWith("." + currentHost) || currentHost.endsWith("." + targetHost)) return false
+        if (HistoryRepository.knowsHost(targetHost)) return false
+        val sinceTouch = System.currentTimeMillis() - lastTouchAt
+        // no tap for a while = an automatic redirect
+        if (sinceTouch > 1200) return true
+        // a tap that did not land on a link cannot be the reason for the jump
+        return !lastTouchWasAnchor
+    }
+
+    private fun showWebPanelPicker() {
+        WebPanelsRepository.load()
+        val panels = WebPanelsRepository.panels
+        if (panels.isEmpty()) {
+            pinCurrentToPanel()
+            return
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Web panels")
+            .setItems(panels.map { it.title }.toTypedArray()) { _, which ->
+                webPanels.show(panels[which].id)
+            }
+            .setNeutralButton("Pin this page") { _, _ -> pinCurrentToPanel() }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun pinCurrentToPanel() {
+        val url = activeUrl()
+        if (!url.startsWith("http")) {
+            Ui.toast(this, "Open a website first")
+            return
+        }
+        val title = TabsRepository.activeTab()?.title?.takeIf { it.isNotBlank() }
+            ?: Ui.hostOf(url)
+        val panel = WebPanelsRepository.add(url, title)
+        if (panel == null) {
+            Ui.toast(this, "That page cannot be pinned")
+            return
+        }
+        Ui.toast(this, "Pinned “${panel.title}” to the web panels")
+        webPanels.show(panel.id)
     }
 
     private fun handleLongPress(view: WebView): Boolean {
