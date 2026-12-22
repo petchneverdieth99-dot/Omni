@@ -1,0 +1,15 @@
+# R8 keep-check (run 32)
+
+```
+ok       OmniApp
+ok       MainActivity
+ok       BaseActivity
+ok       HomePageView
+ok       TabStripView
+ok       TabsActivity
+ok       BookmarksActivity
+ok       SettingsActivity
+ok       FiltersActivity
+ok       ExtensionsActivity
+ok       assets/filters/omni-base.txt
+```
