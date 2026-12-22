@@ -27,7 +27,7 @@
 
         <TextView
             android:id="@+id/btnRightClose"
-            style="@style/Widget.Omni.ToolButton"
+            style="@style/ToolbarIcon"
             android:contentDescription="Close sidebar"
             android:text="✕" />
     </LinearLayout>
@@ -67,32 +67,32 @@
             </LinearLayout>
 
             <TextView
-                style="@style/Widget.Omni.DrawerRow"
+                style="@style/DrawerRow"
                 android:id="@+id/btnVideo"
                 android:text="🎬   Video downloader" />
 
             <TextView
-                style="@style/Widget.Omni.DrawerRow"
+                style="@style/DrawerRow"
                 android:id="@+id/btnShare"
                 android:text="↗   Share · copy · QR" />
 
             <TextView
-                style="@style/Widget.Omni.DrawerRow"
+                style="@style/DrawerRow"
                 android:id="@+id/btnEditElements"
                 android:text="✎   Edit page elements" />
 
             <TextView
-                style="@style/Widget.Omni.DrawerRow"
+                style="@style/DrawerRow"
                 android:id="@+id/btnIncognito"
                 android:text="🕶   Incognito tab" />
 
             <TextView
-                style="@style/Widget.Omni.DrawerRow"
+                style="@style/DrawerRow"
                 android:id="@+id/btnFind"
                 android:text="🔍   Find on page" />
 
             <TextView
-                style="@style/Widget.Omni.DrawerRow"
+                style="@style/DrawerRow"
                 android:id="@+id/btnInstallApp"
                 android:text="📱   Install site as app" />
 
@@ -126,22 +126,22 @@
             </LinearLayout>
 
             <TextView
-                style="@style/Widget.Omni.DrawerRow"
+                style="@style/DrawerRow"
                 android:id="@+id/btnNewGroupRight"
                 android:text="＋   New tab group" />
 
             <TextView
-                style="@style/Widget.Omni.DrawerRow"
+                style="@style/DrawerRow"
                 android:id="@+id/btnReloadPage"
                 android:text="⟳   Reload page" />
 
             <TextView
-                style="@style/Widget.Omni.DrawerRow"
+                style="@style/DrawerRow"
                 android:id="@+id/btnCloseAllTabs"
                 android:text="✕   Close all tabs" />
 
             <TextView
-                style="@style/Widget.Omni.DrawerRow"
+                style="@style/DrawerRow"
                 android:id="@+id/btnSettingsRight"
                 android:text="⚙   Settings" />
         </LinearLayout>

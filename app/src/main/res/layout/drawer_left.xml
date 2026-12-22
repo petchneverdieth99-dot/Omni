@@ -27,7 +27,7 @@
 
         <TextView
             android:id="@+id/btnLeftClose"
-            style="@style/Widget.Omni.ToolButton"
+            style="@style/ToolbarIcon"
             android:contentDescription="Close sidebar"
             android:text="✕" />
     </LinearLayout>
@@ -55,37 +55,37 @@
             android:paddingBottom="18dp">
 
             <TextView
-                style="@style/Widget.Omni.DrawerRow"
+                style="@style/DrawerRow"
                 android:id="@+id/btnLeftBookmarks"
                 android:text="★   Bookmarks" />
 
             <TextView
-                style="@style/Widget.Omni.DrawerRow"
+                style="@style/DrawerRow"
                 android:id="@+id/btnLeftManager"
                 android:text="🗂   Bookmark manager" />
 
             <TextView
-                style="@style/Widget.Omni.DrawerRow"
+                style="@style/DrawerRow"
                 android:id="@+id/btnLeftHistory"
                 android:text="🕘   History &amp; closed tabs" />
 
             <TextView
-                style="@style/Widget.Omni.DrawerRow"
+                style="@style/DrawerRow"
                 android:id="@+id/btnLeftDownloads"
                 android:text="⬇   Downloads" />
 
             <TextView
-                style="@style/Widget.Omni.DrawerRow"
+                style="@style/DrawerRow"
                 android:id="@+id/btnLeftNotes"
                 android:text="📝   Notes" />
 
             <TextView
-                style="@style/Widget.Omni.DrawerRow"
+                style="@style/DrawerRow"
                 android:id="@+id/btnLeftTranslate"
                 android:text="文A   Translate" />
 
             <TextView
-                style="@style/Widget.Omni.DrawerRow"
+                style="@style/DrawerRow"
                 android:id="@+id/btnLeftExtensions"
                 android:text="🧩   Extensions" />
 
@@ -97,27 +97,27 @@
                 android:background="@color/omni_divider" />
 
             <TextView
-                style="@style/Widget.Omni.DrawerRow"
+                style="@style/DrawerRow"
                 android:id="@+id/btnLeftRules"
                 android:text="✎   Element rules" />
 
             <TextView
-                style="@style/Widget.Omni.DrawerRow"
+                style="@style/DrawerRow"
                 android:id="@+id/btnLeftFilters"
                 android:text="🛡   Filter lists" />
 
             <TextView
-                style="@style/Widget.Omni.DrawerRow"
+                style="@style/DrawerRow"
                 android:id="@+id/btnLeftSettings"
                 android:text="⚙   Settings" />
 
             <TextView
-                style="@style/Widget.Omni.DrawerRow"
+                style="@style/DrawerRow"
                 android:id="@+id/btnLeftCustomize"
                 android:text="🎨   Customize homepage" />
 
             <TextView
-                style="@style/Widget.Omni.DrawerRow"
+                style="@style/DrawerRow"
                 android:id="@+id/btnLeftAbout"
                 android:text="ⓘ   About Omni 2.0" />
         </LinearLayout>

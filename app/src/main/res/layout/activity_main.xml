@@ -30,31 +30,31 @@
 
             <TextView
                 android:id="@+id/btnDrawerLeft"
-                style="@style/Widget.Omni.ToolButton"
+                style="@style/ToolbarIcon"
                 android:contentDescription="Sidebar"
                 android:text="≡" />
 
             <TextView
                 android:id="@+id/btnHome"
-                style="@style/Widget.Omni.ToolButton"
+                style="@style/ToolbarIcon"
                 android:contentDescription="Home"
                 android:text="⌂" />
 
             <TextView
                 android:id="@+id/btnBack"
-                style="@style/Widget.Omni.ToolButton"
+                style="@style/ToolbarIcon"
                 android:contentDescription="Back"
                 android:text="‹" />
 
             <TextView
                 android:id="@+id/btnForward"
-                style="@style/Widget.Omni.ToolButton"
+                style="@style/ToolbarIcon"
                 android:contentDescription="Forward"
                 android:text="›" />
 
             <TextView
                 android:id="@+id/btnReload"
-                style="@style/Widget.Omni.ToolButton"
+                style="@style/ToolbarIcon"
                 android:contentDescription="Reload or stop"
                 android:text="⟳" />
 
@@ -101,7 +101,7 @@
 
             <TextView
                 android:id="@+id/btnTranslate"
-                style="@style/Widget.Omni.ToolButton"
+                style="@style/ToolbarIcon"
                 android:contentDescription="Translate this page"
                 android:text="文A" />
 
@@ -130,7 +130,7 @@
 
             <TextView
                 android:id="@+id/btnDrawerRight"
-                style="@style/Widget.Omni.ToolButton"
+                style="@style/ToolbarIcon"
                 android:contentDescription="Quick controls"
                 android:text="⋮" />
         </LinearLayout>
@@ -183,19 +183,19 @@
 
             <TextView
                 android:id="@+id/btnFindPrev"
-                style="@style/Widget.Omni.ToolButton"
+                style="@style/ToolbarIcon"
                 android:contentDescription="Previous match"
                 android:text="⌃" />
 
             <TextView
                 android:id="@+id/btnFindNext"
-                style="@style/Widget.Omni.ToolButton"
+                style="@style/ToolbarIcon"
                 android:contentDescription="Next match"
                 android:text="⌄" />
 
             <TextView
                 android:id="@+id/btnFindClose"
-                style="@style/Widget.Omni.ToolButton"
+                style="@style/ToolbarIcon"
                 android:contentDescription="Close find bar"
                 android:text="✕" />
         </LinearLayout>
