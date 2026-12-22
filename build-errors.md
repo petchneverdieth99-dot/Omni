@@ -1,29 +1,12 @@
-# Build errors (run 22, commit 7793e553988bf4f644d7074d184d29cb1d470df4)
+# Build errors (run 23, commit 98fc00324747749ae2c1b7e1ae5d4f0e2bf21989)
 
 ```
-47:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/TabsActivity.kt:426:43 Unresolved reference 'R'.
-48:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/TabsActivity.kt:427:48 Unresolved reference 'R'.
-49:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/TabsActivity.kt:428:48 Unresolved reference 'R'.
-50:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/TabsActivity.kt:429:47 Unresolved reference 'R'.
-51:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/TabsActivity.kt:430:48 Unresolved reference 'R'.
-52:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/TabsActivity.kt:434:52 Unresolved reference 'R'.
-53:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/TabsActivity.kt:435:49 Unresolved reference 'R'.
-54:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/TabsActivity.kt:436:49 Unresolved reference 'R'.
-55:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/TabsActivity.kt:437:49 Unresolved reference 'R'.
-56:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/TabsActivity.kt:448:18 Unresolved reference 'R'.
-57:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/TabsActivity.kt:455:19 Unresolved reference 'R'.
-58:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/TabsActivity.kt:460:19 Unresolved reference 'R'.
-59:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/TabsActivity.kt:466:18 Unresolved reference 'R'.
-60:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/TabsActivity.kt:473:19 Unresolved reference 'R'.
-61:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/TabsActivity.kt:485:19 Unresolved reference 'R'.
-62:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/TabsActivity.kt:500:20 Unresolved reference 'R'.
-63:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/TabsActivity.kt:511:19 Unresolved reference 'R'.
-64:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/TabsActivity.kt:521:20 Unresolved reference 'R'.
-65:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/TabsActivity.kt:546:20 Unresolved reference 'R'.
-67:> Task :app:compileDebugKotlin FAILED
-70:FAILURE: Build failed with an exception.
-72:* What went wrong:
-73:Execution failed for task ':app:compileDebugKotlin'.
+46:> Task :app:compileDebugKotlin FAILED
+47:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/TabsActivity.kt:431:53 Unresolved reference 'groupMore'.
+48:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/TabsActivity.kt:474:24 Unresolved reference 'groupMore'.
+51:FAILURE: Build failed with an exception.
+53:* What went wrong:
+54:Execution failed for task ':app:compileDebugKotlin'.
 
 --- last 120 lines ---
 
@@ -50,20 +33,20 @@ Daemon will be stopped at the end of the build
 > Task :app:createDebugCompatibleScreenManifests
 > Task :app:extractDeepLinksDebug
 > Task :app:processDebugMainManifest
+> Task :app:mergeDebugResources
 > Task :app:processDebugManifest
+> Task :app:packageDebugResources
 > Task :app:processDebugManifestForPackage
 > Task :app:javaPreCompileDebug
 > Task :app:preDebugUnitTestBuild UP-TO-DATE
 > Task :app:javaPreCompileDebugUnitTest FROM-CACHE
 > Task :app:mergeDebugNativeDebugMetadata NO-SOURCE
-> Task :app:mergeDebugResources
 > Task :app:mergeDebugShaders
-> Task :app:packageDebugResources
-> Task :app:compileDebugShaders NO-SOURCE
-> Task :app:generateDebugAssets UP-TO-DATE
 > Task :app:parseDebugLocalResources
-> Task :app:mergeDebugAssets
+> Task :app:compileDebugShaders NO-SOURCE
 > Task :app:dataBindingGenBaseClassesDebug
+> Task :app:generateDebugAssets UP-TO-DATE
+> Task :app:mergeDebugAssets
 > Task :app:compressDebugAssets
 > Task :app:desugarDebugFileDependencies
 > Task :app:processDebugResources
@@ -71,29 +54,10 @@ Daemon will be stopped at the end of the build
 > Task :app:compileDebugKotlin
 > Task :app:mergeExtDexDebug
 
-> Task :app:compileDebugKotlin
-e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/TabsActivity.kt:426:43 Unresolved reference 'R'.
-e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/TabsActivity.kt:427:48 Unresolved reference 'R'.
-e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/TabsActivity.kt:428:48 Unresolved reference 'R'.
-e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/TabsActivity.kt:429:47 Unresolved reference 'R'.
-e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/TabsActivity.kt:430:48 Unresolved reference 'R'.
-e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/TabsActivity.kt:434:52 Unresolved reference 'R'.
-e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/TabsActivity.kt:435:49 Unresolved reference 'R'.
-e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/TabsActivity.kt:436:49 Unresolved reference 'R'.
-e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/TabsActivity.kt:437:49 Unresolved reference 'R'.
-e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/TabsActivity.kt:448:18 Unresolved reference 'R'.
-e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/TabsActivity.kt:455:19 Unresolved reference 'R'.
-e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/TabsActivity.kt:460:19 Unresolved reference 'R'.
-e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/TabsActivity.kt:466:18 Unresolved reference 'R'.
-e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/TabsActivity.kt:473:19 Unresolved reference 'R'.
-e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/TabsActivity.kt:485:19 Unresolved reference 'R'.
-e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/TabsActivity.kt:500:20 Unresolved reference 'R'.
-e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/TabsActivity.kt:511:19 Unresolved reference 'R'.
-e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/TabsActivity.kt:521:20 Unresolved reference 'R'.
-e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/TabsActivity.kt:546:20 Unresolved reference 'R'.
-
 > Task :app:compileDebugKotlin FAILED
-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_3-1797958786438.json
+e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/TabsActivity.kt:431:53 Unresolved reference 'groupMore'.
+e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/TabsActivity.kt:474:24 Unresolved reference 'groupMore'.
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_3-1797959140848.json
 
 FAILURE: Build failed with an exception.
 
@@ -108,6 +72,6 @@ Execution failed for task ':app:compileDebugKotlin'.
 > Run with --scan to get full insights.
 > Get more help at https://help.gradle.org.
 
-BUILD FAILED in 3m 31s
+BUILD FAILED in 2m 22s
 25 actionable tasks: 24 executed, 1 from cache
 ```
