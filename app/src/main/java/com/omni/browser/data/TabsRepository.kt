@@ -270,6 +270,7 @@ object TabsRepository {
         load()
         val tab = tabs.firstOrNull { it.id == tabId } ?: return false
         val siblings = tabs.filter { it.groupId == tab.groupId }
+        if (siblings.isEmpty()) return false
         val from = siblings.indexOfFirst { it.id == tabId }
         if (from < 0) return false
         val to = targetIndex.coerceIn(0, siblings.size - 1)

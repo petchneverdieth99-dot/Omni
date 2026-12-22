@@ -648,9 +648,9 @@ class BookmarksActivity : BaseActivity() {
         return CardHolder(card, glyph, icon, title, sub, check, overflow)
     }
 
-    private fun background(): Int = if (ThemeManager.isNight()) 0xFF0E1116.toInt() else 0xFFF5F6FA.toInt()
-    private fun panel(): Int = if (ThemeManager.isNight()) 0xFF1A1E26.toInt() else Color.WHITE
-    private fun text(): Int = if (ThemeManager.isNight()) 0xFFE8EAEF.toInt() else 0xFF1B1D22.toInt()
-    private fun muted(): Int = if (ThemeManager.isNight()) 0xFF9AA3B2.toInt() else 0xFF6B7280.toInt()
-    private fun divider(): Int = if (ThemeManager.isNight()) 0xFF262B34.toInt() else 0xFFE6E8EE.toInt()
+    private fun background(): Int = ThemeManager.background()
+    private fun panel(): Int = ThemeManager.panel()
+    private fun text(): Int = ThemeManager.text()
+    private fun muted(): Int = ThemeManager.muted()
+    private fun divider(): Int = ThemeManager.outline()
 }

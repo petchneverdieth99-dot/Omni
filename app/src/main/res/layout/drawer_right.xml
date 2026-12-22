@@ -20,10 +20,12 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Quick controls"
-            android:textSize="18sp"
+            android:text="CONTROLS"
+            android:textSize="16sp"
+            android:fontFamily="monospace"
+            android:letterSpacing="0.16"
             android:textStyle="bold"
-            android:textColor="@color/omni_on_chrome" />
+            android:textColor="@color/omni_accent" />
 
         <TextView
             android:id="@+id/btnRightClose"

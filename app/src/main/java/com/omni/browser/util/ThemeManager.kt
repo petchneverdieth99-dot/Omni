@@ -1,39 +1,91 @@
 package com.omni.browser.util
 
 import android.app.Activity
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import androidx.appcompat.app.AppCompatDelegate
 import com.omni.browser.R
 import com.omni.browser.data.SettingsRepository
 
 /**
- * Theme + accent handling. Every screen extends [com.omni.browser.BaseActivity]
- * so the chosen accent (and the light/dark mode) is applied consistently.
+ * Theme + accent handling, styled after Cyberpunk 2077: a black city, neon
+ * yellow, cyan and magenta, monospaced labels and thin glowing borders.
+ *
+ * Every screen extends [com.omni.browser.BaseActivity] so the accent is applied
+ * before the layout is built, and the colour helpers below are the single place
+ * where the palette lives. When the cyberpunk theme is on the app is always dark,
+ * whatever the system is doing.
  */
 object ThemeManager {
+
+    // ------------------------------------------------------------ the palette
+    const val INK = 0xFF07070B.toInt()
+    const val CHROME = 0xFF0B0B11.toInt()
+    const val PANEL = 0xFF12121A.toInt()
+    const val ELEVATED = 0xFF16161F.toInt()
+    const val OUTLINE = 0xFF2C2C3A.toInt()
+    const val TEXT = 0xFFF3F3F8.toInt()
+    const val MUTED = 0xFF9AA0B4.toInt()
+
+    const val YELLOW = 0xFFFCEE0A.toInt()
+    const val CYAN = 0xFF00F0FF.toInt()
+    const val MAGENTA = 0xFFFF2A6D.toInt()
+    const val PURPLE = 0xFFB14CFF.toInt()
+    const val LIME = 0xFFB6FF3C.toInt()
 
     data class Accent(val id: String, val label: String, val color: Int, val styleRes: Int)
 
     val ACCENTS = listOf(
-        Accent("indigo", "Indigo", 0xFF3D5AFE.toInt(), R.style.Theme_Omni_Indigo),
-        Accent("teal", "Teal", 0xFF00BFA5.toInt(), R.style.Theme_Omni_Teal),
-        Accent("purple", "Violet", 0xFF8E24AA.toInt(), R.style.Theme_Omni_Purple),
-        Accent("orange", "Sunset", 0xFFF57C00.toInt(), R.style.Theme_Omni_Orange)
+        Accent("cyberyellow", "Neon yellow", YELLOW, R.style.Theme_Omni_CyberYellow),
+        Accent("cybercyan", "Neon cyan", CYAN, R.style.Theme_Omni_CyberCyan),
+        Accent("cybermagenta", "Neon magenta", MAGENTA, R.style.Theme_Omni_CyberMagenta),
+        Accent("cyberpurple", "Neon purple", PURPLE, R.style.Theme_Omni_CyberPurple),
+        Accent("cyberlime", "Neon lime", LIME, R.style.Theme_Omni_CyberLime)
+    )
+
+    /** Settings saved by 3.0 and earlier keep working, mapped to neon. */
+    private val LEGACY = mapOf(
+        "indigo" to "cybercyan",
+        "teal" to "cyberlime",
+        "purple" to "cyberpurple",
+        "orange" to "cyberyellow"
     )
 
     val HOMEPAGE_GRADIENTS = listOf(
+        "nightcity" to "Night City",
+        "arasaka" to "Arasaka",
+        "netrunner" to "Netrunner",
+        "toxic" to "Toxic",
         "aurora" to "Aurora",
-        "ocean" to "Ocean",
-        "sunset" to "Sunset",
-        "midnight" to "Midnight",
-        "mint" to "Mint",
-        "graphite" to "Graphite"
+        "midnight" to "Midnight"
     )
 
-    fun accent(): Accent = ACCENTS.firstOrNull { it.id == SettingsRepository.accentId } ?: ACCENTS[0]
+    fun cyberpunk(): Boolean = SettingsRepository.cyberpunkTheme
+
+    fun accent(): Accent {
+        val stored = SettingsRepository.accentId
+        val resolved = LEGACY[stored] ?: stored
+        return ACCENTS.firstOrNull { it.id == resolved } ?: ACCENTS[0]
+    }
 
     fun accentColor(): Int = accent().color
 
+    /** The second neon colour, used for gradients and highlights. */
+    fun accentAlt(): Int = when (accent().id) {
+        "cybercyan" -> MAGENTA
+        "cybermagenta" -> CYAN
+        "cyberpurple" -> CYAN
+        "cyberlime" -> YELLOW
+        else -> CYAN
+    }
+
     fun applyNightMode() {
+        if (cyberpunk()) {
+            if (AppCompatDelegate.getDefaultNightMode() != AppCompatDelegate.MODE_NIGHT_YES) {
+                AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
+            }
+            return
+        }
         val mode = when (SettingsRepository.themeMode) {
             1 -> AppCompatDelegate.MODE_NIGHT_NO
             2 -> AppCompatDelegate.MODE_NIGHT_YES
@@ -48,11 +100,16 @@ object ThemeManager {
         activity.setTheme(accent().styleRes)
     }
 
+    /**
+     * True when dark surfaces should be used. The cyberpunk theme is always dark,
+     * so every screen that asks for `isNight()` turns neon-on-black at once.
+     */
     fun isNight(): Boolean {
+        if (cyberpunk()) return true
         val mode = SettingsRepository.themeMode
         if (mode == 1) return false
         if (mode == 2) return true
-        return (activityNightFallback())
+        return activityNightFallback()
     }
 
     private fun activityNightFallback(): Boolean {
@@ -61,13 +118,65 @@ object ThemeManager {
             android.content.res.Configuration.UI_MODE_NIGHT_YES
     }
 
+    // --------------------------------------------------------- surface colours
+    fun background(): Int = if (isNight()) INK else 0xFFF5F6FA.toInt()
+    fun chrome(): Int = if (isNight()) CHROME else 0xFFF1F3F7.toInt()
+    fun panel(): Int = if (isNight()) PANEL else 0xFFFFFFFF.toInt()
+    fun elevated(): Int = if (isNight()) ELEVATED else 0xFFF7F8FB.toInt()
+    fun outline(): Int = if (isNight()) OUTLINE else 0xFFE2E4EC.toInt()
+    fun text(): Int = if (isNight()) TEXT else 0xFF16181D.toInt()
+    fun muted(): Int = if (isNight()) MUTED else 0xFF6B7280.toInt()
+
+    /** A translucent version of a colour, for glows and fills. */
+    fun alpha(color: Int, percent: Int): Int {
+        val value = (percent.coerceIn(0, 100) * 255 / 100)
+        return android.graphics.Color.argb(
+            value,
+            android.graphics.Color.red(color),
+            android.graphics.Color.green(color),
+            android.graphics.Color.blue(color)
+        )
+    }
+
+    /** Shape with the neon hairline border used by cards, chips and panels. */
+    fun neonCard(
+        fill: Int = panel(),
+        border: Int = accentColor(),
+        borderPercent: Int = 35,
+        radius: Float = 14f
+    ): GradientDrawable = GradientDrawable().apply {
+        setColor(fill)
+        setStroke(2, alpha(border, borderPercent))
+        cornerRadius = radius
+    }
+
+    /** Shape with no border - for quiet surfaces. */
+    fun softCard(fill: Int = panel(), radius: Float = 14f): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(fill)
+            cornerRadius = radius
+        }
+
+    fun headingTypeface(): Typeface = Typeface.MONOSPACE
+
+    /** Applies the monospaced, wide-tracked headline look to a text view. */
+    fun brand(view: android.widget.TextView, letterSpacing: Float = 0.08f) {
+        view.typeface = Typeface.MONOSPACE
+        try {
+            view.letterSpacing = letterSpacing
+        } catch (t: Throwable) {
+            // letter spacing is cosmetic on old platforms
+        }
+        view.setTextColor(accentColor())
+    }
+
     /** Gradient stop colours for the homepage backgrounds. */
     fun gradientFor(key: String): Pair<Int, Int> = when (key) {
-        "ocean" -> 0xFF0B1E3A.toInt() to 0xFF0F6E8C.toInt()
-        "sunset" -> 0xFF3B1053.toInt() to 0xFFE05A3A.toInt()
-        "midnight" -> 0xFF07090F.toInt() to 0xFF1B2440.toInt()
-        "mint" -> 0xFF06251F.toInt() to 0xFF1E7F63.toInt()
-        "graphite" -> 0xFF15171C.toInt() to 0xFF3A3F4B.toInt()
-        else -> 0xFF121A33.toInt() to 0xFF0C3B36.toInt()
+        "arasaka" -> 0xFF12060A.toInt() to 0xFF3A0A18.toInt()
+        "netrunner" -> 0xFF050A14.toInt() to 0xFF062B3C.toInt()
+        "toxic" -> 0xFF0A1204.toInt() to 0xFF1F3A05.toInt()
+        "aurora" -> 0xFF0A0F1E.toInt() to 0xFF10303A.toInt()
+        "midnight" -> 0xFF07070B.toInt() to 0xFF14142A.toInt()
+        else -> 0xFF07070B.toInt() to 0xFF1A1A0A.toInt()
     }
 }

@@ -126,8 +126,7 @@ class HomePageView @JvmOverloads constructor(
 
     private fun rebuild() {
         content.removeAllViews()
-        val night = ThemeManager.isNight()
-        val foreground = if (night) Color.WHITE else Color.BLACK
+        val foreground = ThemeManager.text()
 
         content.addView(clockRow(foreground))
 
@@ -154,16 +153,37 @@ class HomePageView @JvmOverloads constructor(
         val hour = TextView(context)
         hour.text = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
             .format(java.util.Date())
-        hour.textSize = 40f
-        hour.setTextColor(foreground)
-        hour.setTypeface(hour.typeface, android.graphics.Typeface.BOLD)
+        hour.textSize = 46f
+        hour.setTextColor(ThemeManager.accentColor())
+        hour.setTypeface(ThemeManager.headingTypeface(), android.graphics.Typeface.BOLD)
+        try {
+            hour.letterSpacing = 0.06f
+        } catch (t: Throwable) {
+            // cosmetic only
+        }
+        hour.setShadowLayer(18f, 0f, 0f, ThemeManager.alpha(ThemeManager.accentColor(), 45))
         column.addView(hour)
+
+        val divider = View(context)
+        divider.background = Ui.rounded(
+            Ui.withAlpha(ThemeManager.accentAlt(), 120), dp(1f).toFloat()
+        )
+        column.addView(divider, LinearLayout.LayoutParams(dp(54f), dp(2f)).apply {
+            topMargin = dp(2f)
+            bottomMargin = dp(6f)
+        })
         val date = TextView(context)
         date.text = java.text.SimpleDateFormat("EEEE, d MMMM", java.util.Locale.getDefault())
             .format(java.util.Date())
-        date.textSize = 12f
-        date.alpha = 0.75f
-        date.setTextColor(foreground)
+        date.textSize = 11.5f
+        date.alpha = 0.9f
+        date.setTextColor(ThemeManager.muted())
+        date.setTypeface(ThemeManager.headingTypeface())
+        try {
+            date.letterSpacing = 0.18f
+        } catch (t: Throwable) {
+            // cosmetic only
+        }
         column.addView(date)
         return column
     }
@@ -174,7 +194,9 @@ class HomePageView @JvmOverloads constructor(
         card.gravity = Gravity.CENTER_VERTICAL
         card.minimumHeight = dp(52f)
         card.setPadding(dp(6f), 0, dp(10f), 0)
-        card.background = Ui.rounded(if (ThemeManager.isNight()) 0xFF262A33.toInt() else 0xFFFFFFFF.toInt(), dp(26f).toFloat())
+        card.background = ThemeManager.neonCard(
+            fill = ThemeManager.elevated(), borderPercent = 45, radius = dp(26f).toFloat()
+        )
 
         val lens = ImageView(context)
         lens.setImageResource(R.drawable.ic_lens)
@@ -190,8 +212,8 @@ class HomePageView @JvmOverloads constructor(
         searchField.textSize = 15f
         searchField.setSingleLine(true)
         searchField.background = null
-        searchField.setTextColor(if (ThemeManager.isNight()) Color.WHITE else 0xFF111111.toInt())
-        searchField.setHintTextColor(if (ThemeManager.isNight()) 0xFF8A93A6.toInt() else 0xFF6B7280.toInt())
+        searchField.setTextColor(ThemeManager.text())
+        searchField.setHintTextColor(ThemeManager.muted())
         searchField.isFocusableInTouchMode = true
         searchField.isCursorVisible = true
         searchField.imeOptions = EditorInfo.IME_ACTION_GO
@@ -284,11 +306,16 @@ class HomePageView @JvmOverloads constructor(
             chip.ellipsize = TextUtils.TruncateAt.END
             chip.setPadding(dp(12f), dp(7f), dp(12f), dp(7f))
             val active = folder == activeFolder
-            chip.background = Ui.rounded(
-                if (active) Ui.withAlpha(ThemeManager.accentColor(), 230) else Ui.withAlpha(foreground, 28),
-                dp(15f).toFloat()
-            )
-            chip.setTextColor(if (active) Color.WHITE else foreground)
+            chip.setTypeface(ThemeManager.headingTypeface())
+            chip.background = if (active) {
+                Ui.rounded(ThemeManager.accentColor(), dp(15f).toFloat())
+            } else {
+                Ui.roundedStroke(
+                    ThemeManager.panel(), Ui.withAlpha(ThemeManager.accentColor(), 70),
+                    dp(1f).toFloat(), dp(15f).toFloat()
+                )
+            }
+            chip.setTextColor(if (active) ThemeManager.INK else ThemeManager.text())
             chip.setOnClickListener {
                 activeFolder = folder
                 rebuild()
@@ -306,8 +333,11 @@ class HomePageView @JvmOverloads constructor(
         add.text = "+"
         add.textSize = 14f
         add.gravity = Gravity.CENTER
-        add.setTextColor(foreground)
-        add.background = Ui.rounded(Ui.withAlpha(foreground, 32), dp(15f).toFloat())
+        add.setTextColor(ThemeManager.accentColor())
+        add.background = Ui.roundedStroke(
+            ThemeManager.panel(), Ui.withAlpha(ThemeManager.accentColor(), 90),
+            dp(1f).toFloat(), dp(15f).toFloat()
+        )
         add.setOnClickListener { onAddFolder?.invoke() }
         chips.addView(add, LinearLayout.LayoutParams(dp(30f), dp(30f)))
 
@@ -376,8 +406,8 @@ class HomePageView @JvmOverloads constructor(
             remove.text = "×"
             remove.textSize = 12f
             remove.gravity = Gravity.CENTER
-            remove.setTextColor(Color.WHITE)
-            remove.background = Ui.rounded(0xFFE53935.toInt(), dp(10f).toFloat())
+            remove.setTextColor(ThemeManager.INK)
+            remove.background = Ui.rounded(ThemeManager.MAGENTA, dp(10f).toFloat())
             frame.addView(
                 remove,
                 FrameLayout.LayoutParams(dp(20f), dp(20f), Gravity.TOP or Gravity.END).apply {
@@ -419,12 +449,14 @@ class HomePageView @JvmOverloads constructor(
         holder.gravity = Gravity.CENTER
         holder.isClickable = true
         holder.background = Ui.roundedStroke(
-            Ui.withAlpha(foreground, 12), Ui.withAlpha(foreground, 70), dp(1f).toFloat(), dp(14f).toFloat()
+            ThemeManager.alpha(ThemeManager.accentColor(), 10),
+            ThemeManager.alpha(ThemeManager.accentColor(), 45),
+            dp(1f).toFloat(), dp(14f).toFloat()
         )
         val plus = TextView(context)
         plus.text = "+"
         plus.textSize = 26f
-        plus.setTextColor(foreground)
+        plus.setTextColor(ThemeManager.accentColor())
         holder.addView(plus)
         holder.setOnClickListener { onAddTile?.invoke(activeFolder) }
         return holder
@@ -439,20 +471,30 @@ class HomePageView @JvmOverloads constructor(
         val customize = TextView(context)
         customize.text = "🎨  Customize"
         customize.textSize = 12.5f
-        customize.setTextColor(foreground)
-        customize.alpha = 0.85f
-        customize.setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
-        customize.background = Ui.rounded(Ui.withAlpha(foreground, 26), dp(16f).toFloat())
+        customize.setTypeface(ThemeManager.headingTypeface())
+        customize.setTextColor(ThemeManager.accentColor())
+        customize.alpha = 0.95f
+        customize.setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
+        customize.background = Ui.roundedStroke(
+            ThemeManager.alpha(ThemeManager.accentColor(), 12),
+            ThemeManager.alpha(ThemeManager.accentColor(), 60),
+            dp(1f).toFloat(), dp(16f).toFloat()
+        )
         customize.setOnClickListener { onCustomize?.invoke() }
         row.addView(customize)
 
         val manager = TextView(context)
         manager.text = "Bookmarks"
         manager.textSize = 12.5f
-        manager.setTextColor(foreground)
-        manager.alpha = 0.85f
-        manager.setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
-        manager.background = Ui.rounded(Ui.withAlpha(foreground, 26), dp(16f).toFloat())
+        manager.setTypeface(ThemeManager.headingTypeface())
+        manager.setTextColor(ThemeManager.accentAlt())
+        manager.alpha = 0.95f
+        manager.setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
+        manager.background = Ui.roundedStroke(
+            ThemeManager.alpha(ThemeManager.accentAlt(), 12),
+            ThemeManager.alpha(ThemeManager.accentAlt(), 55),
+            dp(1f).toFloat(), dp(16f).toFloat()
+        )
         manager.setOnClickListener { onManager?.invoke() }
         row.addView(manager, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
             marginStart = dp(8f)

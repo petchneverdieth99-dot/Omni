@@ -55,7 +55,9 @@ class WebPanelHost(private val context: Context) {
         root.setBackgroundColor(0x66000000)
 
         card.orientation = LinearLayout.VERTICAL
-        card.setBackgroundColor(panel())
+        card.background = Ui.roundedStroke(
+            panel(), hairline(), Ui.dp(context, 1f).toFloat(), 0f
+        )
         card.elevation = Ui.dp(context, 12f).toFloat()
 
         val header = LinearLayout(context)
@@ -69,8 +71,9 @@ class WebPanelHost(private val context: Context) {
             marginEnd = Ui.dp(context, 8f)
         })
 
-        titleView.textSize = 13.5f
-        titleView.setTextColor(text())
+        titleView.textSize = 13f
+        titleView.typeface = com.omni.browser.util.ThemeManager.headingTypeface()
+        titleView.setTextColor(accent())
         titleView.maxLines = 1
         titleView.ellipsize = android.text.TextUtils.TruncateAt.END
         header.addView(titleView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -258,14 +261,13 @@ class WebPanelHost(private val context: Context) {
         card.layoutParams = params
     }
 
-    private fun panel(): Int =
-        if (com.omni.browser.util.ThemeManager.isNight()) 0xFF14171E.toInt() else Color.WHITE
+    private fun panel(): Int = com.omni.browser.util.ThemeManager.panel()
 
-    private fun text(): Int =
-        if (com.omni.browser.util.ThemeManager.isNight()) 0xFFE8EAEF.toInt() else 0xFF1B1D22.toInt()
+    private fun text(): Int = com.omni.browser.util.ThemeManager.text()
 
-    private fun hairline(): Int =
-        if (com.omni.browser.util.ThemeManager.isNight()) 0xFF262B34.toInt() else 0xFFE6E8EE.toInt()
+    private fun hairline(): Int = com.omni.browser.util.ThemeManager.alpha(
+        com.omni.browser.util.ThemeManager.accentColor(), 45
+    )
 
     private fun accent(): Int = com.omni.browser.util.ThemeManager.accentColor()
 }

@@ -69,7 +69,12 @@ object PageTranslator {
      * [onFinished] gets the number of text blocks that changed (0 = nothing found).
      */
     fun translate(context: Context, view: WebView, target: String, onFinished: (Int) -> Unit) {
-        view.evaluateJavascript(COLLECT_JS) { result ->
+        if (!runCatching { view.url != null }.getOrDefault(false)) {
+            onFinished(0)
+            return
+        }
+        try {
+            view.evaluateJavascript(COLLECT_JS) { result ->
             val items = parseItems(result)
             if (items.isEmpty()) {
                 onFinished(0)
@@ -95,11 +100,15 @@ object PageTranslator {
                 }
                 main.post { apply(view, translated, onFinished) }
             }.start()
+            }
+        } catch (t: Throwable) {
+            onFinished(0)
         }
     }
 
     /** Puts the original strings back into the page. */
     fun showOriginal(view: WebView) {
+        try {
         view.evaluateJavascript(
             """
 (function () {
@@ -120,6 +129,9 @@ object PageTranslator {
 """,
             null
         )
+        } catch (t: Throwable) {
+            // the page is gone; there is nothing to restore
+        }
     }
 
     private fun apply(view: WebView, translated: Map<Int, String>, onFinished: (Int) -> Unit) {

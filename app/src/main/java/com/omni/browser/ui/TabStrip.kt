@@ -19,6 +19,7 @@ import com.omni.browser.data.SearchEngine
 import com.omni.browser.data.TabGroup
 import com.omni.browser.data.TabsRepository
 import com.omni.browser.util.Favicons
+import com.omni.browser.util.ThemeManager
 
 /**
  * Chrome style tab strip in two rows.
@@ -142,10 +143,20 @@ class TabStripView @JvmOverloads constructor(
         chip.gravity = Gravity.CENTER_VERTICAL
         chip.setPadding(dp(9f), 0, dp(9f), 0)
         chip.tag = "group:" + group.id
-        chip.background = rounded(
-            if (active) withAlpha(group.color, 70) else withAlpha(if (night) Color.WHITE else Color.BLACK, 18),
-            dp(9f)
-        )
+        chip.background = if (active) {
+            GradientDrawable().apply {
+                setColor(neon(group.color, 26))
+                setStroke(dp(1f).coerceAtLeast(1),
+                    if (group.color == Color.WHITE || group.color == 0) accent() else group.color)
+                cornerRadius = dp(9f).toFloat()
+            }
+        } else {
+            GradientDrawable().apply {
+                setColor(ThemeManager.elevated())
+                setStroke(dp(1f).coerceAtLeast(1), neon(accent(), 30))
+                cornerRadius = dp(9f).toFloat()
+            }
+        }
         chip.layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, dp(28f)).apply {
             marginEnd = dp(4f)
         }
@@ -156,10 +167,15 @@ class TabStripView @JvmOverloads constructor(
 
         val name = TextView(context)
         name.text = group.name
-        name.textSize = 11.5f
+        name.textSize = 11f
         name.maxLines = 1
         name.setTextColor(if (active) group.color else mutedText())
-        name.setTypeface(name.typeface, Typeface.BOLD)
+        name.setTypeface(ThemeManager.headingTypeface(), Typeface.BOLD)
+        try {
+            name.letterSpacing = 0.04f
+        } catch (t: Throwable) {
+            // cosmetic only
+        }
         chip.addView(name)
 
         val count = TextView(context)
@@ -185,18 +201,19 @@ class TabStripView @JvmOverloads constructor(
         chip.orientation = HORIZONTAL
         chip.gravity = Gravity.CENTER_VERTICAL
         chip.setPadding(dp(9f), 0, dp(9f), 0)
-        chip.background = rounded(
-            if (active) withAlpha(com.omni.browser.util.ThemeManager.accentColor(), 70)
-            else withAlpha(if (night) Color.WHITE else Color.BLACK, 18),
-            dp(9f)
-        )
+        chip.background = GradientDrawable().apply {
+            setColor(if (active) neon(accent(), 26) else ThemeManager.elevated())
+            setStroke(dp(1f).coerceAtLeast(1), neon(accent(), if (active) 100 else 30))
+            cornerRadius = dp(9f).toFloat()
+        }
         chip.layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, dp(28f)).apply {
             marginEnd = dp(4f)
         }
         val name = TextView(context)
-        name.text = "Tabs"
-        name.textSize = 11.5f
-        name.setTextColor(if (active) com.omni.browser.util.ThemeManager.accentColor() else mutedText())
+        name.text = "TABS"
+        name.textSize = 10.5f
+        name.typeface = ThemeManager.headingTypeface()
+        name.setTextColor(if (active) accent() else mutedText())
         chip.addView(name)
         val count = TextView(context)
         count.text = " $size"
@@ -212,8 +229,12 @@ class TabStripView @JvmOverloads constructor(
         add.text = "＋"
         add.textSize = 13f
         add.gravity = Gravity.CENTER
-        add.setTextColor(mutedText())
-        add.background = rounded(withAlpha(if (night) Color.WHITE else Color.BLACK, 18), dp(9f))
+        add.setTextColor(accent())
+        add.background = GradientDrawable().apply {
+            setColor(ThemeManager.elevated())
+            setStroke(dp(1f).coerceAtLeast(1), neon(accent(), 45))
+            cornerRadius = dp(9f).toFloat()
+        }
         add.layoutParams = LayoutParams(dp(28f), dp(28f))
         add.setOnClickListener { onToggleCollapse?.invoke("new-group") }
         return add
@@ -229,11 +250,19 @@ class TabStripView @JvmOverloads constructor(
         chip.setPadding(dp(8f), 0, dp(2f), 0)
         chip.tag = "tab:$tabId"
         val active = tabId == TabsRepository.activeTabId
-        chip.background = rounded(
-            if (active) (if (night) 0xFF2C3442.toInt() else Color.WHITE)
-            else withAlpha(if (night) Color.WHITE else Color.BLACK, 18),
-            dp(9f)
-        )
+        chip.background = if (active) {
+            GradientDrawable().apply {
+                setColor(ThemeManager.elevated())
+                setStroke(dp(1.5f).coerceAtLeast(1), accent())
+                cornerRadius = dp(9f).toFloat()
+            }
+        } else {
+            GradientDrawable().apply {
+                setColor(ThemeManager.alpha(ThemeManager.text(), 6))
+                setStroke(dp(1f).coerceAtLeast(1), neon(accent(), 18))
+                cornerRadius = dp(9f).toFloat()
+            }
+        }
         chip.layoutParams = LayoutParams(dp(152f), dp(28f)).apply { marginEnd = dp(4f) }
 
         val icon = ImageView(context)
@@ -250,7 +279,7 @@ class TabStripView @JvmOverloads constructor(
         label.textSize = 11f
         label.maxLines = 1
         label.ellipsize = android.text.TextUtils.TruncateAt.END
-        label.setTextColor(if (active) (if (night) Color.WHITE else Color.BLACK) else mutedText())
+        label.setTextColor(if (active) ThemeManager.text() else mutedText())
         if (active) label.setTypeface(label.typeface, Typeface.BOLD)
         chip.addView(label, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
 
@@ -258,7 +287,7 @@ class TabStripView @JvmOverloads constructor(
         close.text = "×"
         close.textSize = 15f
         close.gravity = Gravity.CENTER
-        close.setTextColor(if (active) (if (night) Color.WHITE else Color.BLACK) else mutedText())
+        close.setTextColor(if (active) accent() else mutedText())
         close.setPadding(dp(6f), 0, dp(6f), 0)
         close.setOnClickListener { onCloseTab?.invoke(tabId) }
         chip.addView(close, LayoutParams(dp(24f), dp(24f)))
@@ -480,14 +509,22 @@ class TabStripView @JvmOverloads constructor(
         add.text = "+"
         add.textSize = 17f
         add.gravity = Gravity.CENTER
-        add.setTextColor(mutedText())
-        add.background = rounded(withAlpha(if (night) Color.WHITE else Color.BLACK, 18), dp(9f))
+        add.setTextColor(accent())
+        add.background = GradientDrawable().apply {
+            setColor(ThemeManager.elevated())
+            setStroke(dp(1f).coerceAtLeast(1), neon(accent(), 45))
+            cornerRadius = dp(9f).toFloat()
+        }
         add.layoutParams = LayoutParams(dp(30f), dp(28f))
         add.setOnClickListener { onNewTab?.invoke() }
         return add
     }
 
-    private fun mutedText(): Int = if (night) 0xFFC9CFDA.toInt() else 0xFF444A55.toInt()
+    private fun mutedText(): Int = ThemeManager.muted()
+
+    private fun accent(): Int = ThemeManager.accentColor()
+
+    private fun neon(colour: Int, percent: Int): Int = ThemeManager.alpha(colour, percent)
 
     private fun rounded(color: Int, radius: Int): GradientDrawable = GradientDrawable().apply {
         setColor(color)

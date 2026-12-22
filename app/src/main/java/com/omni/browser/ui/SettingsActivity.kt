@@ -87,20 +87,32 @@ class SettingsActivity : BaseActivity() {
         content.removeAllViews()
 
         content.addView(header("Appearance"))
-        content.addView(row(
-            "Theme",
-            when (SettingsRepository.themeMode) {
-                1 -> "Light"
-                2 -> "Dark"
-                else -> "Follow system"
-            }
-        ) {
-            SettingsRepository.themeMode = (SettingsRepository.themeMode + 1) % 3
+        content.addView(switchRow(
+            "Cyberpunk 2077 theme",
+            "Night City blacks with neon yellow, cyan and magenta",
+            SettingsRepository.cyberpunkTheme
+        ) { checked ->
+            SettingsRepository.cyberpunkTheme = checked
             SettingsRepository.save()
             ThemeManager.applyNightMode()
             recreate()
         })
-        content.addView(row("Accent colour", ThemeManager.accent().label) {
+        if (!SettingsRepository.cyberpunkTheme) {
+            content.addView(row(
+                "Theme",
+                when (SettingsRepository.themeMode) {
+                    1 -> "Light"
+                    2 -> "Dark"
+                    else -> "Follow system"
+                }
+            ) {
+                SettingsRepository.themeMode = (SettingsRepository.themeMode + 1) % 3
+                SettingsRepository.save()
+                ThemeManager.applyNightMode()
+                recreate()
+            })
+        }
+        content.addView(row("Neon accent", ThemeManager.accent().label) {
             val names = ThemeManager.ACCENTS.map { it.label }.toTypedArray()
             MaterialAlertDialogBuilder(this)
                 .setTitle("Accent colour")
@@ -469,10 +481,16 @@ class SettingsActivity : BaseActivity() {
 
     private fun header(text: String): TextView {
         val view = TextView(this)
-        view.text = text
-        view.textSize = 12f
-        view.setTypeface(view.typeface, android.graphics.Typeface.BOLD)
-        view.setPadding(0, Ui.dp(this, 18f), 0, Ui.dp(this, 4f))
+        view.text = text.uppercase()
+        view.textSize = 11.5f
+        view.typeface = ThemeManager.headingTypeface()
+        view.setTextColor(ThemeManager.accentColor())
+        try {
+            view.letterSpacing = 0.18f
+        } catch (t: Throwable) {
+            // cosmetic only
+        }
+        view.setPadding(0, Ui.dp(this, 20f), 0, Ui.dp(this, 4f))
         return view
     }
 
@@ -497,12 +515,14 @@ class SettingsActivity : BaseActivity() {
         val titleView = TextView(this)
         titleView.text = title
         titleView.textSize = 15f
+        titleView.setTextColor(ThemeManager.text())
         row.addView(titleView)
 
         if (subtitle.isNotBlank()) {
             val sub = TextView(this)
             sub.text = subtitle
             sub.textSize = 11f
+            sub.setTextColor(ThemeManager.muted())
             row.addView(sub)
         }
         return row
@@ -529,6 +549,7 @@ class SettingsActivity : BaseActivity() {
             val sub = TextView(this)
             sub.text = subtitle
             sub.textSize = 11f
+            sub.setTextColor(ThemeManager.muted())
             sub.setPadding(Ui.dp(this, 4f), 0, 0, 0)
             row.addView(sub)
         }

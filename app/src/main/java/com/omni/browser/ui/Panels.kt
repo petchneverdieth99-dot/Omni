@@ -51,10 +51,10 @@ object Panels {
     // ---------------------------------------------------------------- shared
 
     private fun isNight(): Boolean = ThemeManager.isNight()
-    private fun onColor(): Int = if (isNight()) Color.WHITE else 0xFF1B1D22.toInt()
-    private fun mutedColor(): Int = if (isNight()) 0xFF9AA3B2.toInt() else 0xFF6B7280.toInt()
-    private fun panelColor(): Int = if (isNight()) 0xFF14171E.toInt() else Color.WHITE
-    private fun chipColor(): Int = if (isNight()) 0xFF232833.toInt() else 0xFFEDF0F5.toInt()
+    private fun onColor(): Int = ThemeManager.text()
+    private fun mutedColor(): Int = ThemeManager.muted()
+    private fun panelColor(): Int = ThemeManager.panel()
+    private fun chipColor(): Int = ThemeManager.elevated()
     private fun dp(activity: Activity, value: Int): Int = Ui.dp(activity, value.toFloat())
 
     private fun createSheet(
@@ -76,7 +76,13 @@ object Panels {
 
         val column = LinearLayout(activity)
         column.orientation = LinearLayout.VERTICAL
-        val titleView = Ui.label(activity, title, 17f, onColor(), bold = true)
+        val titleView = Ui.label(activity, title.uppercase(), 15f, ThemeManager.accentColor(), bold = true)
+        titleView.typeface = ThemeManager.headingTypeface()
+        try {
+            titleView.letterSpacing = 0.08f
+        } catch (t: Throwable) {
+            // cosmetic only
+        }
         column.addView(titleView)
         if (subtitle.isNotBlank()) {
             column.addView(Ui.label(activity, subtitle, 11f, mutedColor()))
@@ -151,7 +157,10 @@ object Panels {
         row.setPadding(dp(activity, 6), dp(activity, 9), dp(activity, 6), dp(activity, 9))
         row.isClickable = onClick != null
         if (onClick != null || onLongClick != null) {
-            row.background = Ui.rounded(chipColor(), dp(activity, 12).toFloat())
+            row.background = Ui.roundedStroke(
+                chipColor(), ThemeManager.alpha(ThemeManager.accentColor(), 18),
+                dp(activity, 1).toFloat(), dp(activity, 12).toFloat()
+            )
         }
 
         if (leading != null) {
@@ -209,7 +218,11 @@ object Panels {
         button.gravity = Gravity.CENTER
         button.setPadding(dp(activity, 12), dp(activity, 8), dp(activity, 12), dp(activity, 8))
         button.setTextColor(ThemeManager.accentColor())
-        button.background = Ui.rounded(chipColor(), dp(activity, 14).toFloat())
+        button.typeface = ThemeManager.headingTypeface()
+        button.background = Ui.roundedStroke(
+            chipColor(), ThemeManager.alpha(ThemeManager.accentColor(), 60),
+            dp(activity, 1).toFloat(), dp(activity, 14).toFloat()
+        )
         button.setOnClickListener { onClick() }
         return button
     }
@@ -224,8 +237,11 @@ object Panels {
             button.textSize = 12f
             button.gravity = Gravity.CENTER
             button.setPadding(0, dp(activity, 10), 0, dp(activity, 10))
-            button.setTextColor(onColor())
-            button.background = Ui.rounded(chipColor(), dp(activity, 10).toFloat())
+            button.setTextColor(ThemeManager.accentColor())
+            button.background = Ui.roundedStroke(
+                chipColor(), ThemeManager.alpha(ThemeManager.accentColor(), 40),
+                dp(activity, 1).toFloat(), dp(activity, 10).toFloat()
+            )
             button.setOnClickListener { action() }
             row.addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                 marginEnd = dp(activity, 6)
@@ -235,8 +251,14 @@ object Panels {
     }
 
     private fun section(activity: Activity, text: String): View =
-        Ui.label(activity, text.uppercase(), 10.5f, mutedColor(), bold = true).apply {
-            setPadding(dp(activity, 6), dp(activity, 12), 0, dp(activity, 4))
+        Ui.label(activity, text.uppercase(), 10f, ThemeManager.accentColor(), bold = true).apply {
+            typeface = ThemeManager.headingTypeface()
+            try {
+                letterSpacing = 0.18f
+            } catch (t: Throwable) {
+                // cosmetic only
+            }
+            setPadding(dp(activity, 6), dp(activity, 14), 0, dp(activity, 4))
         }
 
     private fun empty(activity: Activity, text: String): View =

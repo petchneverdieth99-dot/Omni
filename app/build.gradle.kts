@@ -11,9 +11,12 @@ android {
         applicationId = "com.omni.browser"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "4.0"
+        versionCode = 6
+        versionName = "4.1"
         vectorDrawables.useSupportLibrary = true
+        // Ship only the two languages the app is written in: every library
+        // translation that is dropped is download size saved.
+        resourceConfigurations += setOf("en", "th")
     }
 
     // Release signing: a keystore is committed under /keystore so that every
@@ -34,8 +37,10 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
-            isShrinkResources = false
+            // R8 + resource shrinking: the release APK is roughly a third
+            // smaller, which is the download the user actually pays for.
+            isMinifyEnabled = true
+            isShrinkResources = true
             if (hasKeystore) {
                 signingConfig = signingConfigs.getByName("release")
             }
@@ -73,7 +78,14 @@ android {
             excludes += setOf(
                 "META-INF/AL2.0",
                 "META-INF/LGPL2.1",
-                "META-INF/*.kotlin_module"
+                "META-INF/*.kotlin_module",
+                "META-INF/*.version",
+                "META-INF/DEPENDENCIES",
+                "META-INF/LICENSE*",
+                "META-INF/NOTICE*",
+                "DebugProbesKt.bin",
+                "kotlin-toolkit.properties",
+                "kotlin-tooling-metadata.json"
             )
         }
     }

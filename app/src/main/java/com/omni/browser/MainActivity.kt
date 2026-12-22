@@ -303,6 +303,13 @@ class MainActivity : BaseActivity() {
     override fun onDestroy() {
         editor?.stop()
         editor = null
+        if (this::webPanels.isInitialized) {
+            try {
+                webPanels.destroy()
+            } catch (t: Throwable) {
+                // the panel was never opened
+            }
+        }
         webViews.values.forEach { view ->
             try {
                 (view.parent as? ViewGroup)?.removeView(view)
@@ -726,9 +733,16 @@ class MainActivity : BaseActivity() {
         tabStrip.refresh()
         refreshBookmarkBar()
         if (group?.incognito == true) {
-            btnTabs.setTextColor(0xFFB388FF.toInt())
+            btnTabs.setTextColor(ThemeManager.PURPLE)
         } else {
-            btnTabs.setTextColor(if (ThemeManager.isNight()) 0xFFFFFFFF.toInt() else 0xFF1B1D22.toInt())
+            btnTabs.setTextColor(ThemeManager.text())
+        }
+        // the address pill glows when the page is secure, magenta when it is not
+        try {
+            urlInput.setTextColor(ThemeManager.text())
+            urlInput.setHintTextColor(ThemeManager.muted())
+        } catch (t: Throwable) {
+            // cosmetic only
         }
     }
 
@@ -754,7 +768,11 @@ class MainActivity : BaseActivity() {
             chip.maxLines = 1
             chip.ellipsize = android.text.TextUtils.TruncateAt.END
             chip.setPadding(Ui.dp(this, 8f), Ui.dp(this, 4f), Ui.dp(this, 8f), Ui.dp(this, 4f))
-            chip.setTextColor(if (ThemeManager.isNight()) 0xFFE8EAEF.toInt() else 0xFF1B1D22.toInt())
+            chip.setTextColor(ThemeManager.text())
+            chip.background = com.omni.browser.util.Ui.roundedStroke(
+                ThemeManager.elevated(), ThemeManager.alpha(ThemeManager.accentColor(), 40),
+                Ui.dp(this, 1f).toFloat(), Ui.dp(this, 10f).toFloat()
+            )
             chip.setOnClickListener { loadInActive(bookmark.url) }
             chip.setOnLongClickListener {
                 tileMenu(bookmark)
@@ -1501,7 +1519,7 @@ class MainActivity : BaseActivity() {
     private fun setupSuggestions() {
         val holder = LinearLayout(this)
         holder.orientation = LinearLayout.VERTICAL
-        holder.setBackgroundColor(if (ThemeManager.isNight()) 0xFF1B1F27.toInt() else android.graphics.Color.WHITE)
+        holder.setBackgroundColor(ThemeManager.elevated())
         val scroll = android.widget.ScrollView(this)
         scroll.addView(holder)
         val popup = android.widget.PopupWindow(
@@ -1559,7 +1577,7 @@ class MainActivity : BaseActivity() {
             row.maxLines = 1
             row.ellipsize = android.text.TextUtils.TruncateAt.END
             row.setPadding(Ui.dp(this, 14f), Ui.dp(this, 10f), Ui.dp(this, 14f), Ui.dp(this, 10f))
-            row.setTextColor(if (ThemeManager.isNight()) android.graphics.Color.WHITE else 0xFF1B1D22.toInt())
+            row.setTextColor(ThemeManager.text())
             row.setOnClickListener {
                 urlInput.setText(url)
                 urlInput.setSelection(url.length)
@@ -2405,12 +2423,24 @@ class MainActivity : BaseActivity() {
         if (currentHost == targetHost) return false
         if (targetHost.endsWith("." + currentHost) || currentHost.endsWith("." + targetHost)) return false
         if (HistoryRepository.knowsHost(targetHost)) return false
+        if (TRUSTED_REDIRECTS.any { targetHost == it || targetHost.endsWith("." + it) }) return false
         val sinceTouch = System.currentTimeMillis() - lastTouchAt
         // no tap for a while = an automatic redirect
         if (sinceTouch > 1200) return true
         // a tap that did not land on a link cannot be the reason for the jump
         return !lastTouchWasAnchor
     }
+
+    /**
+     * Sign-in and payment hops a page is allowed to start without a tap. Blocking
+     * one of these would look like a broken login, which is worse than an ad.
+     */
+    private val TRUSTED_REDIRECTS = listOf(
+        "accounts.google.com", "accounts.youtube.com", "myaccount.google.com",
+        "login.microsoftonline.com", "login.live.com", "appleid.apple.com",
+        "facebook.com", "twitter.com", "x.com", "discord.com", "steampowered.com",
+        "paypal.com", "stripe.com", "checkout.stripe.com", "line.me", "access.line.me"
+    )
 
     private fun showWebPanelPicker() {
         WebPanelsRepository.load()

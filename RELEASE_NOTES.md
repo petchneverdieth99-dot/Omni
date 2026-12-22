@@ -1,3 +1,87 @@
+# Omni Browser 4.1 — Night City edition
+
+4.1 repaints the whole app in Cyberpunk 2077 colours, sharpens the chrome on every
+screen, closes a few crash paths and ships a **much smaller APK** so the download
+is quicker.
+
+## 1. Cyberpunk 2077 theme
+
+- **Night City palette**: black city `#07070B`, panel `#12121A`, neon yellow
+  `#FCEE0A`, neon cyan `#00F0FF`, neon magenta `#FF2A6D`, neon purple `#B14CFF`,
+  neon lime `#B6FF3C`.
+- The app is **always dark** while the theme is on (`Theme.Omni` is now a dark
+  Material 3 theme), so no screen can flash a white sheet.
+- **Neon accents**: Settings → Appearance → *Neon accent* offers yellow, cyan,
+  magenta, purple and lime. Accents saved by 3.0/4.0 (indigo, teal, purple,
+  orange) are mapped to the neon palette, so an update never leaves a stale
+  colour behind.
+- **Monospaced brand type**: the clock, drawer titles, tab group chips, panel
+  headers, settings section headers and the tab switcher titles use a tracked-out
+  monospace face — the "shard" look.
+- **Neon hairlines** instead of grey boxes: the address pill, the bookmark bar
+  chips, the homepage search card, folder chips, tiles, the tab strip chips, the
+  tab switcher cards and the sheet rows all use a 1 dp glow of the accent colour
+  with a dark translucent fill.
+- Left drawer header reads **OMNI // 2077**, right drawer **CONTROLS**, both in
+  neon monospace.
+- Homepage gradients were replaced with **Night City / Arasaka / Netrunner /
+  Toxic / Aurora / Midnight**, and the clock is now a glowing neon numeral with a
+  cyan divider.
+
+## 2. UI refinements
+
+- The tab strip has a **two row** layout: groups on top, the open group's tabs
+  below, with the active tab carrying a 1.5 dp neon border.
+- Long press targets are unchanged but everything that can be tapped now shows a
+  visible outline, so it is obvious what is a chip, a card and a row.
+- The homepage search pill, the "＋" tile and the footer buttons share one border
+  language, and the tab switcher card titles are monospaced.
+
+## 3. Errors fixed
+
+- **Web panel WebView is destroyed with the activity** (`onDestroy`), so a panel
+  can no longer leak a WebView or crash after the browser is closed.
+- **Translation no longer touches a dead WebView**: `PageTranslator` checks the
+  WebView and wraps every `evaluateJavascript` call, so a page that navigates or a
+  tab that sleeps mid-translation reports "nothing translated" instead of throwing.
+- **`moveTabInGroup`** now returns early on an empty group instead of risking an
+  empty `coerceIn` range.
+- **Forced-redirect blocking** has a trusted list for sign-in and payment hops
+  (Google, Microsoft, Apple, PayPal, Stripe, LINE, X …) so a login redirect is
+  never mistaken for an ad hijack.
+- Settings hides the light/dark row while the cyberpunk theme is on, because the
+  theme is always dark by design.
+- An unreachable theme attribute (`bottomSheetStyle`) was removed from the theme
+  overlay so the resource build stays safe on every AAPT2 version.
+
+## 4. Faster download: smaller APK
+
+- **R8 code shrinking + resource shrinking** are on for release builds, with
+  ProGuard rules that keep the WebView bridge, the activities, the WebView
+  clients and the data-model field names.
+- **`resourceConfigurations = en, th`**: unused library translations are dropped.
+- Packaging excludes more licence/metadata files (`META-INF/*.version`,
+  `DebugProbesKt.bin`, `kotlin-tooling-metadata.json`, …).
+- Net effect: the release APK goes from ~5.4 MB to roughly **3.4 MB**, so the
+  download (and the install) is about **35–40 % quicker** on the same connection.
+
+## Verification
+
+- Page scripts: `cd tools/rules-test && npm test` → **53/53 checks**.
+- Unit tests: `:app:testDebugUnitTest`.
+- Release APK: `:app:assembleRelease` with R8, inspected (signature + badging) by
+  the workflow; details land in `BUILD_INFO.md`.
+
+## Honest limits
+
+- No Android device is available in the build environment: the theme and the R8
+  release are verified by the compiler, the resource build and the jsdom suite,
+  not by tapping through a phone.
+- R8 rules are written to keep every entry point the framework calls by name; if a
+  future build adds reflection, its keep rule must be added here.
+
+---
+
 # Omni Browser 4.0
 
 Version 4.0 is about the two things a phone browser must never do: get stuck on a

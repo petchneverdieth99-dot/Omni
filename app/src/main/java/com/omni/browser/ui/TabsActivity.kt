@@ -146,14 +146,14 @@ class TabsActivity : BaseActivity() {
         if (insideGroupId.isEmpty()) {
             TabsRepository.groups.forEach { group -> rows.add(Row(TYPE_GROUP, group, null)) }
             TabsRepository.ungroupedTabs().forEach { tab -> rows.add(Row(TYPE_TAB, null, tab)) }
-            toolbar.title = "Tabs & groups"
+            toolbar.title = "TABS & GROUPS"
             toolbar.subtitle = TabsRepository.groups.size.toString() + " groups · " +
                 TabsRepository.ungroupedTabs().size.toString() + " tabs outside groups"
             newTabButton.visibility = View.VISIBLE
         } else {
             val group = TabsRepository.group(insideGroupId)
             TabsRepository.tabsIn(insideGroupId).forEach { tab -> rows.add(Row(TYPE_TAB, group, tab)) }
-            toolbar.title = group?.name ?: "Group"
+            toolbar.title = (group?.name ?: "Group").uppercase()
             toolbar.subtitle = TabsRepository.tabsIn(insideGroupId).size.toString() +
                 " tabs · drag to rearrange"
             newTabButton.visibility = View.GONE
@@ -400,13 +400,14 @@ class TabsActivity : BaseActivity() {
             if (holder is GroupHolder) {
                 val group = row.group ?: return
                 holder.tile.background = Ui.roundedStroke(
-                    Ui.withAlpha(group.color, 40), group.color,
+                    ThemeManager.alpha(group.color, 18), group.color,
                     Ui.dp(this@TabsActivity, 1.5f).toFloat(),
                     Ui.dp(this@TabsActivity, 12f).toFloat()
                 )
                 holder.icon.text = "📁"
                 holder.icon.setTextColor(group.color)
                 holder.title.text = group.name
+                holder.title.typeface = ThemeManager.headingTypeface()
                 val count = TabsRepository.tabsIn(group.id).size
                 holder.count.text = "$count tab" + (if (count == 1) "" else "s")
                 holder.more.text = "⋮"
@@ -424,10 +425,12 @@ class TabsActivity : BaseActivity() {
                     else -> Avatars.hostLabel(tab.url)
                 }
                 holder.title.text = title
+                holder.title.typeface = ThemeManager.headingTypeface()
                 val active = tab.id == TabsRepository.activeTabId
                 holder.tile.background = Ui.roundedStroke(
-                    if (active) Ui.withAlpha(ThemeManager.accentColor(), 40) else panel(),
-                    if (active) ThemeManager.accentColor() else divider(),
+                    if (active) ThemeManager.alpha(ThemeManager.accentColor(), 16) else panel(),
+                    if (active) ThemeManager.accentColor()
+                    else ThemeManager.alpha(ThemeManager.accentColor(), 22),
                     Ui.dp(this@TabsActivity, if (active) 2f else 1f).toFloat(),
                     Ui.dp(this@TabsActivity, 12f).toFloat()
                 )
@@ -586,11 +589,11 @@ class TabsActivity : BaseActivity() {
         return card
     }
 
-    private fun background(): Int = if (ThemeManager.isNight()) 0xFF0E1116.toInt() else 0xFFF5F6FA.toInt()
-    private fun panel(): Int = if (ThemeManager.isNight()) 0xFF1A1E26.toInt() else Color.WHITE
-    private fun text(): Int = if (ThemeManager.isNight()) 0xFFE8EAEF.toInt() else 0xFF1B1D22.toInt()
-    private fun muted(): Int = if (ThemeManager.isNight()) 0xFF9AA3B2.toInt() else 0xFF6B7280.toInt()
-    private fun divider(): Int = if (ThemeManager.isNight()) 0xFF262B34.toInt() else 0xFFE6E8EE.toInt()
+    private fun background(): Int = ThemeManager.background()
+    private fun panel(): Int = ThemeManager.panel()
+    private fun text(): Int = ThemeManager.text()
+    private fun muted(): Int = ThemeManager.muted()
+    private fun divider(): Int = ThemeManager.outline()
 
     private companion object {
         const val TYPE_GROUP = 0

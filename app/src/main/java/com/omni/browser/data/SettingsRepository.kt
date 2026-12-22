@@ -19,10 +19,11 @@ object SettingsRepository {
     var lastBackupAt: Long = 0L
 
     // Appearance
-    var themeMode: Int = 0                 // 0 = follow system, 1 = light, 2 = dark
-    var accentId: String = "indigo"        // indigo, teal, purple, orange
+    var themeMode: Int = 2                 // 0 = follow system, 1 = light, 2 = dark
+    var accentId: String = "cyberyellow"   // neon yellow / cyan / magenta / purple / lime
+    var cyberpunkTheme: Boolean = true     // Cyberpunk 2077 look: black city + neon
     var homeBackgroundType: String = "gradient"  // gradient, color, image
-    var homeBackgroundValue: String = "aurora"
+    var homeBackgroundValue: String = "nightcity"
     var homeBackgroundImage: String = ""
     var homeBackgroundDim: Int = 25
     var homeShowSearch: Boolean = true
@@ -59,6 +60,7 @@ object SettingsRepository {
             lastBackupAt = o.optLong("lastBackupAt", lastBackupAt)
             themeMode = o.optInt("themeMode", themeMode)
             accentId = o.optString("accentId", accentId)
+            cyberpunkTheme = o.optBoolean("cyberpunkTheme", cyberpunkTheme)
             homeBackgroundType = o.optString("homeBackgroundType", homeBackgroundType)
             homeBackgroundValue = o.optString("homeBackgroundValue", homeBackgroundValue)
             homeBackgroundImage = o.optString("homeBackgroundImage", homeBackgroundImage)
@@ -95,6 +97,7 @@ object SettingsRepository {
                 put("lastBackupAt", lastBackupAt)
                 put("themeMode", themeMode)
                 put("accentId", accentId)
+                put("cyberpunkTheme", cyberpunkTheme)
                 put("homeBackgroundType", homeBackgroundType)
                 put("homeBackgroundValue", homeBackgroundValue)
                 put("homeBackgroundImage", homeBackgroundImage)

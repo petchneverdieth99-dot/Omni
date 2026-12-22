@@ -1,15 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="omni_primary">#FF3D5AFE</color>
-    <color name="omni_primary_dark">#FF1E2A78</color>
-    <color name="omni_accent">#FF00C2A8</color>
-    <color name="omni_divider">#22808080</color>
-    <color name="omni_scrim">#66000000</color>
-    <color name="ic_launcher_background">#FF10131C</color>
+    <!-- Cyberpunk 2077 palette: neon yellow, cyan, magenta on a black city. -->
+    <color name="omni_primary">#FFFCEE0A</color>
+    <color name="omni_primary_dark">#FFB3A600</color>
+    <color name="omni_accent">#FF00F0FF</color>
+    <color name="omni_neon_yellow">#FFFCEE0A</color>
+    <color name="omni_neon_cyan">#FF00F0FF</color>
+    <color name="omni_neon_magenta">#FFFF2A6D</color>
+    <color name="omni_neon_purple">#FFB14CFF</color>
+    <color name="omni_neon_lime">#FFB6FF3C</color>
 
-    <color name="omni_panel">#FFFCFCFD</color>
-    <color name="omni_chrome">#FFF1F3F7</color>
-    <color name="omni_pill">#FFE8EBF1</color>
-    <color name="omni_on_chrome">#FF1B1D22</color>
-    <color name="omni_muted">#FF6B7280</color>
+    <color name="omni_divider">#FF23232F</color>
+    <color name="omni_scrim">#CC05050A</color>
+    <color name="ic_launcher_background">#FF07070B</color>
+
+    <color name="omni_panel">#FF12121A</color>
+    <color name="omni_card">#FF16161F</color>
+    <color name="omni_chrome">#FF0B0B11</color>
+    <color name="omni_pill">#FF191922</color>
+    <color name="omni_outline">#FF2C2C3A</color>
+    <color name="omni_on_chrome">#FFF3F3F8</color>
+    <color name="omni_muted">#FF9AA0B4</color>
+
+    <color name="omni_ink">#FF07070B</color>
 </resources>

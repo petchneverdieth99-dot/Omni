@@ -1,41 +1,88 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
 
-    <style name="Theme.Omni" parent="Theme.Material3.DayNight.NoActionBar">
+    <!-- Cyberpunk 2077 base: black city, neon yellow primary, cyan secondary. -->
+    <style name="Theme.Omni" parent="Theme.Material3.Dark.NoActionBar">
         <item name="colorPrimary">@color/omni_primary</item>
-        <item name="colorOnPrimary">#FFFFFFFF</item>
+        <item name="colorOnPrimary">#FF0A0A0F</item>
         <item name="colorSecondary">@color/omni_accent</item>
-        <item name="android:windowBackground">?attr/colorSurface</item>
+        <item name="colorOnSecondary">#FF04141A</item>
+        <item name="colorSurface">@color/omni_panel</item>
+        <item name="colorOnSurface">@color/omni_on_chrome</item>
+        <item name="colorSurfaceVariant">@color/omni_card</item>
+        <item name="colorOutline">@color/omni_outline</item>
+        <item name="android:colorBackground">@color/omni_chrome</item>
+        <item name="android:windowBackground">@color/omni_chrome</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@color/omni_chrome</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:forceDarkAllowed">false</item>
         <item name="android:windowSoftInputMode">adjustResize</item>
+        <item name="android:textColorPrimary">@color/omni_on_chrome</item>
+        <item name="android:textColorSecondary">@color/omni_muted</item>
+        <item name="materialAlertDialogTheme">@style/Theme.Omni.Dialog</item>
+        <item name="bottomSheetDialogTheme">@style/Theme.Omni.BottomSheet</item>
     </style>
 
-    <style name="Theme.Omni.Indigo" parent="Theme.Omni">
-        <item name="colorPrimary">#FF3D5AFE</item>
-        <item name="colorSecondary">#FF00C2A8</item>
+    <style name="Theme.Omni.Dialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <item name="colorSurface">@color/omni_panel</item>
+        <item name="colorPrimary">@color/omni_primary</item>
+        <item name="colorOnSurface">@color/omni_on_chrome</item>
     </style>
 
-    <style name="Theme.Omni.Teal" parent="Theme.Omni">
-        <item name="colorPrimary">#FF00A98F</item>
-        <item name="colorSecondary">#FF3D5AFE</item>
+    <style name="Theme.Omni.BottomSheet" parent="ThemeOverlay.Material3.BottomSheetDialog">
+        <item name="colorSurface">@color/omni_panel</item>
+        <item name="colorOnSurface">@color/omni_on_chrome</item>
+        <item name="colorPrimary">@color/omni_primary</item>
     </style>
 
-    <style name="Theme.Omni.Purple" parent="Theme.Omni">
-        <item name="colorPrimary">#FF8E24AA</item>
-        <item name="colorSecondary">#FF00C2A8</item>
+    <!-- Neon accents. The legacy names keep working so stored settings are valid. -->
+    <style name="Theme.Omni.CyberYellow" parent="Theme.Omni">
+        <item name="colorPrimary">@color/omni_neon_yellow</item>
+        <item name="colorSecondary">@color/omni_neon_cyan</item>
     </style>
 
-    <style name="Theme.Omni.Orange" parent="Theme.Omni">
-        <item name="colorPrimary">#FFE65100</item>
-        <item name="colorSecondary">#FF00BFA5</item>
+    <style name="Theme.Omni.CyberCyan" parent="Theme.Omni">
+        <item name="colorPrimary">@color/omni_neon_cyan</item>
+        <item name="colorSecondary">@color/omni_neon_magenta</item>
     </style>
+
+    <style name="Theme.Omni.CyberMagenta" parent="Theme.Omni">
+        <item name="colorPrimary">@color/omni_neon_magenta</item>
+        <item name="colorSecondary">@color/omni_neon_cyan</item>
+    </style>
+
+    <style name="Theme.Omni.CyberPurple" parent="Theme.Omni">
+        <item name="colorPrimary">@color/omni_neon_purple</item>
+        <item name="colorSecondary">@color/omni_neon_cyan</item>
+    </style>
+
+    <style name="Theme.Omni.CyberLime" parent="Theme.Omni">
+        <item name="colorPrimary">@color/omni_neon_lime</item>
+        <item name="colorSecondary">@color/omni_neon_yellow</item>
+    </style>
+
+    <style name="Theme.Omni.Indigo" parent="Theme.Omni.CyberCyan" />
+    <style name="Theme.Omni.Teal" parent="Theme.Omni.CyberLime" />
+    <style name="Theme.Omni.Purple" parent="Theme.Omni.CyberPurple" />
+    <style name="Theme.Omni.Orange" parent="Theme.Omni.CyberYellow" />
 
     <style name="Widget.Omni.Toolbar" parent="Widget.Material3.Toolbar">
-        <item name="android:background">?attr/colorSurface</item>
+        <item name="android:background">@color/omni_chrome</item>
+        <item name="titleTextColor">@color/omni_on_chrome</item>
     </style>
 
     <style name="TextAppearance.Omni.SectionTitle" parent="TextAppearance.Material3.TitleSmall">
         <item name="android:textAllCaps">true</item>
-        <item name="android:letterSpacing">0.06</item>
+        <item name="android:letterSpacing">0.14</item>
+        <item name="android:textColor">@color/omni_primary</item>
+        <item name="android:fontFamily">monospace</item>
+    </style>
+
+    <style name="TextAppearance.Omni.NeonLabel" parent="TextAppearance.Material3.LabelMedium">
+        <item name="android:letterSpacing">0.12</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:fontFamily">monospace</item>
     </style>
 
 </resources>
