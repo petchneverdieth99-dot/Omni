@@ -44,6 +44,8 @@ class TabsActivity : BaseActivity() {
     private lateinit var list: RecyclerView
     private lateinit var empty: TextView
     private lateinit var adapter: SwitcherAdapter
+    private var dragFrom: Row? = null
+    private var dragTo: Row? = null
 
     private data class Row(
         val type: Int,
@@ -213,45 +215,70 @@ class TabsActivity : BaseActivity() {
                 viewHolder: RecyclerView.ViewHolder,
                 target: RecyclerView.ViewHolder
             ): Boolean {
-                val fromRow = adapter.rows.getOrNull(viewHolder.bindingAdapterPosition)
+                val from = adapter.rows.getOrNull(viewHolder.bindingAdapterPosition)
                     ?: return false
-                val toRow = adapter.rows.getOrNull(target.bindingAdapterPosition) ?: return false
-                if (fromRow.type != TYPE_TAB || toRow.type != TYPE_TAB) return false
-                val tab = fromRow.tab ?: return false
-                val targetTab = toRow.tab ?: return false
-                if (tab.id == targetTab.id) return false
-                if (fromRow.group.id == toRow.group.id) {
-                    TabsRepository.moveTabInGroup(
-                        tab.id,
-                        indexInGroup(fromRow.group.id, target.bindingAdapterPosition)
-                    )
-                } else {
-                    val targetCount = TabsRepository.tabsIn(toRow.group.id).size
-                    if (targetCount == 1) {
-                        val merged = TabsRepository.createGroup(
-                            "${fromRow.group.name} + ${toRow.group.name}",
-                            fromRow.group.color
-                        )
-                        TabsRepository.moveTab(tab.id, merged.id)
-                        TabsRepository.moveTab(targetTab.id, merged.id)
-                        Ui.toast(this@TabsActivity, "Created group “${merged.name}”")
-                    } else {
-                        val error = TabsRepository.moveTab(tab.id, toRow.group.id)
-                        if (error != null) {
-                            Ui.toast(this@TabsActivity, error)
-                            return false
-                        }
-                    }
-                }
-                recyclerView.post { reload() }
+                val to = adapter.rows.getOrNull(target.bindingAdapterPosition) ?: return false
+                if (from.type != TYPE_TAB || to.type != TYPE_TAB) return false
+                if (from.tab?.id == to.tab?.id) return false
+                dragFrom = from
+                dragTo = to
                 return true
             }
 
             override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {}
 
             override fun isLongPressDragEnabled(): Boolean = true
+
+            override fun clearView(
+                recyclerView: RecyclerView,
+                viewHolder: RecyclerView.ViewHolder
+            ) {
+                super.clearView(recyclerView, viewHolder)
+                applyDrop()
+            }
         })
         helper.attachToRecyclerView(list)
+    }
+
+    /**
+     * Applies a finished drag. Doing the change on drop (and not during the
+     * drag) keeps the list consistent while the card is still moving.
+     */
+    private fun applyDrop() {
+        val from = dragFrom
+        val to = dragTo
+        dragFrom = null
+        dragTo = null
+        if (from == null || to == null) return
+        val tab = from.tab ?: return
+        val targetTab = to.tab ?: return
+        if (tab.id == targetTab.id) return
+        if (from.group.id == to.group.id) {
+            val targetIndex = adapter.rows
+                .takeWhile { it != to }
+                .count { it.type == TYPE_TAB && it.group.id == from.group.id }
+            TabsRepository.moveTabInGroup(tab.id, targetIndex)
+        } else {
+            val targetCount = TabsRepository.tabsIn(to.group.id).size
+            if (targetCount == 1) {
+                val created = TabsRepository.createGroup(
+                    from.group.name + " + " + to.group.name,
+                    from.group.color
+                )
+                TabsRepository.moveTab(tab.id, created.id)
+                TabsRepository.moveTab(targetTab.id, created.id)
+                Ui.toast(this, "Created group \u201C" + created.name + "\u201D")
+            } else {
+                val error = TabsRepository.moveTab(tab.id, to.group.id)
+                if (error != null) {
+                    Ui.toast(this, error)
+                } else {
+                    Ui.toast(this, "Moved to \u201C" + to.group.name + "\u201D")
+                }
+            }
+        }
+        ChangeBus.tabsChanged()
+        list.post { reload() }
     }
 
     // ---------------------------------------------------------------- actions
