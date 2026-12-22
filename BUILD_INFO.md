@@ -1,8 +1,8 @@
 # Omni APK build info
 
-- commit: `fb31585be6a54543b1b766c21843365120fd12eb`
-- run: #25
-- built: Tue Dec 22 17:20:42 UTC 2026
+- commit: `107efc01b850cf6524c031ce9287c68a5d1ecdfc`
+- run: #26
+- built: Tue Dec 22 17:28:25 UTC 2026
 - apk size: 5.1M
 
 ## Signature
