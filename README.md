@@ -1,4 +1,4 @@
-# Omni Browser 2.0
+# Omni Browser 4.0
 
 A small, private Android browser built around three ideas:
 
@@ -12,6 +12,25 @@ A small, private Android browser built around three ideas:
 Package `com.omni.browser` · minSdk 26 · targetSdk 35 · Kotlin + WebView.
 
 ---
+
+## 0. What is new in 4.0
+
+- **Bot checks pass.** A document-start shim gives the WebView the Chrome
+  properties Cloudflare Turnstile, reCAPTCHA and hCaptcha look for.
+- **Long-press always opens a menu** — image, video, link or selected text, in one
+  place, with download / preview / copy / translate actions.
+- **Two-row tab strip**: groups on top, the tabs of the open group below. A group
+  remembers the tab you were last on, chips and tabs are both draggable, a
+  dragged tab auto-scrolls at the edges, and background tabs sleep to free RAM.
+- **Translation stays in the tab** and no longer goes through `translate.goog`,
+  so the translated page never asks for a reCAPTCHA.
+- **Right sidebar**: per-site text size 50 % – 500 %, a much larger built-in ad
+  list, forced-redirect blocking and popup blocking.
+- **Tabs & groups**: five-column grid where a group is one tile and a loose tab
+  is one tile; open a group to rearrange it, drag a tab onto a group to file it,
+  fuse two loose tabs into a new group, and add a tab outside every group.
+- **Web panels**: pin mobile-sized sites (ChatGPT, WhatsApp, X, Keep, anything)
+  next to the main tab from the left sidebar.
 
 ## 1. What is new in 2.0
 
@@ -86,8 +105,8 @@ CI (`.github/workflows/build.yml`) runs on every branch push:
 1. `tools/rules-test` — the jsdom suite for the page scripts.
 2. `:app:testDebugUnitTest`, `:app:assembleDebug`, `:app:assembleRelease`.
 3. APK inspection (signature, badging, contents) written to `BUILD_INFO.md`.
-4. Release upload: the `v3.0.0` release gets `OmniBrowser-3.0-release.apk` and
-   `OmniBrowser-3.0-debug.apk` (installs over 2.x with the same signing key).
+4. Release upload: the `v4.0.0` release gets `OmniBrowser-4.0-release.apk` and
+   `OmniBrowser-4.0-debug.apk` (installs over 2.x / 3.0 with the same signing key).
 
 `keystore/omni-release.jks` is committed on purpose so that every build of the
 same version line can upgrade the previous install.

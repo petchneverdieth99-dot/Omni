@@ -149,9 +149,10 @@ jobs:
           TAG="v4.0.0"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/*.apk --clobber
+            gh release edit "$TAG" --title "Omni Browser 4.0" --notes-file RELEASE_NOTES.md
           else
             gh release create "$TAG" dist/*.apk \
-              --title "Omni Browser 3.0" \
+              --title "Omni Browser 4.0" \
               --notes-file RELEASE_NOTES.md \
               --target "$GITHUB_SHA"
           fi

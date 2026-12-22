@@ -7,7 +7,8 @@ and fixes are recorded below so nothing is lost.
 
 Current state: **green** — `:app:testDebugUnitTest`, the jsdom page-script suite,
 `:app:assembleDebug`, `:app:assembleRelease`, APK inspection and the release
-upload all pass on the branch tip (latest: 3.0, run 25).
+upload all pass on the branch tip (latest: 4.0, run 28, release
+[v4.0.0](https://github.com/petchneverdieth99-dot/Omni/releases/tag/v4.0.0)).
 
 | Commit | What failed | Root cause | Fixed by |
 | --- | --- | --- | --- |
@@ -30,6 +31,17 @@ upload all pass on the branch tip (latest: 3.0, run 25).
 Those runs were removed from the Actions tab after the fixes landed, for the same
 reason as the 2.0 entries above: a red mark on an old commit says nothing about
 the current build.
+
+## 4.0 cycle
+
+| Commit | What failed | Root cause | Fixed by |
+| --- | --- | --- | --- |
+| `66a4dbd` 4.0 feature batch | Kotlin compile | the payload decoder was written as `JSONObject("{"v":$result}")` (the `\"` escapes were lost while editing), and `hitTestResult` was read from the `View` the touch listener hands over instead of from the `WebView` | `4adc883` — decode with `JSONTokener` and cast to `WebView` before the hit test |
+
+Run 28 (`51168609008`, commit `4adc883`) is green and published release `v4.0.0`
+with `OmniBrowser-4.0-release.apk` (5,356,553 B) and `OmniBrowser-4.0-debug.apk`
+(6,604,671 B). The superseded red run `51167699808` was removed from the Actions
+tab for the same reason as the earlier ones.
 
 ## Verification
 
