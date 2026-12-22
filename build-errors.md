@@ -1,20 +1,27 @@
-# Build errors (run 8, commit 24ad2dc4914519b0cde2af910e0d35ce3dfcb6b4)
+# Build errors (run 9, commit 80239834b38dda5e5dca6d7ed436fbf794f4d1d8)
 
 ```
-41:> Task :app:processDebugResources FAILED
-45:FAILURE: Build failed with an exception.
-47:* What went wrong:
-48:Execution failed for task ':app:processDebugResources'.
-51:     ERROR: AAPT: error: resource style/Widget.Omni (aka com.omni.browser:style/Widget.Omni) not found.
-52:     error: resource style/Widget.Omni (aka com.omni.browser:style/Widget.Omni) not found.
-53:     error: failed linking references.
+76:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/browser/ContextScript.kt:6:24 Const 'val' initializer should be a constant value.
+77:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/browser/EditorScript.kt:11:24 Const 'val' initializer should be a constant value.
+78:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/BookmarksActivity.kt:161:14 No value passed for parameter 'selected'.
+79:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/HomePage.kt:68:44 Unresolved reference 'LayoutParams'.
+80:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/Panels.kt:136:44 Unresolved reference 'LayoutParams'.
+81:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/util/ThemeManager.kt:65:52 Return type mismatch: expected 'kotlin.Pair<kotlin.Int, kotlin.Int>', actual 'kotlin.Pair<kotlin.Long, kotlin.Long>'.
+83:> Task :app:compileDebugKotlin FAILED
+85:> Task :app:compileReleaseKotlin FAILED
+86:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/browser/ContextScript.kt:6:24 Const 'val' initializer should be a constant value.
+87:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/browser/EditorScript.kt:11:24 Const 'val' initializer should be a constant value.
+88:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/BookmarksActivity.kt:161:14 No value passed for parameter 'selected'.
+89:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/HomePage.kt:68:44 Unresolved reference 'LayoutParams'.
+90:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/Panels.kt:136:44 Unresolved reference 'LayoutParams'.
+91:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/util/ThemeManager.kt:65:52 Return type mismatch: expected 'kotlin.Pair<kotlin.Int, kotlin.Int>', actual 'kotlin.Pair<kotlin.Long, kotlin.Long>'.
+94:FAILURE: Build completed with 2 failures.
+98:* What went wrong:
+99:Execution failed for task ':app:compileReleaseKotlin'.
+112:* What went wrong:
+113:Execution failed for task ':app:compileDebugKotlin'.
 
 --- last 120 lines ---
-
-Welcome to Gradle 8.9!
-
-Here are the highlights of this release:
- - Enhanced Error and Warning Messages
  - IDE Integration Improvements
  - Daemon JVM Information
 
@@ -34,44 +41,105 @@ Daemon will be stopped at the end of the build
 > Task :app:createDebugCompatibleScreenManifests
 > Task :app:extractDeepLinksDebug
 > Task :app:processDebugMainManifest
-> Task :app:mergeDebugResources
 > Task :app:processDebugManifest
-> Task :app:packageDebugResources
 > Task :app:processDebugManifestForPackage
 > Task :app:javaPreCompileDebug
-> Task :app:parseDebugLocalResources
 > Task :app:preDebugUnitTestBuild UP-TO-DATE
-> Task :app:dataBindingGenBaseClassesDebug
 > Task :app:javaPreCompileDebugUnitTest FROM-CACHE
 > Task :app:mergeDebugNativeDebugMetadata NO-SOURCE
 > Task :app:mergeDebugShaders
 > Task :app:compileDebugShaders NO-SOURCE
 > Task :app:generateDebugAssets UP-TO-DATE
+> Task :app:mergeDebugResources
 > Task :app:mergeDebugAssets
+> Task :app:packageDebugResources
 > Task :app:compressDebugAssets
 > Task :app:desugarDebugFileDependencies
-> Task :app:processDebugResources FAILED
+> Task :app:parseDebugLocalResources
 > Task :app:checkDebugDuplicateClasses
-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_3-1797941237344.json
+> Task :app:dataBindingGenBaseClassesDebug
+> Task :app:processDebugResources
+> Task :app:mergeExtDexDebug
+> Task :app:mergeLibDexDebug
+> Task :app:mergeDebugJniLibFolders
+> Task :app:mergeDebugNativeLibs NO-SOURCE
+> Task :app:stripDebugDebugSymbols NO-SOURCE
+> Task :app:validateSigningDebug
+> Task :app:writeDebugAppMetadata
+> Task :app:writeDebugSigningConfigVersions
+> Task :app:preReleaseBuild UP-TO-DATE
+> Task :app:mergeReleaseJniLibFolders
+> Task :app:mergeReleaseNativeLibs NO-SOURCE
+> Task :app:stripReleaseDebugSymbols NO-SOURCE
+> Task :app:extractReleaseNativeSymbolTables NO-SOURCE
+> Task :app:mergeReleaseNativeDebugMetadata NO-SOURCE
+> Task :app:checkReleaseDuplicateClasses
+> Task :app:buildKotlinToolingMetadata
+> Task :app:dataBindingMergeDependencyArtifactsRelease
+> Task :app:generateReleaseResValues FROM-CACHE
+> Task :app:generateReleaseResources
+> Task :app:mergeReleaseResources
+> Task :app:packageReleaseResources
+> Task :app:parseReleaseLocalResources FROM-CACHE
+> Task :app:dataBindingGenBaseClassesRelease FROM-CACHE
+> Task :app:generateReleaseBuildConfig
+> Task :app:checkReleaseAarMetadata
+> Task :app:mapReleaseSourceSetPaths
+> Task :app:createReleaseCompatibleScreenManifests
+> Task :app:extractDeepLinksRelease FROM-CACHE
+> Task :app:processReleaseMainManifest
+> Task :app:processReleaseManifest
+> Task :app:processReleaseManifestForPackage
+> Task :app:processReleaseResources
+> Task :app:compileDebugKotlin
+e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/browser/ContextScript.kt:6:24 Const 'val' initializer should be a constant value.
+e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/browser/EditorScript.kt:11:24 Const 'val' initializer should be a constant value.
+e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/BookmarksActivity.kt:161:14 No value passed for parameter 'selected'.
+e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/HomePage.kt:68:44 Unresolved reference 'LayoutParams'.
+e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/Panels.kt:136:44 Unresolved reference 'LayoutParams'.
+e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/util/ThemeManager.kt:65:52 Return type mismatch: expected 'kotlin.Pair<kotlin.Int, kotlin.Int>', actual 'kotlin.Pair<kotlin.Long, kotlin.Long>'.
 
-FAILURE: Build failed with an exception.
+> Task :app:compileDebugKotlin FAILED
 
+> Task :app:compileReleaseKotlin FAILED
+e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/browser/ContextScript.kt:6:24 Const 'val' initializer should be a constant value.
+e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/browser/EditorScript.kt:11:24 Const 'val' initializer should be a constant value.
+e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/BookmarksActivity.kt:161:14 No value passed for parameter 'selected'.
+e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/HomePage.kt:68:44 Unresolved reference 'LayoutParams'.
+e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/Panels.kt:136:44 Unresolved reference 'LayoutParams'.
+e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/util/ThemeManager.kt:65:52 Return type mismatch: expected 'kotlin.Pair<kotlin.Int, kotlin.Int>', actual 'kotlin.Pair<kotlin.Long, kotlin.Long>'.
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_3-1797941392171.json
+
+FAILURE: Build completed with 2 failures.
+
+1: Task failed with an exception.
+-----------
 * What went wrong:
-Execution failed for task ':app:processDebugResources'.
-> A failure occurred while executing com.android.build.gradle.internal.res.LinkApplicationAndroidResourcesTask$TaskAction
-   > Android resource linking failed
-     ERROR: AAPT: error: resource style/Widget.Omni (aka com.omni.browser:style/Widget.Omni) not found.
-     error: resource style/Widget.Omni (aka com.omni.browser:style/Widget.Omni) not found.
-     error: failed linking references.
-     
-         
+Execution failed for task ':app:compileReleaseKotlin'.
+> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction
+   > Compilation error. See log for more details
 
 * Try:
 > Run with --stacktrace option to get the stack trace.
 > Run with --info or --debug option to get more log output.
 > Run with --scan to get full insights.
 > Get more help at https://help.gradle.org.
+==============================================================================
 
-BUILD FAILED in 1m 35s
-23 actionable tasks: 22 executed, 1 from cache
+2: Task failed with an exception.
+-----------
+* What went wrong:
+Execution failed for task ':app:compileDebugKotlin'.
+> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction
+   > Compilation error. See log for more details
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights.
+> Get more help at https://help.gradle.org.
+==============================================================================
+
+BUILD FAILED in 2m 27s
+50 actionable tasks: 45 executed, 5 from cache
 ```
