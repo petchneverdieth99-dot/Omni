@@ -1,27 +1,24 @@
-# Build errors (run 9, commit 80239834b38dda5e5dca6d7ed436fbf794f4d1d8)
+# Build errors (run 13, commit 367a500d0c1a05329ed3e380bc72a510f70e4c83)
 
 ```
-76:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/browser/ContextScript.kt:6:24 Const 'val' initializer should be a constant value.
-77:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/browser/EditorScript.kt:11:24 Const 'val' initializer should be a constant value.
-78:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/BookmarksActivity.kt:161:14 No value passed for parameter 'selected'.
-79:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/HomePage.kt:68:44 Unresolved reference 'LayoutParams'.
-80:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/Panels.kt:136:44 Unresolved reference 'LayoutParams'.
-81:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/util/ThemeManager.kt:65:52 Return type mismatch: expected 'kotlin.Pair<kotlin.Int, kotlin.Int>', actual 'kotlin.Pair<kotlin.Long, kotlin.Long>'.
+76:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/MainActivity.kt:659:45 Argument type mismatch: actual type is 'android.widget.LinearLayout.LayoutParams', but 'android.content.Context' was expected.
+77:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/data/BackupManager.kt:147:29 Unresolved reference 'reload'.
+79:> Task :app:compileReleaseKotlin FAILED
+80:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/MainActivity.kt:659:45 Argument type mismatch: actual type is 'android.widget.LinearLayout.LayoutParams', but 'android.content.Context' was expected.
+81:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/data/BackupManager.kt:147:29 Unresolved reference 'reload'.
 83:> Task :app:compileDebugKotlin FAILED
-85:> Task :app:compileReleaseKotlin FAILED
-86:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/browser/ContextScript.kt:6:24 Const 'val' initializer should be a constant value.
-87:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/browser/EditorScript.kt:11:24 Const 'val' initializer should be a constant value.
-88:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/BookmarksActivity.kt:161:14 No value passed for parameter 'selected'.
-89:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/HomePage.kt:68:44 Unresolved reference 'LayoutParams'.
-90:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/Panels.kt:136:44 Unresolved reference 'LayoutParams'.
-91:e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/util/ThemeManager.kt:65:52 Return type mismatch: expected 'kotlin.Pair<kotlin.Int, kotlin.Int>', actual 'kotlin.Pair<kotlin.Long, kotlin.Long>'.
-94:FAILURE: Build completed with 2 failures.
-98:* What went wrong:
-99:Execution failed for task ':app:compileReleaseKotlin'.
-112:* What went wrong:
-113:Execution failed for task ':app:compileDebugKotlin'.
+86:FAILURE: Build completed with 2 failures.
+90:* What went wrong:
+91:Execution failed for task ':app:compileDebugKotlin'.
+104:* What went wrong:
+105:Execution failed for task ':app:compileReleaseKotlin'.
 
 --- last 120 lines ---
+
+Welcome to Gradle 8.9!
+
+Here are the highlights of this release:
+ - Enhanced Error and Warning Messages
  - IDE Integration Improvements
  - Daemon JVM Information
 
@@ -40,8 +37,12 @@ Daemon will be stopped at the end of the build
 > Task :app:mapDebugSourceSetPaths
 > Task :app:createDebugCompatibleScreenManifests
 > Task :app:extractDeepLinksDebug
+> Task :app:mergeDebugResources
 > Task :app:processDebugMainManifest
+> Task :app:packageDebugResources
 > Task :app:processDebugManifest
+> Task :app:parseDebugLocalResources
+> Task :app:dataBindingGenBaseClassesDebug
 > Task :app:processDebugManifestForPackage
 > Task :app:javaPreCompileDebug
 > Task :app:preDebugUnitTestBuild UP-TO-DATE
@@ -50,14 +51,10 @@ Daemon will be stopped at the end of the build
 > Task :app:mergeDebugShaders
 > Task :app:compileDebugShaders NO-SOURCE
 > Task :app:generateDebugAssets UP-TO-DATE
-> Task :app:mergeDebugResources
 > Task :app:mergeDebugAssets
-> Task :app:packageDebugResources
 > Task :app:compressDebugAssets
 > Task :app:desugarDebugFileDependencies
-> Task :app:parseDebugLocalResources
 > Task :app:checkDebugDuplicateClasses
-> Task :app:dataBindingGenBaseClassesDebug
 > Task :app:processDebugResources
 > Task :app:mergeExtDexDebug
 > Task :app:mergeLibDexDebug
@@ -92,41 +89,19 @@ Daemon will be stopped at the end of the build
 > Task :app:processReleaseManifestForPackage
 > Task :app:processReleaseResources
 > Task :app:compileDebugKotlin
-e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/browser/ContextScript.kt:6:24 Const 'val' initializer should be a constant value.
-e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/browser/EditorScript.kt:11:24 Const 'val' initializer should be a constant value.
-e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/BookmarksActivity.kt:161:14 No value passed for parameter 'selected'.
-e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/HomePage.kt:68:44 Unresolved reference 'LayoutParams'.
-e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/Panels.kt:136:44 Unresolved reference 'LayoutParams'.
-e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/util/ThemeManager.kt:65:52 Return type mismatch: expected 'kotlin.Pair<kotlin.Int, kotlin.Int>', actual 'kotlin.Pair<kotlin.Long, kotlin.Long>'.
-
-> Task :app:compileDebugKotlin FAILED
+e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/MainActivity.kt:659:45 Argument type mismatch: actual type is 'android.widget.LinearLayout.LayoutParams', but 'android.content.Context' was expected.
+e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/data/BackupManager.kt:147:29 Unresolved reference 'reload'.
 
 > Task :app:compileReleaseKotlin FAILED
-e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/browser/ContextScript.kt:6:24 Const 'val' initializer should be a constant value.
-e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/browser/EditorScript.kt:11:24 Const 'val' initializer should be a constant value.
-e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/BookmarksActivity.kt:161:14 No value passed for parameter 'selected'.
-e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/HomePage.kt:68:44 Unresolved reference 'LayoutParams'.
-e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/ui/Panels.kt:136:44 Unresolved reference 'LayoutParams'.
-e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/util/ThemeManager.kt:65:52 Return type mismatch: expected 'kotlin.Pair<kotlin.Int, kotlin.Int>', actual 'kotlin.Pair<kotlin.Long, kotlin.Long>'.
-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_3-1797941392171.json
+e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/MainActivity.kt:659:45 Argument type mismatch: actual type is 'android.widget.LinearLayout.LayoutParams', but 'android.content.Context' was expected.
+e: file:///home/runner/work/Omni/Omni/app/src/main/java/com/omni/browser/data/BackupManager.kt:147:29 Unresolved reference 'reload'.
+
+> Task :app:compileDebugKotlin FAILED
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_3-1797942746052.json
 
 FAILURE: Build completed with 2 failures.
 
 1: Task failed with an exception.
------------
-* What went wrong:
-Execution failed for task ':app:compileReleaseKotlin'.
-> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction
-   > Compilation error. See log for more details
-
-* Try:
-> Run with --stacktrace option to get the stack trace.
-> Run with --info or --debug option to get more log output.
-> Run with --scan to get full insights.
-> Get more help at https://help.gradle.org.
-==============================================================================
-
-2: Task failed with an exception.
 -----------
 * What went wrong:
 Execution failed for task ':app:compileDebugKotlin'.
@@ -140,6 +115,20 @@ Execution failed for task ':app:compileDebugKotlin'.
 > Get more help at https://help.gradle.org.
 ==============================================================================
 
-BUILD FAILED in 2m 27s
+2: Task failed with an exception.
+-----------
+* What went wrong:
+Execution failed for task ':app:compileReleaseKotlin'.
+> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction
+   > Compilation error. See log for more details
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights.
+> Get more help at https://help.gradle.org.
+==============================================================================
+
+BUILD FAILED in 2m 43s
 50 actionable tasks: 45 executed, 5 from cache
 ```
