@@ -1,0 +1,143 @@
+package com.omni.browser.data
+
+import org.json.JSONObject
+
+/** App wide preferences. Kept in a single small JSON file. */
+object SettingsRepository {
+
+    private const val FILE = "settings.json"
+
+    // Search & browsing
+    var searchEngineId: String = "duckduckgo"
+    var homepage: String = ""
+    var adBlockEnabled: Boolean = true
+    var cosmeticFilterEnabled: Boolean = true
+    var desktopMode: Boolean = false
+    var javascriptEnabled: Boolean = true
+    var thirdPartyCookies: Boolean = true
+    var autoBackup: Boolean = true
+    var lastBackupAt: Long = 0L
+
+    // Appearance
+    var themeMode: Int = 0                 // 0 = follow system, 1 = light, 2 = dark
+    var accentId: String = "indigo"        // indigo, teal, purple, orange
+    var homeBackgroundType: String = "gradient"  // gradient, color, image
+    var homeBackgroundValue: String = "aurora"
+    var homeBackgroundImage: String = ""
+    var homeBackgroundDim: Int = 25
+    var homeShowSearch: Boolean = true
+
+    // Tools
+    var remoteSuggestions: Boolean = false
+    var autoTranslatePages: Boolean = false
+    var translateTarget: String = "th"
+    var bookmarkBarVisible: Boolean = true
+
+    private var loaded = false
+    private val lock = Any()
+
+    fun load() {
+        if (loaded) return
+        loaded = true
+        val raw = Store.read(FILE)
+        if (raw.isBlank()) return
+        try {
+            val o = JSONObject(raw)
+            searchEngineId = o.optString("searchEngineId", searchEngineId)
+            homepage = o.optString("homepage", homepage)
+            adBlockEnabled = o.optBoolean("adBlockEnabled", adBlockEnabled)
+            cosmeticFilterEnabled = o.optBoolean("cosmeticFilterEnabled", cosmeticFilterEnabled)
+            desktopMode = o.optBoolean("desktopMode", desktopMode)
+            javascriptEnabled = o.optBoolean("javascriptEnabled", javascriptEnabled)
+            thirdPartyCookies = o.optBoolean("thirdPartyCookies", thirdPartyCookies)
+            autoBackup = o.optBoolean("autoBackup", autoBackup)
+            lastBackupAt = o.optLong("lastBackupAt", lastBackupAt)
+            themeMode = o.optInt("themeMode", themeMode)
+            accentId = o.optString("accentId", accentId)
+            homeBackgroundType = o.optString("homeBackgroundType", homeBackgroundType)
+            homeBackgroundValue = o.optString("homeBackgroundValue", homeBackgroundValue)
+            homeBackgroundImage = o.optString("homeBackgroundImage", homeBackgroundImage)
+            homeBackgroundDim = o.optInt("homeBackgroundDim", homeBackgroundDim)
+            homeShowSearch = o.optBoolean("homeShowSearch", homeShowSearch)
+            remoteSuggestions = o.optBoolean("remoteSuggestions", remoteSuggestions)
+            autoTranslatePages = o.optBoolean("autoTranslatePages", autoTranslatePages)
+            translateTarget = o.optString("translateTarget", translateTarget)
+            bookmarkBarVisible = o.optBoolean("bookmarkBarVisible", bookmarkBarVisible)
+        } catch (t: Throwable) {
+            // A corrupt settings file must never crash the browser.
+        }
+    }
+
+    fun reload() {
+        loaded = false
+        load()
+    }
+
+    fun save() {
+        synchronized(lock) {
+            val o = JSONObject().apply {
+                put("searchEngineId", searchEngineId)
+                put("homepage", homepage)
+                put("adBlockEnabled", adBlockEnabled)
+                put("cosmeticFilterEnabled", cosmeticFilterEnabled)
+                put("desktopMode", desktopMode)
+                put("javascriptEnabled", javascriptEnabled)
+                put("thirdPartyCookies", thirdPartyCookies)
+                put("autoBackup", autoBackup)
+                put("lastBackupAt", lastBackupAt)
+                put("themeMode", themeMode)
+                put("accentId", accentId)
+                put("homeBackgroundType", homeBackgroundType)
+                put("homeBackgroundValue", homeBackgroundValue)
+                put("homeBackgroundImage", homeBackgroundImage)
+                put("homeBackgroundDim", homeBackgroundDim)
+                put("homeShowSearch", homeShowSearch)
+                put("remoteSuggestions", remoteSuggestions)
+                put("autoTranslatePages", autoTranslatePages)
+                put("translateTarget", translateTarget)
+                put("bookmarkBarVisible", bookmarkBarVisible)
+            }
+            Store.write(FILE, o.toString(2))
+        }
+    }
+
+    fun searchEngine(): SearchEngine =
+        SearchEngine.ALL.firstOrNull { it.id == searchEngineId } ?: SearchEngine.ALL[0]
+
+    fun startUrl(): String = SearchEngine.START_PAGE
+
+    fun themeModeForUi(): Int = themeMode
+}
+
+/** A search engine definition used by the address bar and the homepage. */
+data class SearchEngine(
+    val id: String,
+    val label: String,
+    val searchBase: String,
+    val queryParam: String,
+    val suggestUrl: String = ""
+) {
+    fun searchUrl(query: String): String {
+        val q = java.net.URLEncoder.encode(query, "UTF-8")
+        return "$searchBase?$queryParam=$q"
+    }
+
+    companion object {
+        /** The internal homepage. Kept as a constant so tabs persist across restarts. */
+        const val START_PAGE = "omni://home"
+        const val LEGACY_START_PAGE = "omni://start"
+
+        fun isHomeUrl(url: String): Boolean =
+            url.isBlank() || url == START_PAGE || url == LEGACY_START_PAGE ||
+                url == "about:blank" || url.startsWith("data:text/html")
+
+        val ALL = listOf(
+            SearchEngine("duckduckgo", "DuckDuckGo", "https://duckduckgo.com/", "q"),
+            SearchEngine("google", "Google", "https://www.google.com/search", "q"),
+            SearchEngine("bing", "Bing", "https://www.bing.com/search", "q"),
+            SearchEngine("brave", "Brave Search", "https://search.brave.com/search", "q"),
+            SearchEngine("startpage", "Startpage", "https://www.startpage.com/sp/search", "query"),
+            SearchEngine("ecosia", "Ecosia", "https://www.ecosia.org/search", "q")
+        )
+    }
+}

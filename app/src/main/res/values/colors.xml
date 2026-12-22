@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="omni_primary">#FF3D5AFE</color>
+    <color name="omni_primary_dark">#FF1E2A78</color>
+    <color name="omni_accent">#FF00C2A8</color>
+    <color name="omni_divider">#22808080</color>
+    <color name="omni_scrim">#66000000</color>
+    <color name="ic_launcher_background">#FF10131C</color>
+
+    <color name="omni_panel">#FFFCFCFD</color>
+    <color name="omni_chrome">#FFF1F3F7</color>
+    <color name="omni_pill">#FFE8EBF1</color>
+    <color name="omni_on_chrome">#FF1B1D22</color>
+    <color name="omni_muted">#FF6B7280</color>
+</resources>

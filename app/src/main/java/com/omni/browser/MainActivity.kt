@@ -1,0 +1,1924 @@
+package com.omni.browser
+
+import android.annotation.SuppressLint
+import android.app.DownloadManager
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.os.Message
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.JsPromptResult
+import android.webkit.JsResult
+import android.webkit.PermissionRequest
+import android.webkit.SslErrorHandler
+import android.webkit.URLUtil
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.Switch
+import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import androidx.core.view.GravityCompat
+import androidx.drawerlayout.widget.DrawerLayout
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.omni.browser.browser.Blocker
+import com.omni.browser.browser.ContextScript
+import com.omni.browser.browser.ExtensionsRepository
+import com.omni.browser.browser.RuleScript
+import com.omni.browser.data.BackupManager
+import com.omni.browser.data.Bookmark
+import com.omni.browser.data.BookmarksRepository
+import com.omni.browser.data.ChangeBus
+import com.omni.browser.data.ClosedTabsRepository
+import com.omni.browser.data.DownloadsRepository
+import com.omni.browser.data.HistoryRepository
+import com.omni.browser.data.NotesRepository
+import com.omni.browser.data.RulesRepository
+import com.omni.browser.data.SearchEngine
+import com.omni.browser.data.SettingsRepository
+import com.omni.browser.data.SiteAppsRepository
+import com.omni.browser.data.TabsRepository
+import com.omni.browser.data.ZoomRepository
+import com.omni.browser.ui.BookmarksActivity
+import com.omni.browser.ui.ElementEditor
+import com.omni.browser.ui.ExtensionsActivity
+import com.omni.browser.ui.FiltersActivity
+import com.omni.browser.ui.HomePageView
+import com.omni.browser.ui.Panels
+import com.omni.browser.ui.PreviewSheet
+import com.omni.browser.ui.RuleEditorActivity
+import com.omni.browser.ui.RulesActivity
+import com.omni.browser.ui.SettingsActivity
+import com.omni.browser.ui.TabStripView
+import com.omni.browser.ui.TabsActivity
+import com.omni.browser.util.ThemeManager
+import com.omni.browser.util.Translator
+import com.omni.browser.util.Ui
+import org.json.JSONObject
+import java.io.ByteArrayInputStream
+
+class MainActivity : BaseActivity() {
+
+    companion object {
+        const val EXTRA_PREVIEW_RULE = "preview_rule"
+        const val EXTRA_ARM_PICK = "arm_pick"
+        private const val REQUEST_STORAGE_PERMISSION = 4401
+        private const val DESKTOP_UA =
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) " +
+                "Chrome/125.0.0.0 Safari/537.36"
+
+        private data class StableHint(val label: String, val matchType: String, val value: String)
+    }
+
+    private lateinit var drawerLayout: DrawerLayout
+    private lateinit var tabStrip: TabStripView
+    private lateinit var homePage: HomePageView
+    private lateinit var webContainer: FrameLayout
+    private lateinit var urlInput: EditText
+    private lateinit var progress: ProgressBar
+    private lateinit var btnBookmarkPage: TextView
+    private lateinit var btnTabs: TextView
+    private lateinit var btnZoom: TextView
+    private lateinit var btnTranslate: TextView
+    private lateinit var btnBack: TextView
+    private lateinit var btnForward: TextView
+    private lateinit var btnReload: TextView
+    private lateinit var findBar: LinearLayout
+    private lateinit var findInput: EditText
+    private lateinit var findCount: TextView
+    private lateinit var switchAdBlock: Switch
+    private lateinit var switchDesktop: Switch
+
+    private val webViews = HashMap<String, WebView>()
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private var desktopMode = false
+    private var isLoading = false
+    private var findActive = false
+    private var pendingFileCallback: ValueCallback<Array<Uri>>? = null
+    private var pendingDownloadUrl: String? = null
+    private var pendingHighlightRuleId: String? = null
+    private var noteImageCallback: ((Uri) -> Unit)? = null
+    private var homeImageCallback: ((Uri) -> Unit)? = null
+    private var editor: ElementEditor? = null
+    private var displayedTabId: String? = null
+    private var seenRulesVersion = ChangeBus.rulesVersion
+    private var seenFiltersVersion = ChangeBus.filtersVersion
+    private var seenExtensionsVersion = ChangeBus.extensionsVersion
+
+    private val fileChooserLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val callback = pendingFileCallback
+            pendingFileCallback = null
+            if (callback != null) {
+                val uris = WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
+                callback.onReceiveValue(uris)
+            }
+        }
+
+    private val noteImageLauncher =
+        registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+            val callback = noteImageCallback
+            noteImageCallback = null
+            if (callback != null && uri != null) callback(uri)
+        }
+
+    private val homeImageLauncher =
+        registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+            val callback = homeImageCallback
+            homeImageCallback = null
+            if (callback != null && uri != null) callback(uri)
+        }
+
+    // ------------------------------------------------------------- lifecycle
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        TabsRepository.load()
+        RulesRepository.load()
+        BookmarksRepository.load()
+        ExtensionsRepository.load()
+        HistoryRepository.load()
+        ClosedTabsRepository.load()
+        NotesRepository.load()
+        DownloadsRepository.load()
+        ZoomRepository.load()
+        SiteAppsRepository.load()
+        Blocker.load(this)
+        Blocker.enabled = SettingsRepository.adBlockEnabled
+        Blocker.cosmeticEnabled = SettingsRepository.cosmeticFilterEnabled
+        desktopMode = SettingsRepository.desktopMode
+
+        setContentView(R.layout.activity_main)
+        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
+        bindViews()
+        setupUi()
+        openSession()
+        handleIncomingIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        Blocker.enabled = SettingsRepository.adBlockEnabled
+        Blocker.cosmeticEnabled = SettingsRepository.cosmeticFilterEnabled
+        if (desktopMode != SettingsRepository.desktopMode) {
+            desktopMode = SettingsRepository.desktopMode
+            webViews.values.forEach { view ->
+                view.settings.userAgentString = if (desktopMode) DESKTOP_UA else null
+                view.reload()
+            }
+        }
+        val rulesChanged = seenRulesVersion != ChangeBus.rulesVersion
+        val filtersChanged = seenFiltersVersion != ChangeBus.filtersVersion
+        val extensionsChanged = seenExtensionsVersion != ChangeBus.extensionsVersion
+        seenRulesVersion = ChangeBus.rulesVersion
+        seenFiltersVersion = ChangeBus.filtersVersion
+        seenExtensionsVersion = ChangeBus.extensionsVersion
+
+        val stale = webViews.keys.filter { TabsRepository.tab(it) == null }
+        stale.forEach { id ->
+            webViews.remove(id)?.let { view ->
+                try {
+                    (view.parent as? ViewGroup)?.removeView(view)
+                    view.stopLoading()
+                    view.destroy()
+                } catch (t: Throwable) {
+                    // ignore
+                }
+            }
+        }
+        val activeId = TabsRepository.activeTabId
+        if (activeId.isNotEmpty() && activeId != displayedTabId) {
+            showTab(activeId)
+        } else {
+            updateChrome()
+        }
+        homePage.refresh()
+        if (rulesChanged || filtersChanged || extensionsChanged) {
+            currentWebView()?.let { view ->
+                if ((view.url ?: "").startsWith("http")) view.reload()
+            }
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        TabsRepository.save()
+        try {
+            CookieManager.getInstance().flush()
+        } catch (t: Throwable) {
+            // ignore
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        TabsRepository.save()
+        DownloadsRepository.save()
+        BackupManager.maybeAutoBackup(this)
+    }
+
+    override fun onDestroy() {
+        editor?.stop()
+        editor = null
+        webViews.values.forEach { view ->
+            try {
+                (view.parent as? ViewGroup)?.removeView(view)
+                view.stopLoading()
+                view.destroy()
+            } catch (t: Throwable) {
+                // ignore
+            }
+        }
+        webViews.clear()
+        super.onDestroy()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_STORAGE_PERMISSION) {
+            val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+            val url = pendingDownloadUrl
+            pendingDownloadUrl = null
+            if (granted && url != null) {
+                enqueueDownload(url, null, null, null)
+            } else if (url != null) {
+                Ui.toast(this, "Storage permission is needed to save downloads")
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------- ui
+
+    private fun bindViews() {
+        drawerLayout = findViewById(R.id.drawerLayout)
+        tabStrip = findViewById(R.id.tabStrip)
+        homePage = findViewById(R.id.homePage)
+        webContainer = findViewById(R.id.webContainer)
+        urlInput = findViewById(R.id.urlInput)
+        progress = findViewById(R.id.progress)
+        btnBookmarkPage = findViewById(R.id.btnBookmarkPage)
+        btnTabs = findViewById(R.id.btnTabs)
+        btnZoom = findViewById(R.id.btnZoom)
+        btnTranslate = findViewById(R.id.btnTranslate)
+        btnBack = findViewById(R.id.btnBack)
+        btnForward = findViewById(R.id.btnForward)
+        btnReload = findViewById(R.id.btnReload)
+        findBar = findViewById(R.id.findBar)
+        findInput = findViewById(R.id.findInput)
+        findCount = findViewById(R.id.findCount)
+        switchAdBlock = findViewById(R.id.switchAdBlock)
+        switchDesktop = findViewById(R.id.switchDesktop)
+    }
+
+    private fun setupUi() {
+        // tab strip
+        tabStrip.onSelectTab = { tabId -> showTab(tabId) }
+        tabStrip.onCloseTab = { tabId -> closeTab(tabId) }
+        tabStrip.onSelectGroup = { groupId ->
+            TabsRepository.selectGroup(groupId)
+            showTab(TabsRepository.activeTabId)
+        }
+        tabStrip.onToggleCollapse = { }
+        tabStrip.onNewTab = { openNewTab(SearchEngine.START_PAGE) }
+        tabStrip.onLongPressTab = { tabId -> tabLongPress(tabId) }
+
+        // homepage
+        homePage.onSearch = { value -> openFromHome(value) }
+        homePage.onLens = { showLens() }
+        homePage.onOpen = { bookmark -> openUrlInNewTab(bookmark.url) }
+        homePage.onTileMenu = { bookmark -> tileMenu(bookmark) }
+        homePage.onRemove = { bookmark ->
+            BookmarksRepository.delete(bookmark.id)
+            ChangeBus.bookmarksChanged()
+            homePage.refresh()
+            Ui.toast(this, "Removed from speed dial")
+        }
+        homePage.onAddTile = { folder ->
+            Panels.editBookmark(this, null, "", folder) {
+                homePage.refresh()
+                ChangeBus.bookmarksChanged()
+            }
+        }
+        homePage.onAddFolder = {
+            Ui.input(this, "New speed-dial group", "", "Group name") { name ->
+                if (BookmarksRepository.addFolder(name)) {
+                    homePage.refresh()
+                } else {
+                    Ui.toast(this, "That folder already exists")
+                }
+            }
+        }
+        homePage.onFolderMenu = { folder -> folderMenu(folder) }
+        homePage.onCustomize = { customizeHome() }
+        homePage.onManager = { startActivity(Intent(this, BookmarksActivity::class.java)) }
+
+        // toolbar
+        findViewById<TextView>(R.id.btnDrawerLeft).setOnClickListener {
+            drawerLayout.openDrawer(GravityCompat.START)
+        }
+        findViewById<TextView>(R.id.btnDrawerRight).setOnClickListener {
+            drawerLayout.openDrawer(GravityCompat.END)
+        }
+        findViewById<TextView>(R.id.btnHome).setOnClickListener { openHomeTab() }
+        findViewById<TextView>(R.id.btnHome).setOnLongClickListener {
+            openNewTab(SettingsRepository.homepage.ifBlank { SearchEngine.START_PAGE })
+            true
+        }
+        btnBack.setOnClickListener {
+            val view = currentWebView()
+            if (view != null && view.canGoBack()) view.goBack()
+            else Ui.toast(this, "No page to go back to")
+        }
+        btnBack.setOnLongClickListener {
+            val view = currentWebView()
+            if (view != null && view.canGoBackOrForward(-5)) {
+                view.goBackOrForward(-5)
+                Ui.toast(this, "Rewound 5 pages")
+            } else if (view != null && view.canGoBack()) {
+                view.goBack()
+            }
+            true
+        }
+        btnForward.setOnClickListener {
+            val view = currentWebView()
+            if (view != null && view.canGoForward()) view.goForward()
+            else Ui.toast(this, "No page to go forward to")
+        }
+        btnForward.setOnLongClickListener {
+            val view = currentWebView()
+            if (view != null && view.canGoBackOrForward(5)) {
+                view.goBackOrForward(5)
+                Ui.toast(this, "Skipped 5 pages forward")
+            } else if (view != null && view.canGoForward()) {
+                view.goForward()
+            }
+            true
+        }
+        btnReload.setOnClickListener { reloadOrStop() }
+        btnReload.setOnLongClickListener {
+            currentWebView()?.let { view ->
+                view.clearCache(true)
+                view.reload()
+                Ui.toast(this, "Hard reload")
+            }
+            true
+        }
+        btnBookmarkPage.setOnClickListener { bookmarkButtonPressed() }
+        btnTranslate.setOnClickListener { translatePage() }
+        btnTranslate.setOnLongClickListener {
+            Panels.translate(this, activeUrl(), { url -> openUrlInNewTab(url) })
+            true
+        }
+        btnZoom.setOnClickListener { showZoom() }
+        btnTabs.setOnClickListener { startActivity(Intent(this, TabsActivity::class.java)) }
+        urlInput.setOnEditorActionListener { _, _, _ ->
+            navigateToInput()
+            true
+        }
+
+        setupSuggestions()
+
+        // find bar
+        findInput.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                findAll(s?.toString() ?: "")
+            }
+
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
+        findViewById<TextView>(R.id.btnFindPrev).setOnClickListener {
+            currentWebView()?.findNext(false)
+        }
+        findViewById<TextView>(R.id.btnFindNext).setOnClickListener {
+            currentWebView()?.findNext(true)
+        }
+        findViewById<TextView>(R.id.btnFindClose).setOnClickListener { closeFindBar() }
+
+        // left drawer
+        findViewById<TextView>(R.id.btnLeftClose).setOnClickListener { drawerLayout.closeDrawers() }
+        findViewById<TextView>(R.id.btnLeftBookmarks).setOnClickListener {
+            drawerLayout.closeDrawers()
+            Panels.bookmarks(this, { url -> openUrlInNewTab(url) }, { bookmark -> editBookmark(bookmark) })
+        }
+        findViewById<TextView>(R.id.btnLeftManager).setOnClickListener {
+            drawerLayout.closeDrawers()
+            startActivity(Intent(this, BookmarksActivity::class.java))
+        }
+        findViewById<TextView>(R.id.btnLeftHistory).setOnClickListener {
+            drawerLayout.closeDrawers()
+            Panels.history(this, { url -> openUrlInNewTab(url) })
+        }
+        findViewById<TextView>(R.id.btnLeftDownloads).setOnClickListener {
+            drawerLayout.closeDrawers()
+            Panels.downloads(this, { open -> openDownload(open) })
+        }
+        findViewById<TextView>(R.id.btnLeftNotes).setOnClickListener {
+            drawerLayout.closeDrawers()
+            Panels.notes(this, activeUrl(), { callback ->
+                noteImageCallback = callback
+                noteImageLauncher.launch("image/*")
+            })
+        }
+        findViewById<TextView>(R.id.btnLeftTranslate).setOnClickListener {
+            drawerLayout.closeDrawers()
+            Panels.translate(this, activeUrl(), { url -> openUrlInNewTab(url) })
+        }
+        findViewById<TextView>(R.id.btnLeftExtensions).setOnClickListener {
+            drawerLayout.closeDrawers()
+            Panels.extensions(this)
+        }
+        findViewById<TextView>(R.id.btnLeftRules).setOnClickListener {
+            drawerLayout.closeDrawers()
+            startActivity(Intent(this, RulesActivity::class.java))
+        }
+        findViewById<TextView>(R.id.btnLeftFilters).setOnClickListener {
+            drawerLayout.closeDrawers()
+            startActivity(Intent(this, FiltersActivity::class.java))
+        }
+        findViewById<TextView>(R.id.btnLeftSettings).setOnClickListener {
+            drawerLayout.closeDrawers()
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
+        findViewById<TextView>(R.id.btnLeftCustomize).setOnClickListener {
+            drawerLayout.closeDrawers()
+            customizeHome()
+        }
+        findViewById<TextView>(R.id.btnLeftAbout).setOnClickListener {
+            drawerLayout.closeDrawers()
+            showAbout()
+        }
+
+        // right drawer
+        switchAdBlock.isChecked = SettingsRepository.adBlockEnabled
+        switchAdBlock.setOnCheckedChangeListener { _, checked ->
+            SettingsRepository.adBlockEnabled = checked
+            SettingsRepository.save()
+            Blocker.enabled = checked
+            Ui.toast(this, if (checked) "Ad blocking on" else "Ad blocking off")
+            currentWebView()?.reload()
+        }
+        switchDesktop.isChecked = SettingsRepository.desktopMode
+        switchDesktop.setOnCheckedChangeListener { _, checked ->
+            if (checked != desktopMode) toggleDesktopMode()
+        }
+        findViewById<TextView>(R.id.btnRightClose).setOnClickListener { drawerLayout.closeDrawers() }
+        findViewById<TextView>(R.id.btnVideo).setOnClickListener {
+            drawerLayout.closeDrawers()
+            Panels.video(this, currentWebView()) { url -> startDownload(url, null, null, null) }
+        }
+        findViewById<TextView>(R.id.btnShare).setOnClickListener {
+            drawerLayout.closeDrawers()
+            val url = activeUrl()
+            if (url.isBlank() || !url.startsWith("http")) {
+                Ui.toast(this, "Open a website first")
+            } else {
+                Panels.share(this, url, TabsRepository.activeTab()?.title ?: url)
+            }
+        }
+        findViewById<TextView>(R.id.btnEditElements).setOnClickListener {
+            drawerLayout.closeDrawers()
+            startElementEditor()
+        }
+        findViewById<TextView>(R.id.btnIncognito).setOnClickListener {
+            drawerLayout.closeDrawers()
+            openIncognito()
+        }
+        findViewById<TextView>(R.id.btnFind).setOnClickListener {
+            drawerLayout.closeDrawers()
+            openFindBar()
+        }
+        findViewById<TextView>(R.id.btnInstallApp).setOnClickListener {
+            drawerLayout.closeDrawers()
+            Panels.installApp(this, activeUrl(), TabsRepository.activeTab()?.title ?: "", { url ->
+                openUrlInNewTab(url)
+            })
+        }
+        findViewById<TextView>(R.id.btnNewGroupRight).setOnClickListener {
+            drawerLayout.closeDrawers()
+            promptNewGroup()
+        }
+        findViewById<TextView>(R.id.btnReloadPage).setOnClickListener {
+            drawerLayout.closeDrawers()
+            currentWebView()?.reload()
+        }
+        findViewById<TextView>(R.id.btnCloseAllTabs).setOnClickListener {
+            drawerLayout.closeDrawers()
+            closeAllTabs()
+        }
+        findViewById<TextView>(R.id.btnSettingsRight).setOnClickListener {
+            drawerLayout.closeDrawers()
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (drawerLayout.isDrawerOpen(GravityCompat.START) ||
+                    drawerLayout.isDrawerOpen(GravityCompat.END)
+                ) {
+                    drawerLayout.closeDrawers()
+                    return
+                }
+                if (editor?.isOpen() == true) {
+                    editor?.stop()
+                    editor = null
+                    return
+                }
+                if (findActive) {
+                    closeFindBar()
+                    return
+                }
+                if (urlInput.hasFocus()) {
+                    urlInput.clearFocus()
+                    hideKeyboard()
+                    return
+                }
+                val view = currentWebView()
+                if (view != null && view.canGoBack()) {
+                    view.goBack()
+                } else if (TabsRepository.tabs.size > 1) {
+                    closeCurrentTab()
+                } else {
+                    finish()
+                }
+            }
+        })
+    }
+
+    // -------------------------------------------------------------- chrome
+
+    private fun activeUrl(): String {
+        val view = currentWebView()
+        val live = view?.url
+        if (view != null && view.visibility == View.VISIBLE && !live.isNullOrBlank() && !SearchEngine.isHomeUrl(live)) {
+            return live
+        }
+        return TabsRepository.activeTab()?.url ?: ""
+    }
+
+    private fun updateChrome() {
+        val tab = TabsRepository.activeTab()
+        val url = tab?.url ?: ""
+        if (!urlInput.hasFocus()) {
+            urlInput.setText(if (SearchEngine.isHomeUrl(url)) "" else url)
+        }
+        val view = currentWebView()
+        btnBack.alpha = if (view?.canGoBack() == true) 1f else 0.35f
+        btnForward.alpha = if (view?.canGoForward() == true) 1f else 0.35f
+        btnReload.text = if (isLoading) "✕" else "⟳"
+        btnTabs.text = TabsRepository.tabCount().toString()
+        val host = Ui.hostOf(activeUrl())
+        btnZoom.text = ZoomRepository.get(host).toString() + "%"
+        btnBookmarkPage.text = if (url.startsWith("http") && BookmarksRepository.isBookmarked(url)) "★" else "☆"
+        val group = TabsRepository.activeGroup()
+        switchAdBlock.isChecked = SettingsRepository.adBlockEnabled
+        switchDesktop.isChecked = desktopMode
+        tabStrip.refresh()
+        if (group?.incognito == true) {
+            btnTabs.setTextColor(0xFFB388FF.toInt())
+        } else {
+            btnTabs.setTextColor(if (ThemeManager.isNight()) 0xFFFFFFFF.toInt() else 0xFF1B1D22.toInt())
+        }
+    }
+
+    private fun reloadOrStop() {
+        val view = currentWebView() ?: return
+        if (isLoading) {
+            view.stopLoading()
+            isLoading = false
+            progress.visibility = View.GONE
+            updateChrome()
+        } else {
+            view.reload()
+        }
+    }
+
+    private fun hideKeyboard() {
+        try {
+            val manager = getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+            manager.hideSoftInputFromWindow(urlInput.windowToken, 0)
+        } catch (t: Throwable) {
+            // ignore
+        }
+    }
+
+    // ------------------------------------------------------------- session
+
+    private fun openSession() {
+        val group = TabsRepository.ensureDefaultGroup()
+        if (TabsRepository.tabs.isEmpty()) {
+            val url = SettingsRepository.homepage.ifBlank { SearchEngine.START_PAGE }
+            val tab = TabsRepository.addTab(group.id, url, "New tab")
+            TabsRepository.selectTab(tab.id)
+        }
+        val active = TabsRepository.activeTab() ?: TabsRepository.tabs.first()
+        showTab(active.id)
+    }
+
+    private fun openNewTab(url: String, groupId: String = TabsRepository.activeGroupId): String {
+        val targetGroup = groupId.ifBlank { TabsRepository.ensureDefaultGroup().id }
+        val tab = TabsRepository.addTab(targetGroup, url, "New tab")
+        TabsRepository.selectTab(tab.id)
+        showTab(tab.id)
+        return tab.id
+    }
+
+    /** Opens a link outside the current group (a fresh "Home" group). */
+    private fun openUrlInNewTab(url: String, outsideGroup: Boolean = false) {
+        if (outsideGroup) {
+            val group = TabsRepository.groups.firstOrNull { it.name == "Home" && !it.incognito }
+                ?: TabsRepository.createGroup("Home", Ui.GROUP_COLORS[0])
+            openNewTab(url, group.id)
+            return
+        }
+        val active = TabsRepository.activeTab()
+        if (TabsRepository.tabs.size == 1 && active != null && SearchEngine.isHomeUrl(active.url)) {
+            TabsRepository.updateTab(active.id, url = url, touch = true)
+            loadInActive(url)
+            return
+        }
+        openNewTab(url)
+    }
+
+    private fun openHomeTab() {
+        openNewTab(SettingsRepository.homepage.ifBlank { SearchEngine.START_PAGE })
+    }
+
+    private fun openIncognito() {
+        val group = TabsRepository.groups.firstOrNull { it.incognito }
+            ?: TabsRepository.createGroup("Incognito", 0xFF37474F.toInt(), incognito = true)
+        val tab = TabsRepository.addTab(group.id, SearchEngine.START_PAGE, "Incognito")
+        TabsRepository.selectTab(tab.id)
+        showTab(tab.id)
+        Ui.toast(this, "Incognito: history is not saved and cookies are cleared when this group closes")
+    }
+
+    private fun promptNewGroup() {
+        Ui.input(this, "New tab group", "", "Group name") { name ->
+            val group = TabsRepository.createGroup(name, Ui.GROUP_COLORS[0])
+            val tab = TabsRepository.addTab(group.id, SearchEngine.START_PAGE, "New tab")
+            TabsRepository.selectTab(tab.id)
+            showTab(tab.id)
+            Ui.toast(this, "Group “${group.name}” created")
+        }
+    }
+
+    private fun currentWebView(): WebView? = webViews[TabsRepository.activeTabId]
+
+    private fun showTab(tabId: String) {
+        val tab = TabsRepository.tab(tabId) ?: return
+        TabsRepository.selectTab(tabId)
+        if (SearchEngine.isHomeUrl(tab.url)) {
+            webViews.values.forEach { it.visibility = View.GONE }
+            homePage.visibility = View.VISIBLE
+            homePage.refresh()
+            displayedTabId = tabId
+            isLoading = false
+            progress.visibility = View.GONE
+            updateChrome()
+            return
+        }
+        homePage.visibility = View.GONE
+        var view = webViews[tabId]
+        if (view == null) {
+            view = createTabWebView(tab, loadNow = true)
+            webViews[tabId] = view
+            webContainer.addView(view)
+        }
+        webViews.values.forEach { it.visibility = if (it === view) View.VISIBLE else View.GONE }
+        view.visibility = View.VISIBLE
+        view.requestFocus()
+        displayedTabId = tabId
+        updateChrome()
+    }
+
+    private fun closeTab(tabId: String) {
+        val tab = TabsRepository.tab(tabId) ?: return
+        val url = tab.url
+        val error = TabsRepository.closeTab(tabId)
+        if (error != null) {
+            Ui.toast(this, error)
+            return
+        }
+        if (url.startsWith("http")) {
+            ClosedTabsRepository.add(url, tab.title, tab.groupId)
+        }
+        webViews.remove(tabId)?.let { view ->
+            try {
+                webContainer.removeView(view)
+                view.stopLoading()
+                view.destroy()
+            } catch (t: Throwable) {
+                // ignore
+            }
+        }
+        if (TabsRepository.tabs.isEmpty()) {
+            val group = TabsRepository.ensureDefaultGroup()
+            val fresh = TabsRepository.addTab(group.id, SearchEngine.START_PAGE, "New tab")
+            TabsRepository.selectTab(fresh.id)
+        }
+        cleanupIncognito()
+        showTab(TabsRepository.activeTabId)
+    }
+
+    private fun closeCurrentTab() {
+        val tabId = TabsRepository.activeTabId
+        if (tabId.isEmpty()) return
+        if (TabsRepository.group(TabsRepository.activeTab()?.groupId ?: "")?.locked == true) {
+            Ui.toast(this, "This group is locked — unlock it in the tab switcher to close tabs")
+            return
+        }
+        closeTab(tabId)
+    }
+
+    private fun closeAllTabs() {
+        Ui.confirm(
+            this,
+            "Close all tabs?",
+            "Every tab in every group will be closed. Recently closed tabs stays available in History.",
+            "Close all"
+        ) {
+            val ids = TabsRepository.tabs.map { it.id }
+            ids.forEach { id ->
+                if (TabsRepository.group(TabsRepository.tab(id)?.groupId ?: "")?.locked != true) {
+                    closeTab(id)
+                }
+            }
+            cleanupIncognito()
+            if (TabsRepository.tabs.isEmpty()) {
+                val group = TabsRepository.ensureDefaultGroup()
+                val tab = TabsRepository.addTab(group.id, SearchEngine.START_PAGE, "New tab")
+                TabsRepository.selectTab(tab.id)
+            }
+            showTab(TabsRepository.activeTabId)
+        }
+    }
+
+    private fun cleanupIncognito() {
+        val groups = TabsRepository.groups.filter { it.incognito }
+        if (groups.isEmpty()) return
+        groups.forEach { group ->
+            if (TabsRepository.tabsIn(group.id).isEmpty()) {
+                try {
+                    CookieManager.getInstance().removeAllCookies(null)
+                    CookieManager.getInstance().flush()
+                    webViews.values.forEach { view -> view.clearCache(true) }
+                } catch (t: Throwable) {
+                    // ignore
+                }
+            }
+        }
+    }
+
+    private fun tabLongPress(tabId: String) {
+        val tab = TabsRepository.tab(tabId) ?: return
+        val options = arrayOf("Close tab", "Duplicate tab", "Move to another group", "Copy link")
+        MaterialAlertDialogBuilder(this)
+            .setTitle(tab.title.ifBlank { Ui.shortUrl(tab.url) })
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> closeTab(tabId)
+                    1 -> openNewTab(tab.url, tab.groupId)
+                    2 -> {
+                        val groups = TabsRepository.groups.filter { it.id != tab.groupId && !it.locked }
+                        if (groups.isEmpty()) {
+                            Ui.toast(this, "No other unlocked group")
+                        } else {
+                            val names = groups.map { it.name }.toTypedArray()
+                            MaterialAlertDialogBuilder(this)
+                                .setTitle("Move to group")
+                                .setItems(names) { _, index ->
+                                    val error = TabsRepository.moveTab(tabId, groups[index].id)
+                                    if (error != null) Ui.toast(this, error)
+                                    tabStrip.refresh()
+                                }
+                                .show()
+                        }
+                    }
+                    else -> {
+                        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("link", tab.url))
+                        Ui.toast(this, "Link copied")
+                    }
+                }
+            }
+            .show()
+    }
+
+    // ---------------------------------------------------------- navigation
+
+    private fun navigateToInput() {
+        val input = urlInput.text.toString().trim()
+        if (input.isEmpty()) return
+        urlInput.clearFocus()
+        hideKeyboard()
+        hideSuggestions()
+        val url = toUrl(input)
+        urlInput.setText(if (SearchEngine.isHomeUrl(url)) "" else url)
+        loadInActive(url)
+    }
+
+    private fun loadInActive(url: String) {
+        val tabId = TabsRepository.activeTabId
+        if (tabId.isEmpty()) {
+            openNewTab(url)
+            return
+        }
+        if (SearchEngine.isHomeUrl(url)) {
+            TabsRepository.updateTab(tabId, url = url, touch = true)
+            webViews[tabId]?.let { view ->
+                webContainer.removeView(view)
+                try {
+                    view.stopLoading()
+                    view.destroy()
+                } catch (t: Throwable) {
+                    // ignore
+                }
+                webViews.remove(tabId)
+            }
+            showTab(tabId)
+            return
+        }
+        TabsRepository.updateTab(tabId, url = url, touch = true)
+        var view = webViews[tabId]
+        if (view == null) {
+            val tab = TabsRepository.tab(tabId) ?: return
+            view = createTabWebView(tab, loadNow = false)
+            webViews[tabId] = view
+            webContainer.addView(view)
+        }
+        homePage.visibility = View.GONE
+        view.visibility = View.VISIBLE
+        webViews.values.forEach { other -> if (other !== view) other.visibility = View.GONE }
+        displayedTabId = tabId
+        view.loadUrl(url)
+        updateChrome()
+    }
+
+    private fun openFromHome(value: String) {
+        val url = toUrl(value)
+        loadInActive(url)
+    }
+
+    private fun showLens() {
+        Ui.input(this, "Search with Lens", "", "Paste an image address") { value ->
+            if (value.startsWith("http")) {
+                openUrlInNewTab(Translator.imageUrl(value))
+            } else {
+                Ui.toast(this, "Lens needs an image address (https://…)")
+            }
+        }
+    }
+
+    private fun toUrl(input: String): String {
+        if (input.startsWith("http://") || input.startsWith("https://")) return input
+        if (input.startsWith("about:") || input.startsWith("omni:")) {
+            return if (input.startsWith("omni:")) SearchEngine.START_PAGE else input
+        }
+        val looksLikeHost = !input.contains(' ') &&
+            (input.contains('.') || input == "localhost" || input.contains(':'))
+        return if (looksLikeHost) {
+            "https://$input"
+        } else {
+            SettingsRepository.searchEngine().searchUrl(input)
+        }
+    }
+
+    private fun normalizeUrl(url: String): String {
+        if (url.isBlank() || url == "about:blank" || url.startsWith("data:text/html")) {
+            return SearchEngine.START_PAGE
+        }
+        return url
+    }
+
+    /** Hands non-web schemes (intent:, mailto:, tel:, market:, ...) to Android. */
+    private fun openExternallyIfNeeded(url: String): Boolean {
+        if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("about:")) {
+            return false
+        }
+        if (url.startsWith("blob:") || url.startsWith("data:") || url.startsWith("javascript:")) {
+            return false
+        }
+        try {
+            if (url.startsWith("intent:")) {
+                val intent = Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
+                startActivity(intent)
+                return true
+            }
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (t: ActivityNotFoundException) {
+            Ui.toast(this, "No app can open this link")
+        } catch (t: Throwable) {
+            Ui.toast(this, "Could not open link")
+        }
+        return true
+    }
+
+    // -------------------------------------------------------------- actions
+
+    private fun bookmarkButtonPressed() {
+        val url = activeUrl()
+        if (url.isBlank() || !url.startsWith("http")) {
+            Ui.toast(this, "Open a website first")
+            return
+        }
+        val existing: Bookmark? = BookmarksRepository.findByUrl(url)
+        if (existing != null) {
+            Panels.editBookmark(this, existing, url) {
+                ChangeBus.bookmarksChanged()
+                homePage.refresh()
+                updateChrome()
+            }
+        } else {
+            Panels.editBookmark(this, null, url) {
+                ChangeBus.bookmarksChanged()
+                homePage.refresh()
+                updateChrome()
+                Ui.toast(this, "Bookmarked")
+            }
+        }
+    }
+
+    private fun editBookmark(bookmark: Bookmark) {
+        Panels.editBookmark(this, bookmark, bookmark.url) {
+            ChangeBus.bookmarksChanged()
+            homePage.refresh()
+            updateChrome()
+        }
+    }
+
+    private fun tileMenu(bookmark: Bookmark) {
+        val options = arrayOf("Open", "Open in new tab", "Edit", "Remove from speed dial")
+        MaterialAlertDialogBuilder(this)
+            .setTitle(bookmark.title.ifBlank { Ui.shortUrl(bookmark.url) })
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> loadInActive(bookmark.url)
+                    1 -> openUrlInNewTab(bookmark.url)
+                    2 -> editBookmark(bookmark)
+                    else -> {
+                        BookmarksRepository.delete(bookmark.id)
+                        ChangeBus.bookmarksChanged()
+                        homePage.refresh()
+                        Ui.toast(this, "Removed from speed dial")
+                    }
+                }
+            }
+            .show()
+    }
+
+    private fun folderMenu(folder: String) {
+        if (folder == BookmarksRepository.FOLDER_SPEED_DIAL) {
+            Ui.toast(this, "The default group cannot be renamed")
+            return
+        }
+        val options = arrayOf("Rename group", "Delete group", "Add tile here")
+        MaterialAlertDialogBuilder(this)
+            .setTitle(folder)
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> Ui.input(this, "Rename group", folder, "Name") { name ->
+                        if (BookmarksRepository.renameFolder(folder, name)) {
+                            homePage.refresh()
+                        } else {
+                            Ui.toast(this, "Could not rename that group")
+                        }
+                    }
+                    1 -> Ui.confirm(
+                        this,
+                        "Delete “$folder”?",
+                        "Tiles move back to Speed dial. Bookmarks are not deleted.",
+                        "Delete"
+                    ) {
+                        BookmarksRepository.deleteFolder(folder)
+                        homePage.refresh()
+                    }
+                    else -> Panels.editBookmark(this, null, "", folder) {
+                        homePage.refresh()
+                        ChangeBus.bookmarksChanged()
+                    }
+                }
+            }
+            .show()
+    }
+
+    private fun customizeHome() {
+        Panels.customizeHome(
+            this,
+            { callback ->
+                homeImageCallback = callback
+                homeImageLauncher.launch("image/*")
+            },
+            { homePage.refresh() },
+            {
+                ThemeManager.applyNightMode()
+                recreate()
+            }
+        )
+    }
+
+    private fun showZoom() {
+        val host = Ui.hostOf(activeUrl())
+        Panels.zoom(this, host, ZoomRepository.get(host)) { percent ->
+            val view = currentWebView() ?: return@zoom
+            val group = TabsRepository.activeGroup()
+            if (group?.incognito != true) ZoomRepository.save()
+            view.settings.textZoom = percent
+        }
+    }
+
+    private fun translatePage() {
+        val url = activeUrl()
+        if (url.isBlank() || !url.startsWith("http")) {
+            Ui.toast(this, "Open a website first")
+            return
+        }
+        openUrlInNewTab(Translator.pageUrl(url, SettingsRepository.translateTarget))
+    }
+
+    private fun toggleDesktopMode() {
+        desktopMode = !desktopMode
+        SettingsRepository.desktopMode = desktopMode
+        SettingsRepository.save()
+        switchDesktop.isChecked = desktopMode
+        val view = currentWebView() ?: return
+        view.settings.userAgentString = if (desktopMode) DESKTOP_UA else null
+        view.reload()
+        Ui.toast(this, if (desktopMode) "Desktop site requested" else "Mobile site requested")
+    }
+
+    private fun openDownload(download: Panels.DownloadOpen) {
+        try {
+            val intent = Intent(Intent.ACTION_VIEW)
+            intent.setDataAndType(download.uri, download.mimeType.ifBlank { "*/*" })
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            startActivity(intent)
+        } catch (t: Throwable) {
+            Ui.toast(this, "No app can open ${download.fileName}")
+        }
+    }
+
+    private fun showAbout() {
+        val version = try {
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "2.0"
+        } catch (t: Throwable) {
+            "2.0"
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Omni Browser $version")
+            .setMessage(
+                "One app, every tab.\n\n" +
+                    "Omni keeps your tabs, groups, bookmarks, notes and element rules on this device. " +
+                    "Nothing is uploaded. Pages run sandboxed from app data, and extensions only see " +
+                    "the sites they are matched to."
+            )
+            .setPositiveButton("OK", null)
+            .show()
+    }
+
+    // ---------------------------------------------------------- suggestions
+
+    private var suggestionPopup: android.widget.PopupWindow? = null
+    private var suggestionHolder: LinearLayout? = null
+
+    private fun setupSuggestions() {
+        val holder = LinearLayout(this)
+        holder.orientation = LinearLayout.VERTICAL
+        holder.setBackgroundColor(if (ThemeManager.isNight()) 0xFF1B1F27.toInt() else android.graphics.Color.WHITE)
+        val scroll = android.widget.ScrollView(this)
+        scroll.addView(holder)
+        val popup = android.widget.PopupWindow(
+            scroll,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            false
+        )
+        popup.isOutsideTouchable = true
+        popup.isFocusable = false
+        popup.elevation = Ui.dp(this, 8f).toFloat()
+        suggestionHolder = holder
+        suggestionPopup = popup
+
+        urlInput.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                showSuggestions(s?.toString() ?: "")
+            }
+
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
+        urlInput.setOnFocusChangeListener { _, hasFocus ->
+            if (!hasFocus) hideSuggestions()
+        }
+    }
+
+    private fun showSuggestions(query: String) {
+        val holder = suggestionHolder ?: return
+        val popup = suggestionPopup ?: return
+        if (!urlInput.hasFocus() || query.trim().length < 1) {
+            hideSuggestions()
+            return
+        }
+        holder.removeAllViews()
+        val values = ArrayList<String>()
+        HistoryRepository.suggestions(query, 5).forEach { url ->
+            if (!values.contains(url)) values.add(url)
+        }
+        BookmarksRepository.search(query).take(4).forEach { bookmark ->
+            if (!values.contains(bookmark.url)) values.add(bookmark.url)
+        }
+        if (values.isEmpty()) {
+            hideSuggestions()
+            return
+        }
+        values.forEach { url ->
+            val row = TextView(this)
+            row.text = url
+            row.textSize = 13f
+            row.maxLines = 1
+            row.ellipsize = android.text.TextUtils.TruncateAt.END
+            row.setPadding(Ui.dp(this, 14f), Ui.dp(this, 10f), Ui.dp(this, 14f), Ui.dp(this, 10f))
+            row.setTextColor(if (ThemeManager.isNight()) android.graphics.Color.WHITE else 0xFF1B1D22.toInt())
+            row.setOnClickListener {
+                urlInput.setText(url)
+                urlInput.setSelection(url.length)
+                hideSuggestions()
+                navigateToInput()
+            }
+            holder.addView(row)
+        }
+        val anchor = findViewById<View>(R.id.addressPill)
+        try {
+            popup.width = anchor.width
+            if (!popup.isShowing) popup.showAsDropDown(anchor, 0, Ui.dp(this, 4f))
+        } catch (t: Throwable) {
+            // A popup failure must never block typing
+        }
+    }
+
+    private fun hideSuggestions() {
+        try {
+            if (suggestionPopup?.isShowing == true) suggestionPopup?.dismiss()
+        } catch (t: Throwable) {
+            // ignore
+        }
+    }
+
+    // ------------------------------------------------------------- find bar
+
+    private fun openFindBar() {
+        val view = currentWebView()
+        if (view == null || homePage.visibility == View.VISIBLE) {
+            Ui.toast(this, "Open a page to find text in it")
+            return
+        }
+        findActive = true
+        findBar.visibility = View.VISIBLE
+        findInput.requestFocus()
+        try {
+            val manager = getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+            manager.showSoftInput(findInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+        } catch (t: Throwable) {
+            // ignore
+        }
+        view.setFindListener { activeMatch, matches, done ->
+            if (!done) return@setFindListener
+            findCount.text = if (matches > 0) "${activeMatch.coerceAtLeast(1)}/$matches" else "0/0"
+        }
+    }
+
+    private fun findAll(query: String) {
+        val view = currentWebView() ?: return
+        if (query.isBlank()) {
+            view.clearMatches()
+            findCount.text = ""
+            return
+        }
+        view.findAllAsync(query)
+    }
+
+    private fun closeFindBar() {
+        findActive = false
+        findBar.visibility = View.GONE
+        findInput.setText("")
+        findCount.text = ""
+        try {
+            currentWebView()?.clearMatches()
+        } catch (t: Throwable) {
+            // ignore
+        }
+        hideKeyboard()
+    }
+
+    // -------------------------------------------------------------- webview
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun createTabWebView(tab: com.omni.browser.data.BrowserTab, loadNow: Boolean): WebView {
+        val view = WebView(this)
+        view.tag = tab.id
+        view.layoutParams = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        )
+        view.isFocusable = true
+        view.isFocusableInTouchMode = true
+        view.visibility = View.GONE
+
+        view.settings.apply {
+            javaScriptEnabled = SettingsRepository.javascriptEnabled
+            domStorageEnabled = true
+            databaseEnabled = true
+            allowFileAccess = false
+            allowContentAccess = false
+            javaScriptCanOpenWindowsAutomatically = true
+            setSupportMultipleWindows(true)
+            loadWithOverviewMode = true
+            useWideViewPort = true
+            builtInZoomControls = true
+            displayZoomControls = false
+            mediaPlaybackRequiresUserGesture = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            cacheMode = WebSettings.LOAD_DEFAULT
+            textZoom = ZoomRepository.get(Ui.hostOf(tab.url))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                safeBrowsingEnabled = true
+            }
+            if (desktopMode) userAgentString = DESKTOP_UA
+        }
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(view, SettingsRepository.thirdPartyCookies)
+
+        view.webViewClient = omniWebViewClient
+        view.webChromeClient = omniChromeClient
+        view.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
+            startDownload(url, userAgent, contentDisposition, mimeType)
+        }
+        view.setOnLongClickListener { handleLongPress(view) }
+        attachBridge(view)
+        if (loadNow) loadInto(view, tab.url)
+        return view
+    }
+
+    private fun loadInto(view: WebView, url: String) {
+        if (SearchEngine.isHomeUrl(url)) {
+            view.loadUrl("about:blank")
+        } else {
+            view.loadUrl(url)
+        }
+    }
+
+    private val omniWebViewClient = object : WebViewClient() {
+
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            return openExternallyIfNeeded(request.url.toString())
+        }
+
+        override fun shouldInterceptRequest(
+            view: WebView,
+            request: WebResourceRequest
+        ): WebResourceResponse? {
+            if (request.isForMainFrame) return null
+            return try {
+                if (Blocker.isBlocked(request.url.toString())) {
+                    WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+                } else {
+                    null
+                }
+            } catch (t: Throwable) {
+                null
+            }
+        }
+
+        override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+            super.onPageStarted(view, url, favicon)
+            val tabId = view.tag as? String ?: return
+            val clean = normalizeUrl(url)
+            TabsRepository.updateTab(tabId, url = clean, touch = true)
+            if (TabsRepository.activeTabId == tabId) {
+                isLoading = true
+                progress.visibility = View.VISIBLE
+                progress.progress = 0
+                btnReload.text = "✕"
+                if (!urlInput.hasFocus()) {
+                    urlInput.setText(if (SearchEngine.isHomeUrl(clean)) "" else clean)
+                }
+                updateChrome()
+            }
+            injectForPage(view, clean, "start")
+        }
+
+        override fun onPageFinished(view: WebView, url: String) {
+            super.onPageFinished(view, url)
+            val tabId = view.tag as? String ?: return
+            val clean = normalizeUrl(url)
+            TabsRepository.updateTab(tabId, url = clean)
+            applyZoom(view, clean)
+            injectForPage(view, clean, "end")
+            recordHistory(tabId, clean, view.title ?: "")
+            if (TabsRepository.activeTabId == tabId) {
+                isLoading = false
+                progress.visibility = View.GONE
+                updateChrome()
+                maybeHighlight(view)
+            }
+            maybeAutoTranslate(view, tabId, clean)
+        }
+
+        override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+            super.doUpdateVisitedHistory(view, url, isReload)
+            val tabId = view.tag as? String ?: return
+            if (!url.startsWith("about:")) {
+                TabsRepository.updateTab(tabId, url = url, touch = false)
+            }
+            if (TabsRepository.activeTabId == tabId) {
+                if (!urlInput.hasFocus()) {
+                    urlInput.setText(if (url.startsWith("about:")) "" else url)
+                }
+                updateChrome()
+            }
+        }
+
+        override fun onReceivedError(
+            view: WebView,
+            request: WebResourceRequest,
+            error: WebResourceError
+        ) {
+            if (request.isForMainFrame) {
+                Ui.toast(this@MainActivity, "Could not load page: ${error.description}")
+            }
+        }
+
+        override fun onRenderProcessGone(
+            view: WebView,
+            detail: android.webkit.RenderProcessGoneDetail
+        ): Boolean {
+            val tabId = view.tag as? String
+            webViews.remove(tabId)
+            try {
+                (view.parent as? ViewGroup)?.removeView(view)
+                view.destroy()
+            } catch (t: Throwable) {
+                // ignore
+            }
+            if (tabId != null) {
+                Ui.toast(this@MainActivity, "This page ran out of memory — reloading it")
+                mainHandler.post { if (TabsRepository.tab(tabId) != null) showTab(tabId) }
+            }
+            return true
+        }
+
+        override fun onReceivedSslError(
+            view: WebView,
+            handler: SslErrorHandler,
+            error: android.net.http.SslError
+        ) {
+            MaterialAlertDialogBuilder(this@MainActivity)
+                .setTitle("Certificate problem")
+                .setMessage(
+                    "The certificate for ${error.url} is not trusted (error ${error.primaryError}). " +
+                        "Continue only if you trust this network."
+                )
+                .setNegativeButton("Cancel") { _, _ -> handler.cancel() }
+                .setPositiveButton("Continue anyway") { _, _ -> handler.proceed() }
+                .show()
+        }
+    }
+
+    private val omniChromeClient = object : WebChromeClient() {
+
+        override fun onProgressChanged(view: WebView, newProgress: Int) {
+            if (view.tag != TabsRepository.activeTabId) return
+            progress.progress = newProgress
+            isLoading = newProgress < 100
+            progress.visibility = if (newProgress in 1..99) View.VISIBLE else View.GONE
+            if (newProgress >= 100) btnReload.text = "⟳"
+        }
+
+        override fun onReceivedTitle(view: WebView, title: String?) {
+            val tabId = view.tag as? String ?: return
+            if (!title.isNullOrBlank()) {
+                TabsRepository.updateTab(tabId, title = title, touch = false)
+                if (TabsRepository.activeTabId == tabId) updateChrome()
+            }
+        }
+
+        override fun onShowFileChooser(
+            webView: WebView,
+            filePathCallback: ValueCallback<Array<Uri>>,
+            fileChooserParams: FileChooserParams
+        ): Boolean {
+            pendingFileCallback?.onReceiveValue(null)
+            pendingFileCallback = filePathCallback
+            return try {
+                fileChooserLauncher.launch(fileChooserParams.createIntent())
+                true
+            } catch (t: Throwable) {
+                pendingFileCallback = null
+                Ui.toast(this@MainActivity, "No file picker available on this device")
+                false
+            }
+        }
+
+        override fun onPermissionRequest(request: PermissionRequest) {
+            request.deny()
+            Ui.toast(this@MainActivity, "Camera and microphone access is blocked in Omni")
+        }
+
+        override fun onCreateWindow(
+            view: WebView,
+            isDialog: Boolean,
+            isUserGesture: Boolean,
+            resultMsg: Message
+        ): Boolean {
+            val groupId = TabsRepository.activeGroupId.ifBlank {
+                TabsRepository.ensureDefaultGroup().id
+            }
+            val tab = TabsRepository.addTab(groupId, "about:blank", "New tab")
+            val popupView = createTabWebView(tab, loadNow = false)
+            webViews[tab.id] = popupView
+            webContainer.addView(popupView)
+            val transport = resultMsg.obj as WebView.WebViewTransport
+            transport.webView = popupView
+            resultMsg.sendToTarget()
+            mainHandler.post {
+                TabsRepository.selectTab(tab.id)
+                showTab(tab.id)
+            }
+            return true
+        }
+
+        override fun onJsPrompt(
+            view: WebView,
+            url: String,
+            message: String,
+            defaultValue: String,
+            result: JsPromptResult
+        ): Boolean {
+            val input = EditText(this@MainActivity)
+            input.setText(defaultValue)
+            val wrapper = FrameLayout(this@MainActivity)
+            val pad = Ui.dp(this@MainActivity, 20f)
+            wrapper.setPadding(pad, Ui.dp(this@MainActivity, 8f), pad, 0)
+            wrapper.addView(input)
+            MaterialAlertDialogBuilder(this@MainActivity)
+                .setTitle(Ui.hostOf(view.url.orEmpty()).ifBlank { "This page asks" })
+                .setMessage(message)
+                .setView(wrapper)
+                .setCancelable(false)
+                .setNegativeButton("Cancel") { _, _ -> result.cancel() }
+                .setPositiveButton("OK") { _, _ -> result.confirm(input.text.toString()) }
+                .setOnCancelListener { result.cancel() }
+                .show()
+            return true
+        }
+
+        override fun onJsAlert(
+            view: WebView,
+            url: String,
+            message: String,
+            result: JsResult
+        ): Boolean {
+            MaterialAlertDialogBuilder(this@MainActivity)
+                .setTitle(Ui.hostOf(view.url.orEmpty()).ifBlank { "This page says" })
+                .setMessage(message)
+                .setCancelable(false)
+                .setPositiveButton("OK") { _, _ -> result.confirm() }
+                .setOnCancelListener { result.cancel() }
+                .show()
+            return true
+        }
+
+        override fun onJsConfirm(
+            view: WebView,
+            url: String,
+            message: String,
+            result: JsResult
+        ): Boolean {
+            MaterialAlertDialogBuilder(this@MainActivity)
+                .setTitle(Ui.hostOf(view.url.orEmpty()).ifBlank { "This page asks" })
+                .setMessage(message)
+                .setCancelable(false)
+                .setNegativeButton("Cancel") { _, _ -> result.cancel() }
+                .setPositiveButton("OK") { _, _ -> result.confirm() }
+                .setOnCancelListener { result.cancel() }
+                .show()
+            return true
+        }
+    }
+
+    // ------------------------------------------------------------- blocking
+
+    private fun applyZoom(view: WebView, url: String) {
+        try {
+            val host = Ui.hostOf(url)
+            if (host.isEmpty()) return
+            view.settings.textZoom = ZoomRepository.get(host)
+        } catch (t: Throwable) {
+            // ignore
+        }
+    }
+
+    private fun recordHistory(tabId: String, url: String, title: String) {
+        if (!url.startsWith("http")) return
+        val group = TabsRepository.group(TabsRepository.tab(tabId)?.groupId ?: "")
+        if (group?.incognito == true) return
+        HistoryRepository.add(url, title)
+    }
+
+    private var lastAutoTranslation: String? = null
+
+    private fun maybeAutoTranslate(view: WebView, tabId: String, url: String) {
+        if (!SettingsRepository.autoTranslatePages) return
+        if (!url.startsWith("http")) return
+        if (url.contains("translate.goog")) return
+        val group = TabsRepository.group(TabsRepository.tab(tabId)?.groupId ?: "")
+        if (group?.incognito == true) return
+        val key = tabId + "|" + url
+        if (lastAutoTranslation == key) return
+        lastAutoTranslation = key
+        try {
+            view.loadUrl(Translator.pageUrl(url, SettingsRepository.translateTarget))
+        } catch (t: Throwable) {
+            // ignore
+        }
+    }
+
+    private fun injectForPage(view: WebView, url: String, phase: String) {
+        if (!url.startsWith("http")) return
+        if (phase == "start") {
+            applyBlockerCss(view, url)
+            applyRules(view, url)
+            ExtensionsRepository.injectionScripts(url, "start").forEach { script ->
+                view.evaluateJavascript(script, null)
+            }
+        } else {
+            ExtensionsRepository.injectionScripts(url, "end").forEach { script ->
+                view.evaluateJavascript(script, null)
+            }
+            applyRules(view, url)
+            applyBlockerCss(view, url)
+            view.evaluateJavascript(ContextScript.SCRIPT, null)
+        }
+    }
+
+    private fun applyRules(view: WebView, url: String) {
+        try {
+            val rules = RulesRepository.enabledRulesFor(url)
+            if (rules.isEmpty()) return
+            view.evaluateJavascript(RuleScript.build(rules), null)
+        } catch (t: Throwable) {
+            // A bad selector must never break browsing.
+        }
+    }
+
+    private fun applyBlockerCss(view: WebView, url: String) {
+        try {
+            val css = Blocker.cosmeticCss(Ui.hostOf(url))
+            if (css.isEmpty()) return
+            view.evaluateJavascript(cosmeticScript(css), null)
+        } catch (t: Throwable) {
+            // ignore
+        }
+    }
+
+    private fun cosmeticScript(css: String): String =
+        "(function(){try{var old=document.getElementById('omni-cosmetic');" +
+            "if(old&&old.parentNode)old.parentNode.removeChild(old);" +
+            "var s=document.createElement('style');s.id='omni-cosmetic';s.textContent=" +
+            JSONObject.quote(css) +
+            ";(document.head||document.documentElement).appendChild(s);}catch(e){}})();"
+
+    private fun applyRulesNow() {
+        val view = currentWebView() ?: return
+        val url = view.url ?: return
+        applyRules(view, url)
+        applyBlockerCss(view, url)
+    }
+
+    // --------------------------------------------------------------- editor
+
+    private fun startElementEditor() {
+        val view = currentWebView()
+        val url = activeUrl()
+        if (view == null || !url.startsWith("http") || homePage.visibility == View.VISIBLE) {
+            Ui.toast(this, "Open a website first, then tap an element")
+            return
+        }
+        if (!androidx.webkit.WebViewFeature.isFeatureSupported(
+                androidx.webkit.WebViewFeature.WEB_MESSAGE_LISTENER
+            )
+        ) {
+            Ui.toast(this, "The element editor needs Android System WebView 88 or newer")
+            return
+        }
+        editor?.stop()
+        val host = Ui.hostOf(url)
+        val instance = ElementEditor(this, view, host) { applyRulesNow() }
+        editor = instance
+        instance.start()
+        Ui.toast(this, "Tap an element · drag the handles to resize it")
+    }
+
+    private fun maybeHighlight(view: WebView) {
+        val ruleId = pendingHighlightRuleId ?: return
+        pendingHighlightRuleId = null
+        val rule = RulesRepository.find(ruleId) ?: return
+        try {
+            view.evaluateJavascript(RuleScript.build(listOf(rule), RuleScript.MODE_HIGHLIGHT), null)
+            Ui.toast(this, "Previewing “${rule.label}” on this page")
+        } catch (t: Throwable) {
+            Ui.toast(this, "Preview failed")
+        }
+    }
+
+    // ---------------------------------------------------------------- bridge
+
+    private fun attachBridge(view: WebView) {
+        if (!androidx.webkit.WebViewFeature.isFeatureSupported(
+                androidx.webkit.WebViewFeature.WEB_MESSAGE_LISTENER
+            )
+        ) {
+            return
+        }
+        try {
+            val listener = androidx.webkit.WebViewCompat.WebMessageListener { webView, message, sourceOrigin, _, replyProxy ->
+                onBridgeMessage(webView, message.data ?: "", sourceOrigin, replyProxy)
+            }
+            androidx.webkit.WebViewCompat.addWebMessageListener(view, "OmniBridge", setOf("*"), listener)
+        } catch (t: Throwable) {
+            // Older WebView builds: extensions and the editor stay disabled safely.
+        }
+    }
+
+    private fun onBridgeMessage(
+        view: WebView,
+        raw: String,
+        origin: Uri,
+        replyProxy: androidx.webkit.JavaScriptReplyProxy
+    ) {
+        if (raw.isEmpty() || raw.length > 512 * 1024) return
+        val currentUrl = view.url ?: return
+        if (!sameOrigin(currentUrl, origin)) return
+        val json = try {
+            JSONObject(raw)
+        } catch (t: Throwable) {
+            return
+        }
+        when (json.optString("type")) {
+            "context" -> {
+                val payload = json.optJSONObject("payload") ?: return
+                mainHandler.post { showContextMenu(payload) }
+            }
+            "editor-select" -> {
+                val payload = json.optJSONObject("payload") ?: return
+                mainHandler.post { editor?.onSelect(payload) }
+            }
+            "editor-geometry" -> {
+                val payload = json.optJSONObject("payload") ?: return
+                mainHandler.post { editor?.onGeometry(payload) }
+            }
+            "ext-storage-get", "ext-storage-set", "ext-storage-remove", "ext-runtime-message" -> {
+                val requestId = json.optString("id")
+                val response = ExtensionsRepository.handleBridgeMessage(
+                    json.optString("ext"),
+                    json.optString("type"),
+                    json.optJSONObject("payload")
+                )
+                val envelope = JSONObject().put("id", requestId).put("data", response)
+                try {
+                    replyProxy.postMessage(envelope.toString())
+                } catch (t: Throwable) {
+                    // reply proxy can be gone if the page navigated away
+                }
+            }
+        }
+    }
+
+    private fun sameOrigin(currentUrl: String, origin: Uri): Boolean {
+        val current = try {
+            Uri.parse(currentUrl)
+        } catch (t: Throwable) {
+            return false
+        }
+        val currentHost = current.host?.lowercase() ?: return false
+        val originHost = origin.host?.lowercase() ?: return false
+        if (current.scheme != origin.scheme) return false
+        return currentHost == originHost
+    }
+
+    // --------------------------------------------------------- context menu
+
+    private var lastNativeLongPress = 0L
+
+    private fun showContextMenu(payload: JSONObject) {
+        if (System.currentTimeMillis() - lastNativeLongPress < 700) return
+        val link = payload.optString("href")
+        val image = payload.optString("src")
+        val linkText = payload.optString("text")
+        val selection = payload.optString("selection")
+        val isImage = payload.optBoolean("isImage")
+
+        val labels = ArrayList<String>()
+        val actions = ArrayList<() -> Unit>()
+
+        fun add(label: String, action: () -> Unit) {
+            labels.add(label)
+            actions.add(action)
+        }
+
+        if (link.isNotBlank()) {
+            add("Open in new tab") { openUrlInNewTab(link, outsideGroup = true) }
+            add("Open in new tab in this group") { openNewTab(link) }
+            add("Preview page") { PreviewSheet(this, link) { url -> openUrlInNewTab(url) }.show() }
+            add("Copy link address") {
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("link", link))
+                Ui.toast(this, "Link copied")
+            }
+            add("Copy link text") {
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(
+                    ClipData.newPlainText("link text", linkText.ifBlank { link })
+                )
+                Ui.toast(this, "Link text copied")
+            }
+        }
+        if (isImage && image.isNotBlank()) {
+            add("Download image") { startDownload(image, null, null, null) }
+            add("Open image in new tab") { openUrlInNewTab(image) }
+            add("Copy image address") {
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("image", image))
+                Ui.toast(this, "Image address copied")
+            }
+            add("Translate text in image") { openUrlInNewTab(Translator.imageUrl(image)) }
+        }
+        if (selection.isNotBlank()) {
+            add("Copy selected text") {
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("selection", selection))
+                Ui.toast(this, "Selection copied")
+            }
+            add("Search for “${selection.take(24)}”") {
+                openUrlInNewTab(SettingsRepository.searchEngine().searchUrl(selection))
+            }
+        }
+        if (labels.isEmpty()) {
+            Ui.toast(this, "Nothing to do with this element")
+            return
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(if (link.isNotBlank()) Ui.shortUrl(link) else "Page element")
+            .setItems(labels.toTypedArray()) { _, which -> actions[which].invoke() }
+            .show()
+    }
+
+    private fun handleLongPress(view: WebView): Boolean {
+        val result = view.hitTestResult ?: return false
+        val extra = result.extra
+        return when (result.type) {
+            WebView.HitTestResult.SRC_ANCHOR_TYPE,
+            WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
+                if (extra.isNullOrBlank()) {
+                    false
+                } else {
+                    lastNativeLongPress = System.currentTimeMillis()
+                    val payload = JSONObject()
+                        .put("href", extra)
+                        .put("text", "")
+                        .put("src", if (result.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) extra else "")
+                        .put("isImage", result.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE)
+                    showContextMenu(payload)
+                    true
+                }
+            }
+            WebView.HitTestResult.IMAGE_TYPE -> {
+                if (extra.isNullOrBlank()) {
+                    false
+                } else {
+                    lastNativeLongPress = System.currentTimeMillis()
+                    showContextMenu(
+                        JSONObject().put("href", "").put("src", extra).put("isImage", true)
+                    )
+                    true
+                }
+            }
+            else -> false
+        }
+    }
+
+    // -------------------------------------------------------------- download
+
+    private fun startDownload(url: String, userAgent: String?, contentDisposition: String?, mimeType: String?) {
+        if (url.startsWith("blob:") || url.startsWith("data:")) {
+            Ui.toast(this, "This page generated the file in memory — open it first, then download")
+            return
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+            ContextCompat.checkSelfPermission(this, android.Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingDownloadUrl = url
+            requestPermissions(
+                arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE),
+                REQUEST_STORAGE_PERMISSION
+            )
+            return
+        }
+        enqueueDownload(url, userAgent, contentDisposition, mimeType)
+    }
+
+    private fun enqueueDownload(
+        url: String,
+        userAgent: String?,
+        contentDisposition: String?,
+        mimeType: String?
+    ) {
+        try {
+            val fileName = URLUtil.guessFileName(url, contentDisposition, mimeType)
+            val request = DownloadManager.Request(Uri.parse(url))
+            request.setMimeType(mimeType)
+            request.setTitle(fileName)
+            request.setNotificationVisibility(
+                DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
+            )
+            request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
+            if (!userAgent.isNullOrBlank()) request.addRequestHeader("User-Agent", userAgent)
+            CookieManager.getInstance().getCookie(url)?.let { cookie ->
+                if (cookie.isNotBlank()) request.addRequestHeader("Cookie", cookie)
+            }
+            val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            val id = manager.enqueue(request)
+            DownloadsRepository.add(url, fileName, mimeType ?: "", id)
+            Ui.toast(this, "Download started: $fileName")
+        } catch (t: Throwable) {
+            Ui.toast(this, "Download failed: ${t.message}")
+        }
+    }
+
+    // --------------------------------------------------------------- intents
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        if (intent.getBooleanExtra(EXTRA_ARM_PICK, false)) {
+            intent.removeExtra(EXTRA_ARM_PICK)
+            intent.data = null
+            mainHandler.postDelayed({ startElementEditor() }, 400)
+            return
+        }
+        val previewRuleId = intent.getStringExtra(EXTRA_PREVIEW_RULE)
+        val data = intent.dataString
+        when {
+            !previewRuleId.isNullOrEmpty() -> {
+                intent.removeExtra(EXTRA_PREVIEW_RULE)
+                intent.data = null
+                val rule = RulesRepository.find(previewRuleId)
+                if (rule == null) {
+                    Ui.toast(this, "Rule not found")
+                } else {
+                    pendingHighlightRuleId = rule.id
+                    openUrlInNewTab(rule.sourceUrl.ifBlank { "https://${rule.site}" })
+                }
+            }
+            !data.isNullOrEmpty() && (data.startsWith("http://") || data.startsWith("https://")) -> {
+                intent.data = null
+                openUrlInNewTab(data)
+            }
+        }
+    }
+}

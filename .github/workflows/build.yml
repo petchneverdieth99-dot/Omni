@@ -1,0 +1,147 @@
+name: Build Omni APK
+
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Run page-script tests
+        run: |
+          cd tools/rules-test
+          npm install --no-audit --no-fund
+          npm test
+
+      - name: Create release signing keystore on first run
+        run: |
+          if [ ! -f keystore/omni-release.jks ]; then
+            echo "No keystore yet - generating one and committing it so future builds upgrade in place."
+            mkdir -p keystore
+            keytool -genkeypair -v -keystore keystore/omni-release.jks -alias omni \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass omni-browser -keypass omni-browser \
+              -dname "CN=Omni Browser, O=Personal, C=TH"
+            git config user.name "omni-builder"
+            git config user.email "omni-builder@users.noreply.github.com"
+            git add keystore/omni-release.jks
+            git commit -m "chore: add release signing keystore [skip ci]" || true
+            git push origin "HEAD:${GITHUB_REF_NAME}" || echo "Keystore commit skipped"
+          else
+            echo "Keystore already present."
+          fi
+
+      - name: Build APKs
+        run: |
+          set +e
+          gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease > /tmp/build.log 2>&1
+          code=$?
+          if [ $code -ne 0 ]; then
+            {
+              echo "# Build errors (run $GITHUB_RUN_NUMBER, commit $GITHUB_SHA)"
+              echo
+              echo '```'
+              grep -nE "^(e:|w: .*error)|error:|FAILURE:|What went wrong|Caused by|> Task .*FAILED|Execution failed|^\* What" /tmp/build.log | head -160
+              echo
+              echo '--- last 120 lines ---'
+              tail -120 /tmp/build.log
+              echo '```'
+            } > build-errors.md
+            git config user.name "omni-builder"
+            git config user.email "omni-builder@users.noreply.github.com"
+            git add build-errors.md
+            git commit -m "chore: record build errors [skip ci]" > /dev/null 2>&1 || true
+            git push origin "HEAD:${GITHUB_REF_NAME}" > /dev/null 2>&1 || echo "could not push build log"
+            tail -60 /tmp/build.log
+            exit $code
+          fi
+          tail -25 /tmp/build.log
+          rm -f build-errors.md
+
+      - name: Inspect the release APK
+        run: |
+          set +e
+          BUILD_TOOLS=$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)
+          APKSIGNER="$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner"
+          AAPT2="$ANDROID_HOME/build-tools/$BUILD_TOOLS/aapt2"
+          APK=app/build/outputs/apk/release/app-release.apk
+          {
+            echo "# Omni APK build info"
+            echo
+            echo "- commit: \`$GITHUB_SHA\`"
+            echo "- run: #$GITHUB_RUN_NUMBER"
+            echo "- built: $(date -u)"
+            echo "- apk size: $(du -h "$APK" | cut -f1)"
+            echo
+            echo "## Signature"
+            echo '```'
+            "$APKSIGNER" verify --verbose --print-certs "$APK" 2>&1 | head -20
+            echo '```'
+            echo "## Package"
+            echo '```'
+            "$AAPT2" dump badging "$APK" 2>&1 | head -12
+            echo '```'
+            echo "## Contents (first entries)"
+            echo '```'
+            unzip -l "$APK" | head -22
+            echo '```'
+          } > BUILD_INFO.md
+          git config user.name "omni-builder"
+          git config user.email "omni-builder@users.noreply.github.com"
+          git add BUILD_INFO.md
+          git commit -m "chore: apk build info [skip ci]" > /dev/null 2>&1 || true
+          git push origin "HEAD:${GITHUB_REF_NAME}" > /dev/null 2>&1 || echo "could not push build info"
+
+      - name: Collect APKs
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/release/*.apk dist/OmniBrowser-2.0-release.apk
+          cp app/build/outputs/apk/debug/*.apk dist/OmniBrowser-2.0-debug.apk
+          ls -lh dist
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: omni-apk-${{ github.run_number }}
+          path: dist/*.apk
+          retention-days: 60
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v2.0.0"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.apk --clobber
+          else
+            gh release create "$TAG" dist/*.apk \
+              --title "Omni Browser 2.0" \
+              --notes-file RELEASE_NOTES.md \
+              --target "$GITHUB_SHA"
+          fi

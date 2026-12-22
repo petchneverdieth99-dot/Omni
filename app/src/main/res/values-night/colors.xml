@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="omni_panel">#FF14171E</color>
+    <color name="omni_chrome">#FF10131A</color>
+    <color name="omni_pill">#FF232833</color>
+    <color name="omni_on_chrome">#FFE8EAEF</color>
+    <color name="omni_muted">#FF9AA3B2</color>
+</resources>

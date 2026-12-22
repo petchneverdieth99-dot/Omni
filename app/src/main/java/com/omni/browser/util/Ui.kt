@@ -1,0 +1,172 @@
+package com.omni.browser.util
+
+import android.app.Activity
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.text.InputType
+import android.view.Gravity
+import android.view.View
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** Shared UI helpers, kept consistent across every screen. */
+object Ui {
+
+    val GROUP_COLORS = listOf(
+        0xFF3D5AFE.toInt(),
+        0xFF00BFA5.toInt(),
+        0xFFF57C00.toInt(),
+        0xFF8E24AA.toInt(),
+        0xFFE53935.toInt(),
+        0xFF43A047.toInt(),
+        0xFF00ACC1.toInt(),
+        0xFF546E7A.toInt()
+    )
+
+    fun dp(context: Context, value: Float): Int =
+        (value * context.resources.displayMetrics.density + 0.5f).toInt()
+
+    fun toast(context: Context, message: String) {
+        try {
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        } catch (t: Throwable) {
+            // A toast must never crash a screen.
+        }
+    }
+
+    fun confirm(activity: Activity, title: String, message: String, positive: String, onYes: () -> Unit) {
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(title)
+            .setMessage(message)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton(positive) { _, _ -> onYes() }
+            .show()
+    }
+
+    fun input(
+        activity: Activity,
+        title: String,
+        initial: String,
+        hint: String,
+        onOk: (String) -> Unit
+    ) {
+        val input = EditText(activity)
+        input.setText(initial)
+        input.hint = hint
+        input.isSingleLine = true
+        input.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        val wrapper = FrameLayout(activity)
+        val pad = dp(activity, 20f)
+        wrapper.setPadding(pad, dp(activity, 6f), pad, 0)
+        wrapper.addView(input)
+        AlertDialog.Builder(activity)
+            .setTitle(title)
+            .setView(wrapper)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("OK") { _, _ -> onOk(input.text.toString().trim()) }
+            .show()
+    }
+
+    fun pickColor(activity: Activity, initial: Int, onPick: (Int) -> Unit) {
+        val names = GROUP_COLORS.map { colorName(it) }.toTypedArray()
+        val checked = GROUP_COLORS.indexOf(initial).coerceAtLeast(0)
+        MaterialAlertDialogBuilder(activity)
+            .setTitle("Group colour")
+            .setSingleChoiceItems(names, checked) { dialog, which ->
+                dialog.dismiss()
+                onPick(GROUP_COLORS[which])
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    fun colorName(color: Int): String = when (color) {
+        0xFF3D5AFE.toInt() -> "Indigo"
+        0xFF00BFA5.toInt() -> "Teal"
+        0xFFF57C00.toInt() -> "Orange"
+        0xFF8E24AA.toInt() -> "Violet"
+        0xFFE53935.toInt() -> "Red"
+        0xFF43A047.toInt() -> "Green"
+        0xFF00ACC1.toInt() -> "Cyan"
+        0xFF546E7A.toInt() -> "Slate"
+        else -> String.format("#%06X", 0xFFFFFF and color)
+    }
+
+    fun whenText(timestamp: Long): String {
+        if (timestamp <= 0L) return "never"
+        return try {
+            SimpleDateFormat("d MMM yyyy, HH:mm", Locale.getDefault()).format(Date(timestamp))
+        } catch (t: Throwable) {
+            "unknown"
+        }
+    }
+
+    fun hostOf(url: String): String {
+        if (url.isBlank()) return ""
+        return try {
+            val parsed = Uri.parse(url)
+            val host = parsed.host ?: ""
+            host.removePrefix("www.")
+        } catch (t: Throwable) {
+            ""
+        }
+    }
+
+    fun shortUrl(url: String): String {
+        if (url.isBlank()) return ""
+        val host = hostOf(url)
+        if (host.isEmpty()) return url.take(80)
+        return host
+    }
+
+    fun rounded(color: Int, radius: Float): GradientDrawable = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = radius
+    }
+
+    fun roundedStroke(fill: Int, stroke: Int, width: Float, radius: Float): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(fill)
+            setStroke(width.toInt().coerceAtLeast(1), stroke)
+            cornerRadius = radius
+        }
+
+    fun withAlpha(color: Int, alpha: Int): Int =
+        Color.argb(alpha.coerceIn(0, 255), Color.red(color), Color.green(color), Color.blue(color))
+
+    fun label(context: Context, text: String, sizeSp: Float, color: Int, bold: Boolean = false): TextView =
+        TextView(context).apply {
+            this.text = text
+            textSize = sizeSp
+            setTextColor(color)
+            if (bold) setTypeface(typeface, Typeface.BOLD)
+        }
+
+    fun divider(context: Context): View = View(context).apply {
+        setBackgroundColor(withAlpha(Color.GRAY, 60))
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 1f))
+    }
+
+    fun sectionHeader(context: Context, title: String): TextView =
+        label(context, title, 12f, withAlpha(Color.GRAY, 220), bold = true).apply {
+            letterSpacing = 0.08f
+            setPadding(0, dp(context, 14f), 0, dp(context, 6f))
+        }
+
+    fun row(context: Context): LinearLayout = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(context, 14f), dp(context, 10f), dp(context, 14f), dp(context, 10f))
+    }
+}

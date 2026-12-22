@@ -1,0 +1,12 @@
+/build
+/app/build
+/.gradle
+/local.properties
+/.idea
+*.iml
+.DS_Store
+/captures
+/.cxx
+*.hprof
+/tools/rules-test/node_modules
+/tools/rules-test/package-lock.json

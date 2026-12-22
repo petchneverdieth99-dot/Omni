@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <item
+        android:id="@+id/action_new_tab"
+        android:title="New tab" />
+    <item
+        android:id="@+id/action_new_group"
+        android:title="New tab group" />
+    <item
+        android:id="@+id/action_tabs"
+        android:title="Tabs &amp; groups" />
+    <item
+        android:id="@+id/action_bookmarks"
+        android:title="Bookmarks" />
+    <item
+        android:id="@+id/action_rules"
+        android:title="Element rules" />
+    <item
+        android:id="@+id/action_pick"
+        android:title="Pick element on page" />
+    <item
+        android:id="@+id/action_extensions"
+        android:title="Extensions" />
+    <item
+        android:id="@+id/action_filters"
+        android:title="Ad &amp; tracker filters" />
+    <item
+        android:id="@+id/action_desktop"
+        android:title="Request desktop site" />
+    <item
+        android:id="@+id/action_reload"
+        android:title="Reload page" />
+    <item
+        android:id="@+id/action_bookmark_page"
+        android:title="Bookmark this page" />
+    <item
+        android:id="@+id/action_copy_url"
+        android:title="Copy link" />
+    <item
+        android:id="@+id/action_close_tab"
+        android:title="Close tab" />
+    <item
+        android:id="@+id/action_settings"
+        android:title="Settings &amp; backup" />
+</menu>

@@ -1,0 +1,473 @@
+package com.omni.browser.ui
+
+import com.omni.browser.BaseActivity
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.webkit.CookieManager
+import android.webkit.WebStorage
+import android.webkit.WebView
+import android.webkit.WebViewDatabase
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.materialswitch.MaterialSwitch
+import com.omni.browser.MainActivity
+import com.omni.browser.browser.Blocker
+import com.omni.browser.browser.ExtensionsRepository
+import com.omni.browser.data.BackupManager
+import com.omni.browser.data.BookmarksRepository
+import com.omni.browser.data.ChangeBus
+import com.omni.browser.data.RulesRepository
+import com.omni.browser.data.SearchEngine
+import com.omni.browser.data.SettingsRepository
+import com.omni.browser.data.Store
+import com.omni.browser.data.TabsRepository
+import com.omni.browser.databinding.ActivitySettingsBinding
+import com.omni.browser.util.ThemeManager
+import com.omni.browser.util.Translator
+import com.omni.browser.util.Ui
+
+class SettingsActivity : BaseActivity() {
+
+    private lateinit var binding: ActivitySettingsBinding
+
+    private val createBackup = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) exportBackup(uri)
+    }
+
+    private val openBackup = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) confirmImport(uri)
+    }
+
+    private var homeImageCallback: ((Uri) -> Unit)? = null
+
+    private val homeImageLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        val callback = homeImageCallback
+        homeImageCallback = null
+        if (callback != null && uri != null) callback(uri)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        Store.init(this)
+        binding = ActivitySettingsBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+        setSupportActionBar(binding.toolbar)
+        supportActionBar?.setDisplayHomeAsUpEnabled(true)
+        SettingsRepository.load()
+        TabsRepository.load()
+        BookmarksRepository.load()
+        RulesRepository.load()
+        ExtensionsRepository.load()
+        Blocker.load(this)
+        rebuild()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        rebuild()
+    }
+
+    override fun onSupportNavigateUp(): Boolean {
+        finish()
+        return true
+    }
+
+    // -------------------------------------------------------------- sections
+
+    private fun rebuild() {
+        val content = binding.content
+        content.removeAllViews()
+
+        content.addView(header("Appearance"))
+        content.addView(row(
+            "Theme",
+            when (SettingsRepository.themeMode) {
+                1 -> "Light"
+                2 -> "Dark"
+                else -> "Follow system"
+            }
+        ) {
+            SettingsRepository.themeMode = (SettingsRepository.themeMode + 1) % 3
+            SettingsRepository.save()
+            ThemeManager.applyNightMode()
+            recreate()
+        })
+        content.addView(row("Accent colour", ThemeManager.accent().label) {
+            val names = ThemeManager.ACCENTS.map { it.label }.toTypedArray()
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Accent colour")
+                .setItems(names) { _, which ->
+                    SettingsRepository.accentId = ThemeManager.ACCENTS[which].id
+                    SettingsRepository.save()
+                    recreate()
+                }
+                .show()
+        })
+        content.addView(row(
+            "Homepage theme & background",
+            "${SettingsRepository.homeBackgroundType} · dim ${SettingsRepository.homeBackgroundDim}%"
+        ) {
+            Panels.customizeHome(
+                this,
+                { callback ->
+                    homeImageCallback = callback
+                    homeImageLauncher.launch("image/*")
+                },
+                { },
+                { recreate() }
+            )
+        })
+
+        content.addView(header("Search"))
+        content.addView(row("Search engine", SettingsRepository.searchEngine().label) {
+            chooseSearchEngine()
+        })
+        content.addView(row("Home page", SettingsRepository.homepage.ifBlank { "Omni start page" }) {
+            Ui.input(this, "Home page", SettingsRepository.homepage, "https://example.com or omni://start") { value ->
+                SettingsRepository.homepage = value.trim()
+                SettingsRepository.save()
+                rebuild()
+            }
+        })
+
+        content.addView(header("Browser"))
+        content.addView(switchRow(
+            "JavaScript",
+            "Applies to pages loaded after this change",
+            SettingsRepository.javascriptEnabled
+        ) { checked ->
+            SettingsRepository.javascriptEnabled = checked
+            SettingsRepository.save()
+            Ui.toast(this, if (checked) "JavaScript enabled" else "JavaScript disabled for new page loads")
+        })
+        content.addView(switchRow(
+            "Third-party cookies",
+            "Needed by some logins, blocked by others for privacy",
+            SettingsRepository.thirdPartyCookies
+        ) { checked ->
+            SettingsRepository.thirdPartyCookies = checked
+            SettingsRepository.save()
+        })
+        content.addView(switchRow(
+            "Request desktop site",
+            "Override the mobile user agent",
+            SettingsRepository.desktopMode
+        ) { checked ->
+            SettingsRepository.desktopMode = checked
+            SettingsRepository.save()
+        })
+
+        content.addView(header("Translate"))
+        content.addView(row("Target language", Translator.labelFor(SettingsRepository.translateTarget)) {
+            val codes = Translator.LANGUAGES.map { it.first }.toTypedArray()
+            val names = Translator.LANGUAGES.map { it.second }.toTypedArray()
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Translate into")
+                .setItems(names) { _, which ->
+                    SettingsRepository.translateTarget = codes[which]
+                    SettingsRepository.save()
+                    rebuild()
+                }
+                .show()
+        })
+        content.addView(switchRow(
+            "Auto-translate pages",
+            "Foreign pages open through the translator",
+            SettingsRepository.autoTranslatePages
+        ) { checked ->
+            SettingsRepository.autoTranslatePages = checked
+            SettingsRepository.save()
+        })
+        content.addView(switchRow(
+            "Bookmark bar on the homepage",
+            "Show a compact bookmark row under the search box",
+            SettingsRepository.bookmarkBarVisible
+        ) { checked ->
+            SettingsRepository.bookmarkBarVisible = checked
+            SettingsRepository.save()
+        })
+
+        content.addView(header("Blocking & extensions"))
+        content.addView(row(
+            "Ad & tracker filters",
+            "${Blocker.lists.size} list(s) · ${if (SettingsRepository.adBlockEnabled) "on" else "off"}"
+        ) { startActivity(Intent(this, FiltersActivity::class.java)) })
+        content.addView(row(
+            "Extensions",
+            "${ExtensionsRepository.enabledCount()} of ${ExtensionsRepository.extensions.size} enabled"
+        ) { startActivity(Intent(this, ExtensionsActivity::class.java)) })
+        content.addView(row(
+            "Element rules",
+            "${RulesRepository.rules.size} rule(s) saved"
+        ) { startActivity(Intent(this, RulesActivity::class.java)) })
+
+        content.addView(header("Backup & restore"))
+        content.addView(switchRow(
+            "Automatic local backup",
+            "Writes a backup into app storage every 12 hours",
+            SettingsRepository.autoBackup
+        ) { checked ->
+            SettingsRepository.autoBackup = checked
+            SettingsRepository.save()
+        })
+        content.addView(button("Export backup to a file…") {
+            createBackup.launch(BackupManager.suggestedFileName())
+        })
+        content.addView(button("Import backup from a file…") {
+            openBackup.launch(arrayOf("application/json", "text/plain", "*/*"))
+        })
+        content.addView(row(
+            "Create local backup now",
+            "Last backup: ${Ui.whenText(SettingsRepository.lastBackupAt)}"
+        ) {
+            val file = BackupManager.createLocalBackup(this)
+            if (file == null) {
+                Ui.toast(this, "Backup failed")
+            } else {
+                Ui.toast(this, "Saved ${file.name} (${file.length() / 1024} KB)")
+                rebuild()
+            }
+        })
+        content.addView(row(
+            "Local backups",
+            "${BackupManager.localBackups().size} in app storage"
+        ) { showLocalBackups() })
+        content.addView(note(
+            "Backups contain everything Omni keeps locally: tabs and groups, bookmarks, " +
+                "saved groups, element rules, filter lists, settings and extension storage. " +
+                "They are plain JSON so you can inspect them with any text editor."
+        ))
+
+        content.addView(header("Local data"))
+        content.addView(row("Storage used", "${Store.totalSizeBytes() / 1024} KB") { })
+        content.addView(row("Clear cookies and cache", "Signs you out of websites") {
+            Ui.confirm(this, "Clear cookies and cache?", "You will be signed out of most websites.", "Clear") {
+                clearBrowsingData()
+            }
+        })
+        content.addView(row("Reset all app data", "Keeps your backup files so you can restore") {
+            Ui.confirm(
+                this,
+                "Reset everything?",
+                "Tabs, groups, bookmarks, saved groups, element rules, filter lists and extension " +
+                    "settings will be deleted. Local backup files are kept.",
+                "Reset"
+            ) { resetAllData() }
+        })
+
+        content.addView(header("About"))
+        content.addView(note(
+            "Omni Browser 0.1 · package com.omni.browser\n\n" +
+                "Everything you save stays in this app's private storage on this device. " +
+                "Web pages are treated as untrusted: page scripts cannot read your tabs, " +
+                "bookmarks, rules or backups."
+        ))
+    }
+
+    // ---------------------------------------------------------------- actions
+
+    private fun chooseSearchEngine() {
+        val engines = SearchEngine.ALL
+        val labels = engines.map { it.label }.toTypedArray()
+        val current = engines.indexOfFirst { it.id == SettingsRepository.searchEngineId }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Search engine")
+            .setSingleChoiceItems(labels, current) { dialog, which ->
+                SettingsRepository.searchEngineId = engines[which].id
+                SettingsRepository.save()
+                dialog.dismiss()
+                rebuild()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun exportBackup(uri: Uri) {
+        try {
+            val text = BackupManager.exportToUri(this, uri)
+            Ui.toast(this, "Backup written (${text.length / 1024} KB)")
+            rebuild()
+        } catch (t: Throwable) {
+            Ui.toast(this, "Export failed: ${t.message ?: "unknown error"}")
+        }
+    }
+
+    private fun confirmImport(uri: Uri) {
+        Ui.confirm(
+            this,
+            "Restore this backup?",
+            "Your current tabs, groups, bookmarks, rules and settings will be replaced by the backup content.",
+            "Restore"
+        ) {
+            try {
+                val message = BackupManager.importFromUri(this, uri)
+                Ui.toast(this, message)
+                rebuild()
+            } catch (t: Throwable) {
+                Ui.toast(this, "Restore failed: ${t.message ?: "not a valid Omni backup"}")
+            }
+        }
+    }
+
+    private fun showLocalBackups() {
+        val files = BackupManager.localBackups()
+        if (files.isEmpty()) {
+            Ui.toast(this, "No local backups yet")
+            return
+        }
+        val labels = files.map { it.name + "\n" + BackupManager.describe(it) }.toTypedArray()
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Local backups")
+            .setItems(labels) { _, which ->
+                val file = files[which]
+                Ui.confirm(
+                    this,
+                    "Restore ${file.name}?",
+                    "This replaces your current data with the backup content.",
+                    "Restore"
+                ) {
+                    try {
+                        Ui.toast(this, BackupManager.restoreLocal(this, file))
+                        rebuild()
+                    } catch (t: Throwable) {
+                        Ui.toast(this, "Restore failed: ${t.message}")
+                    }
+                }
+            }
+            .setNeutralButton("Delete all") { _, _ ->
+                Ui.confirm(this, "Delete all local backups?", "This cannot be undone.", "Delete") {
+                    files.forEach { BackupManager.deleteLocal(it) }
+                    rebuild()
+                }
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun clearBrowsingData() {
+        try {
+            CookieManager.getInstance().removeAllCookies(null)
+            CookieManager.getInstance().flush()
+            WebStorage.getInstance().deleteAllData()
+            WebViewDatabase.getInstance(this).clearFormData()
+            val cacheView = WebView(this)
+            cacheView.clearCache(true)
+            cacheView.destroy()
+            Ui.toast(this, "Cookies and cache cleared")
+        } catch (t: Throwable) {
+            Ui.toast(this, "Could not clear everything: ${t.message}")
+        }
+    }
+
+    private fun resetAllData() {
+        try {
+            listOf(
+                "settings.json", "tabs.json", "bookmarks.json", "rules.json",
+                "extensions", "ext_storage", "lists", "extensions_index.json"
+            ).forEach { name ->
+                val file = Store.file(name)
+                if (file.isDirectory) Store.deleteDir(name) else Store.delete(name)
+            }
+            BackupManager.applyRestoredData(this)
+            ChangeBus.rulesChanged()
+            ChangeBus.filtersChanged()
+            ChangeBus.bookmarksChanged()
+            ChangeBus.extensionsChanged()
+            Ui.toast(this, "All app data reset")
+            startActivity(Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+            finish()
+        } catch (t: Throwable) {
+            Ui.toast(this, "Reset failed: ${t.message}")
+        }
+    }
+
+    // ------------------------------------------------------------------ views
+
+    private fun header(text: String): TextView {
+        val view = TextView(this)
+        view.text = text
+        view.textSize = 12f
+        view.setTypeface(view.typeface, android.graphics.Typeface.BOLD)
+        view.setPadding(0, Ui.dp(this, 18f), 0, Ui.dp(this, 4f))
+        return view
+    }
+
+    private fun note(text: String): TextView {
+        val view = TextView(this)
+        view.text = text
+        view.textSize = 12f
+        view.setPadding(0, Ui.dp(this, 10f), 0, Ui.dp(this, 10f))
+        return view
+    }
+
+    private fun row(title: String, subtitle: String, onClick: () -> Unit): View {
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.VERTICAL
+        row.setPadding(0, Ui.dp(this, 10f), 0, Ui.dp(this, 10f))
+        row.isClickable = true
+        val typed = android.util.TypedValue()
+        theme.resolveAttribute(android.R.attr.selectableItemBackground, typed, true)
+        if (typed.resourceId != 0) row.setBackgroundResource(typed.resourceId)
+        row.setOnClickListener { onClick() }
+
+        val titleView = TextView(this)
+        titleView.text = title
+        titleView.textSize = 15f
+        row.addView(titleView)
+
+        if (subtitle.isNotBlank()) {
+            val sub = TextView(this)
+            sub.text = subtitle
+            sub.textSize = 11f
+            row.addView(sub)
+        }
+        return row
+    }
+
+    private fun switchRow(
+        title: String,
+        subtitle: String,
+        checked: Boolean,
+        onChange: (Boolean) -> Unit
+    ): View {
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.VERTICAL
+        row.setPadding(0, Ui.dp(this, 8f), 0, Ui.dp(this, 4f))
+
+        val switch = MaterialSwitch(this)
+        switch.text = title
+        switch.textSize = 15f
+        switch.isChecked = checked
+        switch.setOnCheckedChangeListener { _, value -> onChange(value) }
+        row.addView(switch)
+
+        if (subtitle.isNotBlank()) {
+            val sub = TextView(this)
+            sub.text = subtitle
+            sub.textSize = 11f
+            sub.setPadding(Ui.dp(this, 4f), 0, 0, 0)
+            row.addView(sub)
+        }
+        return row
+    }
+
+    private fun button(text: String, onClick: () -> Unit): MaterialButton {
+        val view = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
+        view.text = text
+        view.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        view.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = Ui.dp(this@SettingsActivity, 6f) }
+        view.setOnClickListener { onClick() }
+        return view
+    }
+}

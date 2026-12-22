@@ -1,0 +1,1310 @@
+package com.omni.browser.ui
+
+import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Typeface
+import android.net.Uri
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebView
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.widget.AppCompatEditText
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.omni.browser.data.Bookmark
+import com.omni.browser.data.BookmarksRepository
+import com.omni.browser.data.ClosedTabsRepository
+import com.omni.browser.data.DownloadsRepository
+import com.omni.browser.data.HistoryRepository
+import com.omni.browser.data.NoteEntry
+import com.omni.browser.data.NotesRepository
+import com.omni.browser.data.RulesRepository
+import com.omni.browser.data.SearchEngine
+import com.omni.browser.data.SettingsRepository
+import com.omni.browser.data.SiteAppsRepository
+import com.omni.browser.data.Store
+import com.omni.browser.data.ZoomRepository
+import com.omni.browser.util.Avatars
+import com.omni.browser.util.QrUtil
+import com.omni.browser.util.ThemeManager
+import com.omni.browser.util.Translator
+import com.omni.browser.util.Ui
+import org.json.JSONArray
+import org.json.JSONTokener
+import java.io.File
+
+/** All the sidebar panels and quick-action sheets used by the browser. */
+object Panels {
+
+    private class Sheet(val dialog: BottomSheetDialog, val content: LinearLayout, val search: EditText?)
+
+    // ---------------------------------------------------------------- shared
+
+    private fun isNight(): Boolean = ThemeManager.isNight()
+    private fun onColor(): Int = if (isNight()) Color.WHITE else 0xFF1B1D22.toInt()
+    private fun mutedColor(): Int = if (isNight()) 0xFF9AA3B2.toInt() else 0xFF6B7280.toInt()
+    private fun panelColor(): Int = if (isNight()) 0xFF14171E.toInt() else Color.WHITE
+    private fun chipColor(): Int = if (isNight()) 0xFF232833.toInt() else 0xFFEDF0F5.toInt()
+    private fun dp(activity: Activity, value: Int): Int = Ui.dp(activity, value.toFloat())
+
+    private fun createSheet(
+        activity: Activity,
+        title: String,
+        subtitle: String,
+        searchHint: String? = null,
+        onSearch: ((String) -> Unit)? = null
+    ): Sheet {
+        val dialog = BottomSheetDialog(activity)
+        val root = LinearLayout(activity)
+        root.orientation = LinearLayout.VERTICAL
+        root.setBackgroundColor(panelColor())
+
+        val header = LinearLayout(activity)
+        header.orientation = LinearLayout.HORIZONTAL
+        header.gravity = Gravity.CENTER_VERTICAL
+        header.setPadding(dp(activity, 16), dp(activity, 12), dp(activity, 6), dp(activity, 4))
+
+        val column = LinearLayout(activity)
+        column.orientation = LinearLayout.VERTICAL
+        val titleView = Ui.label(activity, title, 17f, onColor(), bold = true)
+        column.addView(titleView)
+        if (subtitle.isNotBlank()) {
+            column.addView(Ui.label(activity, subtitle, 11f, mutedColor()))
+        }
+        header.addView(column, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        val close = TextView(activity)
+        close.text = "✕"
+        close.textSize = 15f
+        close.gravity = Gravity.CENTER
+        close.setPadding(dp(activity, 8), dp(activity, 6), dp(activity, 8), dp(activity, 6))
+        close.setTextColor(mutedColor())
+        close.setOnClickListener { dialog.dismiss() }
+        header.addView(close)
+        root.addView(header)
+
+        var searchField: EditText? = null
+        if (searchHint != null) {
+            searchField = EditText(activity)
+            searchField.hint = searchHint
+            searchField.textSize = 13f
+            searchField.setSingleLine(true)
+            searchField.background = Ui.rounded(chipColor(), dp(activity, 18).toFloat())
+            searchField.setPadding(dp(activity, 12), dp(activity, 6), dp(activity, 12), dp(activity, 6))
+            searchField.setTextColor(onColor())
+            searchField.setHintTextColor(mutedColor())
+            searchField.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    onSearch?.invoke(s?.toString() ?: "")
+                }
+                override fun afterTextChanged(s: Editable?) {}
+            })
+            root.addView(
+                searchField,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    leftMargin = dp(activity, 16)
+                    rightMargin = dp(activity, 16)
+                    topMargin = dp(activity, 4)
+                    bottomMargin = dp(activity, 4)
+                }
+            )
+        }
+
+        val scroll = ScrollView(activity)
+        scroll.isFillViewport = true
+        val content = LinearLayout(activity)
+        content.orientation = LinearLayout.VERTICAL
+        content.setPadding(dp(activity, 12), dp(activity, 4), dp(activity, 12), dp(activity, 18))
+        scroll.addView(content, ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        dialog.setContentView(root)
+        dialog.behavior.peekHeight = (activity.resources.displayMetrics.heightPixels * 0.78f).toInt()
+        return Sheet(dialog, content, searchField)
+    }
+
+    private fun item(
+        activity: Activity,
+        title: String,
+        subtitle: String,
+        leading: Bitmap? = null,
+        trailing: String? = null,
+        onClick: (() -> Unit)? = null,
+        onLongClick: (() -> Unit)? = null
+    ): View {
+        val row = LinearLayout(activity)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.setPadding(dp(activity, 6), dp(activity, 9), dp(activity, 6), dp(activity, 9))
+        row.isClickable = onClick != null
+        if (onClick != null || onLongClick != null) {
+            row.background = Ui.rounded(chipColor(), dp(activity, 12).toFloat())
+        }
+
+        if (leading != null) {
+            val image = ImageView(activity)
+            image.setImageBitmap(leading)
+            row.addView(image, LinearLayout.LayoutParams(dp(activity, 30), dp(activity, 30)).apply {
+                marginEnd = dp(activity, 10)
+            })
+        }
+
+        val texts = LinearLayout(activity)
+        texts.orientation = LinearLayout.VERTICAL
+        val titleView = Ui.label(activity, title.ifBlank { "(untitled)" }, 13.5f, onColor())
+        titleView.maxLines = 1
+        titleView.ellipsize = android.text.TextUtils.TruncateAt.END
+        texts.addView(titleView)
+        if (subtitle.isNotBlank()) {
+            val subtitleView = Ui.label(activity, subtitle, 11f, mutedColor())
+            subtitleView.maxLines = 2
+            subtitleView.ellipsize = android.text.TextUtils.TruncateAt.END
+            texts.addView(subtitleView)
+        }
+        row.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        if (trailing != null) {
+            val trail = TextView(activity)
+            trail.text = trailing
+            trail.textSize = 11.5f
+            trail.setTextColor(ThemeManager.accentColor())
+            trail.setPadding(dp(activity, 8), dp(activity, 4), dp(activity, 4), dp(activity, 4))
+            if (onLongClick != null) {
+                trail.setOnClickListener { onLongClick.invoke() }
+            }
+            row.addView(trail)
+        }
+
+        if (onClick != null) row.setOnClickListener { onClick.invoke() }
+        if (onLongClick != null) {
+            row.setOnLongClickListener {
+                onLongClick.invoke()
+                true
+            }
+        }
+        row.layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(activity, 4) }
+        return row
+    }
+
+    private fun buttonRow(activity: Activity, buttons: List<Pair<String, () -> Unit>>): View {
+        val row = LinearLayout(activity)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.setPadding(0, dp(activity, 6), 0, dp(activity, 6))
+        buttons.forEach { (label, action) ->
+            val button = TextView(activity)
+            button.text = label
+            button.textSize = 12f
+            button.gravity = Gravity.CENTER
+            button.setPadding(0, dp(activity, 10), 0, dp(activity, 10))
+            button.setTextColor(onColor())
+            button.background = Ui.rounded(chipColor(), dp(activity, 10).toFloat())
+            button.setOnClickListener { action() }
+            row.addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(activity, 6)
+            })
+        }
+        return row
+    }
+
+    private fun section(activity: Activity, text: String): View =
+        Ui.label(activity, text.uppercase(), 10.5f, mutedColor(), bold = true).apply {
+            setPadding(dp(activity, 6), dp(activity, 12), 0, dp(activity, 4))
+        }
+
+    private fun empty(activity: Activity, text: String): View =
+        Ui.label(activity, text, 12f, mutedColor()).apply {
+            setPadding(dp(activity, 8), dp(activity, 14), dp(activity, 8), dp(activity, 14))
+        }
+
+    private fun copyToClipboard(activity: Activity, label: String, text: String) {
+        val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
+        Ui.toast(activity, "Copied")
+    }
+
+    private fun shareText(activity: Activity, title: String, url: String) {
+        try {
+            val intent = Intent(Intent.ACTION_SEND)
+            intent.type = "text/plain"
+            intent.putExtra(Intent.EXTRA_SUBJECT, title)
+            intent.putExtra(Intent.EXTRA_TEXT, url)
+            activity.startActivity(Intent.createChooser(intent, "Share link"))
+        } catch (t: Throwable) {
+            Ui.toast(activity, "No app can share links")
+        }
+    }
+
+    private fun avatar(activity: Activity, label: String): Bitmap? {
+        return try {
+            val drawable = Avatars.of(activity, label, 30)
+            drawable.bitmap
+        } catch (t: Throwable) {
+            null
+        }
+    }
+
+    // ------------------------------------------------------------- bookmarks
+
+    fun bookmarks(activity: Activity, onOpen: (String) -> Unit, onEdit: (Bookmark) -> Unit) {
+        BookmarksRepository.load()
+        var query = ""
+        var render: () -> Unit = {}
+        val sheet = createSheet(
+            activity,
+            "Bookmarks",
+            "${BookmarksRepository.bookmarks.size} saved · ${BookmarksRepository.allFolders().size} folders",
+            searchHint = "Search title, URL, nickname or notes",
+            onSearch = { value ->
+                query = value
+                render()
+            }
+        )
+        render = {
+            sheet.content.removeAllViews()
+            val folders = BookmarksRepository.allFolders()
+            var shown = 0
+            folders.forEach { folder ->
+                val items = BookmarksRepository.bookmarksIn(folder).filter {
+                    query.isBlank() || it.searchBlob().contains(query.lowercase())
+                }
+                if (items.isEmpty()) return@forEach
+                shown += items.size
+                sheet.content.addView(section(activity, "$folder · ${items.size}"))
+                items.forEach { bookmark ->
+                    sheet.content.addView(
+                        item(
+                            activity,
+                            bookmark.title.ifBlank { Avatars.hostLabel(bookmark.url) },
+                            buildString {
+                                append(Avatars.hostLabel(bookmark.url))
+                                if (bookmark.nickname.isNotBlank()) append(" · ").append(bookmark.nickname)
+                                if (bookmark.description.isNotBlank()) append(" · ").append(bookmark.description)
+                            },
+                            leading = avatar(activity, bookmark.title.ifBlank { bookmark.url }),
+                            onClick = {
+                                sheet.dialog.dismiss()
+                                onOpen(bookmark.url)
+                            },
+                            onLongClick = { onEdit(bookmark) }
+                        )
+                    )
+                }
+            }
+            if (shown == 0) {
+                sheet.content.addView(
+                    empty(activity, if (query.isBlank()) "No bookmarks yet" else "Nothing matches “$query”")
+                )
+            }
+            sheet.content.addView(
+                buttonRow(
+                    activity,
+                    listOf(
+                        "Bookmark manager" to {
+                            sheet.dialog.dismiss()
+                            activity.startActivity(Intent(activity, BookmarksActivity::class.java))
+                        },
+                        "New folder" to {
+                            Ui.input(activity, "New folder", "", "Folder name") { name ->
+                                if (BookmarksRepository.addFolder(name)) {
+                                    render()
+                                    Ui.toast(activity, "Folder added")
+                                } else {
+                                    Ui.toast(activity, "That folder already exists")
+                                }
+                            }
+                        }
+                    )
+                )
+            )
+        }
+        render()
+        sheet.dialog.show()
+    }
+
+    // --------------------------------------------------------------- history
+
+    fun history(activity: Activity, onOpen: (String) -> Unit) {
+        HistoryRepository.load()
+        ClosedTabsRepository.load()
+        var query = ""
+        var render: () -> Unit = {}
+        val sheet = createSheet(
+            activity,
+            "History",
+            "${HistoryRepository.entries.size} visits · ${ClosedTabsRepository.entries.size} recently closed",
+            searchHint = "Search history and closed tabs",
+            onSearch = { value ->
+                query = value
+                render()
+            }
+        )
+        render = {
+            sheet.content.removeAllViews()
+            val closed = ClosedTabsRepository.entries.filter {
+                query.isBlank() || it.title.lowercase().contains(query.lowercase()) ||
+                    it.url.lowercase().contains(query.lowercase())
+            }
+            if (closed.isNotEmpty()) {
+                sheet.content.addView(section(activity, "Recently closed · ${closed.size}"))
+                closed.take(20).forEach { entry ->
+                    sheet.content.addView(
+                        item(
+                            activity,
+                            entry.title.ifBlank { Avatars.hostLabel(entry.url) },
+                            Ui.whenText(entry.closedAt) + " · " + Avatars.hostLabel(entry.url),
+                            leading = avatar(activity, entry.title.ifBlank { entry.url }),
+                            trailing = "Reopen",
+                            onClick = {
+                                sheet.dialog.dismiss()
+                                onOpen(entry.url)
+                            },
+                            onLongClick = {
+                                ClosedTabsRepository.remove(entry.id)
+                                render()
+                            }
+                        )
+                    )
+                }
+            }
+            val visits = HistoryRepository.search(query).take(150)
+            sheet.content.addView(section(activity, "Visits · ${visits.size}"))
+            if (visits.isEmpty()) {
+                sheet.content.addView(empty(activity, "No history yet"))
+            }
+            visits.forEach { entry ->
+                sheet.content.addView(
+                    item(
+                        activity,
+                        entry.title.ifBlank { Avatars.hostLabel(entry.url) },
+                        Ui.whenText(entry.visitedAt) + " · " + Ui.shortUrl(entry.url),
+                        leading = avatar(activity, entry.title.ifBlank { entry.url }),
+                        onClick = {
+                            sheet.dialog.dismiss()
+                            onOpen(entry.url)
+                        },
+                        onLongClick = {
+                            HistoryRepository.delete(entry.id)
+                            render()
+                        }
+                    )
+                )
+            }
+            sheet.content.addView(
+                buttonRow(
+                    activity,
+                    listOf(
+                        "Clear history" to {
+                            Ui.confirm(activity, "Clear history?", "All ${HistoryRepository.entries.size} visits will be deleted.", "Clear") {
+                                HistoryRepository.clear()
+                                render()
+                            }
+                        },
+                        "Clear closed tabs" to {
+                            ClosedTabsRepository.clear()
+                            render()
+                        }
+                    )
+                )
+            )
+        }
+        render()
+        sheet.dialog.show()
+    }
+
+    // ------------------------------------------------------------- downloads
+
+    fun downloads(activity: Activity, onOpen: (DownloadOpen) -> Unit) {
+        DownloadsRepository.load()
+        var render: () -> Unit = {}
+        val sheet = createSheet(activity, "Downloads", "${DownloadsRepository.entries.size} files")
+        render = {
+            sheet.content.removeAllViews()
+            try {
+                DownloadsRepository.refresh(activity)
+            } catch (t: Throwable) {
+                // ignore - status refresh is best effort
+            }
+            if (DownloadsRepository.entries.isEmpty()) {
+                sheet.content.addView(empty(activity, "Nothing downloaded yet"))
+            }
+            DownloadsRepository.entries.forEach { entry ->
+                val size = if (entry.sizeBytes > 0) " · ${entry.sizeBytes / 1024} KB" else ""
+                sheet.content.addView(
+                    item(
+                        activity,
+                        entry.fileName,
+                        "${entry.status}$size · ${Ui.shortUrl(entry.url)}",
+                        onClick = {
+                            val uri = DownloadsRepository.contentUri(activity, entry)
+                            if (uri == null) {
+                                Ui.toast(activity, "This download is no longer available")
+                            } else {
+                                sheet.dialog.dismiss()
+                                onOpen(DownloadOpen(entry.fileName, entry.mimeType, uri))
+                            }
+                        },
+                        onLongClick = {
+                            DownloadsRepository.remove(entry.id)
+                            render()
+                        }
+                    )
+                )
+            }
+            sheet.content.addView(
+                buttonRow(
+                    activity,
+                    listOf(
+                        "Refresh" to { render() },
+                        "Clear list" to {
+                            DownloadsRepository.clear()
+                            render()
+                        }
+                    )
+                )
+            )
+        }
+        render()
+        sheet.dialog.show()
+    }
+
+    data class DownloadOpen(val fileName: String, val mimeType: String, val uri: Uri)
+
+    // ----------------------------------------------------------------- notes
+
+    fun notes(activity: Activity, pageUrl: String?, pickImage: ((Uri) -> Unit) -> Unit) {
+        NotesRepository.load()
+        var render: () -> Unit = {}
+        val sheet = createSheet(activity, "Notes", "${NotesRepository.notes.size} notes")
+
+        fun editNote(existing: NoteEntry?) {
+            val note = existing ?: NoteEntry()
+            val wrapper = LinearLayout(activity)
+            wrapper.orientation = LinearLayout.VERTICAL
+            wrapper.setPadding(dp(activity, 20), dp(activity, 6), dp(activity, 20), 0)
+            val titleField = EditText(activity)
+            titleField.hint = "Title"
+            titleField.setText(note.title)
+            wrapper.addView(titleField)
+            val bodyField = EditText(activity)
+            bodyField.hint = "Note"
+            bodyField.setText(note.body)
+            bodyField.minLines = 2
+            wrapper.addView(bodyField)
+            MaterialAlertDialogBuilder(activity)
+                .setTitle(if (existing == null) "New note" else "Edit note")
+                .setView(wrapper)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Save") { _, _ ->
+                    note.title = titleField.text.toString().trim()
+                    note.body = bodyField.text.toString().trim()
+                    if (note.linkUrl.isBlank() && pageUrl != null && pageUrl.startsWith("http")) {
+                        note.linkUrl = pageUrl
+                    }
+                    NotesRepository.upsert(note)
+                    render()
+                }
+                .show()
+        }
+
+        render = {
+            sheet.content.removeAllViews()
+            if (NotesRepository.notes.isEmpty()) {
+                sheet.content.addView(empty(activity, "No notes yet — add text, a link or an image"))
+            }
+            NotesRepository.notes.forEach { note ->
+                val subtitle = buildString {
+                    if (note.body.isNotBlank()) append(note.body)
+                    if (note.linkUrl.isNotBlank()) {
+                        if (isNotEmpty()) append(" · ")
+                        append(Ui.shortUrl(note.linkUrl))
+                    }
+                    if (note.imagePath.isNotBlank()) {
+                        if (isNotEmpty()) append(" · ")
+                        append("image")
+                    }
+                }
+                sheet.content.addView(
+                    item(
+                        activity,
+                        note.title.ifBlank { "Note" },
+                        subtitle,
+                        onClick = { editNote(note) },
+                        onLongClick = {
+                            Ui.confirm(activity, "Delete note?", note.title.ifBlank { "This note" }, "Delete") {
+                                NotesRepository.delete(note.id)
+                                render()
+                            }
+                        }
+                    )
+                )
+            }
+            sheet.content.addView(
+                buttonRow(
+                    activity,
+                    listOf(
+                        "Text" to { editNote(null) },
+                        "Link" to {
+                            if (pageUrl == null || !pageUrl.startsWith("http")) {
+                                Ui.toast(activity, "Open a website first")
+                            } else {
+                                NotesRepository.upsert(
+                                    NoteEntry(
+                                        title = Avatars.hostLabel(pageUrl),
+                                        linkUrl = pageUrl,
+                                        body = ""
+                                    )
+                                )
+                                render()
+                            }
+                        },
+                        "Image" to {
+                            pickImage { uri ->
+                                try {
+                                    val file = File(NotesRepository.imagesDir(), "note-${System.currentTimeMillis()}.jpg")
+                                    activity.contentResolver.openInputStream(uri)?.use { input ->
+                                        file.outputStream().use { output -> input.copyTo(output) }
+                                    }
+                                    NotesRepository.upsert(
+                                        NoteEntry(
+                                            title = "Image note",
+                                            imagePath = file.absolutePath,
+                                            linkUrl = pageUrl ?: ""
+                                        )
+                                    )
+                                    render()
+                                    Ui.toast(activity, "Image note saved")
+                                } catch (t: Throwable) {
+                                    Ui.toast(activity, "Could not read that image")
+                                }
+                            }
+                        }
+                    )
+                )
+            )
+        }
+        render()
+        sheet.dialog.show()
+    }
+
+    // ------------------------------------------------------------- translate
+
+    fun translate(activity: Activity, pageUrl: String?, onOpenUrl: (String) -> Unit) {
+        var target = SettingsRepository.translateTarget
+        var render: () -> Unit = {}
+        val sheet = createSheet(activity, "Translate", "Target language · " + Translator.labelFor(target))
+        render = {
+            sheet.content.removeAllViews()
+            sheet.content.addView(section(activity, "Language"))
+            sheet.content.addView(
+                item(
+                    activity,
+                    Translator.labelFor(target),
+                    "Tap to change the target language",
+                    onClick = {
+                        val codes = Translator.LANGUAGES.map { it.first }.toTypedArray()
+                        val names = Translator.LANGUAGES.map { it.second }.toTypedArray()
+                        MaterialAlertDialogBuilder(activity)
+                            .setTitle("Translate into")
+                            .setItems(names) { _, which ->
+                                target = codes[which]
+                                SettingsRepository.translateTarget = target
+                                SettingsRepository.save()
+                                render()
+                            }
+                            .show()
+                    }
+                )
+            )
+
+            sheet.content.addView(section(activity, "Page"))
+            sheet.content.addView(
+                item(
+                    activity,
+                    "Translate this page",
+                    pageUrl?.takeIf { it.startsWith("http") } ?: "Open a website first",
+                    onClick = {
+                        if (pageUrl == null || !pageUrl.startsWith("http")) {
+                            Ui.toast(activity, "Open a website first")
+                        } else {
+                            sheet.dialog.dismiss()
+                            onOpenUrl(Translator.pageUrl(pageUrl, target))
+                        }
+                    }
+                )
+            )
+            sheet.content.addView(
+                item(
+                    activity,
+                    "Auto-translate pages",
+                    if (SettingsRepository.autoTranslatePages) {
+                        "On · foreign pages open translated"
+                    } else {
+                        "Off · tap to translate page by page"
+                    },
+                    trailing = if (SettingsRepository.autoTranslatePages) "On" else "Off",
+                    onClick = {
+                        SettingsRepository.autoTranslatePages = !SettingsRepository.autoTranslatePages
+                        SettingsRepository.save()
+                        render()
+                    }
+                )
+            )
+            sheet.content.addView(
+                item(
+                    activity,
+                    "Translate text in an image",
+                    "Lens reads the text inside the picture",
+                    onClick = {
+                        Ui.input(activity, "Image URL", "", "https://…/image.jpg") { value ->
+                            if (value.startsWith("http")) {
+                                sheet.dialog.dismiss()
+                                onOpenUrl(Translator.imageUrl(value))
+                            } else {
+                                Ui.toast(activity, "Enter an http(s) image address")
+                            }
+                        }
+                    }
+                )
+            )
+
+            sheet.content.addView(section(activity, "Text"))
+            sheet.content.addView(
+                item(
+                    activity,
+                    "Translate typed text",
+                    "Opens the translated result",
+                    onClick = {
+                        Ui.input(activity, "Text to translate", "", "Type or paste") { value ->
+                            if (value.isNotBlank()) {
+                                sheet.dialog.dismiss()
+                                onOpenUrl(Translator.textUrl(value, target))
+                            }
+                        }
+                    }
+                )
+            )
+            sheet.content.addView(
+                item(
+                    activity,
+                    "Dictionary",
+                    "Definition and meaning of a word",
+                    onClick = {
+                        Ui.input(activity, "Word", "", "Type a word") { value ->
+                            if (value.isNotBlank()) {
+                                sheet.dialog.dismiss()
+                                onOpenUrl(Translator.dictionaryUrl(value, target))
+                            }
+                        }
+                    }
+                )
+            )
+        }
+        render()
+        sheet.dialog.show()
+    }
+
+    // ------------------------------------------------------------ extensions
+
+    fun extensions(activity: Activity) {
+        val sheet = createSheet(activity, "Extensions", "${ExtensionsSummary.count} installed")
+        sheet.content.addView(
+            item(
+                activity,
+                "Manage extensions",
+                "Install, enable or remove unpacked extensions",
+                onClick = {
+                    sheet.dialog.dismiss()
+                    activity.startActivity(Intent(activity, ExtensionsActivity::class.java))
+                }
+            )
+        )
+        sheet.content.addView(
+            item(
+                activity,
+                "Extension rules",
+                "Which sites each extension runs on",
+                onClick = {
+                    sheet.dialog.dismiss()
+                    activity.startActivity(Intent(activity, RulesActivity::class.java))
+                }
+            )
+        )
+        sheet.content.addView(
+            item(
+                activity,
+                "Filter lists",
+                "Ad and tracker lists used by the blocker",
+                onClick = {
+                    sheet.dialog.dismiss()
+                    activity.startActivity(Intent(activity, FiltersActivity::class.java))
+                }
+            )
+        )
+        sheet.content.addView(
+            empty(activity, "Extensions run in a sandbox: they only see the page they are matched to " +
+                "and a small key/value store of their own.")
+        )
+        sheet.dialog.show()
+    }
+
+    private object ExtensionsSummary {
+        val count: Int
+            get() = try {
+                com.omni.browser.browser.ExtensionsRepository.extensions.size
+            } catch (t: Throwable) {
+                0
+            }
+    }
+
+    // ----------------------------------------------------------------- share
+
+    fun share(activity: Activity, url: String, title: String) {
+        val sheet = createSheet(activity, "Share", Avatars.hostLabel(url))
+        val qr = QrUtil.encode(url, 640)
+        if (qr != null) {
+            val holder = FrameLayout(activity)
+            holder.setBackgroundColor(Color.WHITE)
+            val image = ImageView(activity)
+            image.setImageBitmap(qr)
+            image.scaleType = ImageView.ScaleType.FIT_CENTER
+            holder.addView(image, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(activity, 220)
+            ))
+            sheet.content.addView(holder, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(activity, 220)
+            ).apply {
+                topMargin = dp(activity, 8)
+                bottomMargin = dp(activity, 10)
+            })
+            sheet.content.addView(
+                Ui.label(activity, "Scan to open “${Ui.shortUrl(url)}” on another device", 11f, mutedColor()).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                }
+            )
+        } else {
+            sheet.content.addView(empty(activity, "Could not draw the QR code"))
+        }
+        sheet.content.addView(
+            buttonRow(
+                activity,
+                listOf(
+                    "Share" to { shareText(activity, title, url) },
+                    "Copy link" to { copyToClipboard(activity, "link", url) },
+                    "Open outside" to {
+                        try {
+                            sheet.dialog.dismiss()
+                            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        } catch (t: Throwable) {
+                            Ui.toast(activity, "No app can open this link")
+                        }
+                    }
+                )
+            )
+        )
+        sheet.content.addView(
+            buttonRow(
+                activity,
+                listOf(
+                    "Copy title" to { copyToClipboard(activity, "title", title) },
+                    "Copy title + link" to { copyToClipboard(activity, "text", "$title\n$url") },
+                    "Save QR" to {
+                        if (qr != null) {
+                            val file = File(Store.dir("share"), "qr-${System.currentTimeMillis()}.png")
+                            try {
+                                file.outputStream().use { output ->
+                                    qr.compress(Bitmap.CompressFormat.PNG, 100, output)
+                                }
+                                Ui.toast(activity, "Saved ${file.name}")
+                            } catch (t: Throwable) {
+                                Ui.toast(activity, "Could not save the QR code")
+                            }
+                        }
+                    }
+                )
+            )
+        )
+        sheet.dialog.show()
+    }
+
+    // ----------------------------------------------------------------- video
+
+    fun video(activity: Activity, webView: WebView?, onDownload: (String) -> Unit) {
+        val sheet = createSheet(activity, "Video downloader", "Scanning this page for media")
+        val renderList: (List<String>) -> Unit = { urls ->
+            sheet.content.removeAllViews()
+            if (urls.isEmpty()) {
+                sheet.content.addView(
+                    empty(activity, "No direct video link found on this page. Start the video, then open " +
+                        "this panel again — most sites use streams that only exist while playing.")
+                )
+            }
+            urls.forEach { url ->
+                val name = url.substringAfterLast('/').substringBefore('?').ifBlank { "video" }
+                sheet.content.addView(
+                    item(
+                        activity,
+                        name,
+                        if (url.contains(".m3u8")) "HLS stream · $url" else url,
+                        onClick = {
+                            sheet.dialog.dismiss()
+                            onDownload(url)
+                        },
+                        onLongClick = { copyToClipboard(activity, "video", url) }
+                    )
+                )
+            }
+            sheet.content.addView(
+                empty(activity, "Tap a file to download it · long-press to copy the address. " +
+                    "Blob and encrypted streams cannot be saved directly.")
+            )
+        }
+        sheet.dialog.show()
+        if (webView == null) {
+            renderList(emptyList())
+            return
+        }
+        try {
+            webView.evaluateJavascript(VIDEO_SCAN_SCRIPT) { result ->
+                val parsed = try {
+                    val value = JSONTokener(result ?: "").nextValue()
+                    when (value) {
+                        is String -> value
+                        is JSONArray -> value.toString()
+                        else -> "[]"
+                    }
+                } catch (t: Throwable) {
+                    "[]"
+                }
+                val urls = ArrayList<String>()
+                try {
+                    val array = JSONArray(parsed)
+                    for (i in 0 until array.length()) {
+                        val value = array.optString(i)
+                        if (value.isNotBlank()) urls.add(value)
+                    }
+                } catch (t: Throwable) {
+                    // ignore
+                }
+                renderList(urls)
+            }
+        } catch (t: Throwable) {
+            renderList(emptyList())
+        }
+    }
+
+    private const val VIDEO_SCAN_SCRIPT =
+        "(function(){try{var out=[];var vids=document.querySelectorAll('video');" +
+            "for(var i=0;i<vids.length;i++){var v=vids[i];var s=v.currentSrc||v.src;if(s)out.push(s);" +
+            "var ss=v.querySelectorAll('source');for(var j=0;j<ss.length;j++){if(ss[j].src)out.push(ss[j].src);}}" +
+            "var html=document.documentElement.innerHTML;" +
+            "var re=/https?:[^\\\"'\\s<>]+\\.(?:mp4|webm|m3u8|mpd)[^\\\"'\\s<>]*/g;var m;var n=0;" +
+            "while((m=re.exec(html))&&n<40){out.push(m[0]);n++;}" +
+            "var uniq=[];for(var k=0;k<out.length;k++){if(uniq.indexOf(out[k])<0)uniq.push(out[k]);}" +
+            "return JSON.stringify(uniq.slice(0,25));}catch(e){return '[]';}})()"
+
+    // ------------------------------------------------------------------ zoom
+
+    fun zoom(activity: Activity, host: String, initial: Int, onChange: (Int) -> Unit) {
+        val sheet = createSheet(
+            activity,
+            "Zoom",
+            host.ifBlank { "This page" } + " · " + initial + " %"
+        )
+        val label = Ui.label(activity, "$initial %", 28f, onColor(), bold = true)
+        label.gravity = Gravity.CENTER_HORIZONTAL
+        label.setPadding(0, dp(activity, 10), 0, dp(activity, 6))
+        sheet.content.addView(label)
+
+        val seek = android.widget.SeekBar(activity)
+        seek.max = 450
+        seek.progress = (initial.coerceIn(50, 500) - 50)
+        seek.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(bar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                val percent = progress + 50
+                label.text = "$percent %"
+                ZoomRepository.set(host, percent)
+                onChange(percent)
+            }
+
+            override fun onStartTrackingTouch(bar: android.widget.SeekBar?) {}
+            override fun onStopTrackingTouch(bar: android.widget.SeekBar?) {
+                ZoomRepository.save()
+            }
+        })
+        sheet.content.addView(seek, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { leftMargin = dp(activity, 8); rightMargin = dp(activity, 8) })
+
+        sheet.content.addView(
+            buttonRow(
+                activity,
+                listOf(
+                    "100 %" to {
+                        ZoomRepository.set(host, 100)
+                        ZoomRepository.save()
+                        onChange(100)
+                        label.text = "100 %"
+                        seek.progress = 50
+                    },
+                    "Reset all" to {
+                        ZoomRepository.clear()
+                        onChange(100)
+                        label.text = "100 %"
+                        seek.progress = 50
+                    }
+                )
+            )
+        )
+        sheet.content.addView(
+            empty(activity, "Zoom is remembered per website (50 % – 500 %).")
+        )
+        sheet.dialog.show()
+    }
+
+    // ----------------------------------------------------------- install site
+
+    fun installApp(activity: Activity, url: String?, title: String, onOpen: (String) -> Unit) {
+        SiteAppsRepository.load()
+        var render: () -> Unit = {}
+        val sheet = createSheet(activity, "Install site as app", "Shortcuts that behave like tiny apps")
+        render = {
+            sheet.content.removeAllViews()
+            val clean = url?.takeIf { it.startsWith("http") }
+            if (clean != null) {
+                sheet.content.addView(
+                    item(
+                        activity,
+                        "Install “${Avatars.titleFor(clean, title)}”",
+                        Ui.shortUrl(clean),
+                        onClick = {
+                            Ui.input(activity, "App name", Avatars.titleFor(clean, title), "Name") { name ->
+                                SiteAppsRepository.add(clean, name.ifBlank { Avatars.hostLabel(clean) })
+                                render()
+                                Ui.toast(activity, "Installed as app shortcut")
+                            }
+                        }
+                    )
+                )
+            } else {
+                sheet.content.addView(empty(activity, "Open a website to install it"))
+            }
+            sheet.content.addView(section(activity, "Installed · ${SiteAppsRepository.apps.size}"))
+            if (SiteAppsRepository.apps.isEmpty()) {
+                sheet.content.addView(empty(activity, "No installed apps yet"))
+            }
+            SiteAppsRepository.apps.forEach { app ->
+                sheet.content.addView(
+                    item(
+                        activity,
+                        app.name,
+                        app.url,
+                        leading = avatar(activity, app.name),
+                        onClick = {
+                            sheet.dialog.dismiss()
+                            onOpen(app.url)
+                        },
+                        onLongClick = {
+                            Ui.confirm(activity, "Remove app?", app.name, "Remove") {
+                                SiteAppsRepository.remove(app.id)
+                                render()
+                            }
+                        }
+                    )
+                )
+            }
+        }
+        render()
+        sheet.dialog.show()
+    }
+
+    // ------------------------------------------------------------ home theme
+
+    fun customizeHome(
+        activity: Activity,
+        pickImage: ((Uri) -> Unit) -> Unit,
+        onChanged: () -> Unit,
+        onThemeChanged: () -> Unit
+    ) {
+        var render: () -> Unit = {}
+        val sheet = createSheet(activity, "Customize homepage", "Theme, background and search")
+        render = {
+            sheet.content.removeAllViews()
+            sheet.content.addView(section(activity, "Appearance"))
+            val themeLabel = when (SettingsRepository.themeMode) {
+                1 -> "Light"
+                2 -> "Dark"
+                else -> "Follow system"
+            }
+            sheet.content.addView(
+                item(activity, "Theme", themeLabel, onClick = {
+                    SettingsRepository.themeMode = (SettingsRepository.themeMode + 1) % 3
+                    SettingsRepository.save()
+                    ThemeManager.applyNightMode()
+                    onThemeChanged()
+                    render()
+                })
+            )
+            sheet.content.addView(
+                item(activity, "Accent", ThemeManager.accent().label, onClick = {
+                    val names = ThemeManager.ACCENTS.map { it.label }.toTypedArray()
+                    MaterialAlertDialogBuilder(activity)
+                        .setTitle("Accent colour")
+                        .setItems(names) { _, which ->
+                            SettingsRepository.accentId = ThemeManager.ACCENTS[which].id
+                            SettingsRepository.save()
+                            onThemeChanged()
+                            render()
+                        }
+                        .show()
+                })
+            )
+
+            sheet.content.addView(section(activity, "Homepage background"))
+            sheet.content.addView(
+                item(
+                    activity,
+                    "Background type",
+                    when (SettingsRepository.homeBackgroundType) {
+                        "color" -> "Solid colour"
+                        "image" -> "Image"
+                        else -> "Gradient"
+                    },
+                    onClick = {
+                        SettingsRepository.homeBackgroundType = when (SettingsRepository.homeBackgroundType) {
+                            "gradient" -> "color"
+                            "color" -> "image"
+                            else -> "gradient"
+                        }
+                        SettingsRepository.save()
+                        onChanged()
+                        render()
+                    }
+                )
+            )
+            when (SettingsRepository.homeBackgroundType) {
+                "gradient" -> {
+                    ThemeManager.HOMEPAGE_GRADIENTS.forEach { (key, name) ->
+                        sheet.content.addView(
+                            item(
+                                activity,
+                                name,
+                                if (SettingsRepository.homeBackgroundValue == key) "Selected" else "Tap to use",
+                                trailing = if (SettingsRepository.homeBackgroundValue == key) "✓" else null,
+                                onClick = {
+                                    SettingsRepository.homeBackgroundValue = key
+                                    SettingsRepository.save()
+                                    onChanged()
+                                    render()
+                                }
+                            )
+                        )
+                    }
+                }
+                "color" -> sheet.content.addView(
+                    item(activity, "Background colour", SettingsRepository.homeBackgroundValue, onClick = {
+                        Ui.input(activity, "Colour", SettingsRepository.homeBackgroundValue, "#0c3b36") { value ->
+                            try {
+                                Color.parseColor(value)
+                                SettingsRepository.homeBackgroundValue = value
+                                SettingsRepository.save()
+                                onChanged()
+                                render()
+                            } catch (t: Throwable) {
+                                Ui.toast(activity, "Use a colour like #0c3b36")
+                            }
+                        }
+                    })
+                )
+                else -> sheet.content.addView(
+                    item(activity, "Background image", "Pick a photo from this device", onClick = {
+                        pickImage { uri ->
+                            try {
+                                val file = File(Store.dir("home"), "background-${System.currentTimeMillis()}.jpg")
+                                activity.contentResolver.openInputStream(uri)?.use { input ->
+                                    file.outputStream().use { output -> input.copyTo(output) }
+                                }
+                                SettingsRepository.homeBackgroundImage = file.absolutePath
+                                SettingsRepository.homeBackgroundType = "image"
+                                SettingsRepository.homeBackgroundValue = file.absolutePath
+                                SettingsRepository.save()
+                                onChanged()
+                                render()
+                            } catch (t: Throwable) {
+                                Ui.toast(activity, "Could not use that image")
+                            }
+                        }
+                    })
+                )
+            }
+            sheet.content.addView(
+                item(
+                    activity,
+                    "Image dim",
+                    "${SettingsRepository.homeBackgroundDim} % dark overlay",
+                    onClick = {
+                        val steps = listOf(0, 15, 25, 40, 55, 70)
+                        val index = steps.indexOf(SettingsRepository.homeBackgroundDim)
+                        SettingsRepository.homeBackgroundDim = steps[(index + 1) % steps.size]
+                        SettingsRepository.save()
+                        onChanged()
+                        render()
+                    }
+                )
+            )
+
+            sheet.content.addView(section(activity, "Search"))
+            sheet.content.addView(
+                item(activity, "Search engine", SettingsRepository.searchEngine().label, onClick = {
+                    val names = SearchEngine.ALL.map { it.label }.toTypedArray()
+                    MaterialAlertDialogBuilder(activity)
+                        .setTitle("Search engine")
+                        .setItems(names) { _, which ->
+                            SettingsRepository.searchEngineId = SearchEngine.ALL[which].id
+                            SettingsRepository.save()
+                            onChanged()
+                            render()
+                        }
+                        .show()
+                })
+            )
+            sheet.content.addView(
+                item(activity, "Homepage", SettingsRepository.homepage.ifBlank { "Omni new tab" }, onClick = {
+                    Ui.input(
+                        activity,
+                        "Homepage",
+                        SettingsRepository.homepage,
+                        "https://example.com or empty for the Omni new tab"
+                    ) { value ->
+                        SettingsRepository.homepage = value
+                        SettingsRepository.save()
+                        render()
+                    }
+                })
+            )
+        }
+        render()
+        sheet.dialog.show()
+    }
+
+    // -------------------------------------------------------- edit bookmark
+
+    fun editBookmark(
+        activity: Activity,
+        existing: Bookmark?,
+        defaultUrl: String,
+        defaultFolder: String? = null,
+        onSaved: () -> Unit
+    ) {
+        BookmarksRepository.load()
+        val wrapper = LinearLayout(activity)
+        wrapper.orientation = LinearLayout.VERTICAL
+        wrapper.setPadding(dp(activity, 20), dp(activity, 6), dp(activity, 20), 0)
+
+        val titleField = EditText(activity)
+        titleField.hint = "Title"
+        titleField.setText(existing?.title ?: "")
+        wrapper.addView(titleField)
+
+        val urlField = EditText(activity)
+        urlField.hint = "https://example.com"
+        urlField.setText(existing?.url ?: defaultUrl)
+        wrapper.addView(urlField)
+
+        val nicknameField = EditText(activity)
+        nicknameField.hint = "Nickname (optional, searchable)"
+        nicknameField.setText(existing?.nickname ?: "")
+        wrapper.addView(nicknameField)
+
+        val descriptionField = EditText(activity)
+        descriptionField.hint = "Description (optional)"
+        descriptionField.setText(existing?.description ?: "")
+        descriptionField.minLines = 2
+        wrapper.addView(descriptionField)
+
+        val folders = BookmarksRepository.allFolders()
+        var folder = existing?.folder
+            ?: defaultFolder?.takeIf { it.isNotBlank() }
+            ?: folders.firstOrNull()
+            ?: BookmarksRepository.FOLDER_SPEED_DIAL
+        if (!folders.contains(folder)) folder = folders.firstOrNull() ?: folder
+        val folderView = TextView(activity)
+        folderView.text = "Folder · $folder"
+        folderView.textSize = 13f
+        folderView.setPadding(dp(activity, 4), dp(activity, 10), dp(activity, 4), dp(activity, 4))
+        folderView.setTextColor(ThemeManager.accentColor())
+        folderView.setOnClickListener {
+            val names = folders.map { it }.toTypedArray()
+            MaterialAlertDialogBuilder(activity)
+                .setTitle("Folder")
+                .setItems(names) { _, which ->
+                    folder = names[which]
+                    folderView.text = "Folder · $folder"
+                }
+                .show()
+        }
+        wrapper.addView(folderView)
+
+        val builder = MaterialAlertDialogBuilder(activity)
+            .setTitle(if (existing == null) "Add bookmark" else "Edit bookmark")
+            .setView(wrapper)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save") { _, _ ->
+                val url = urlField.text.toString().trim()
+                if (url.isBlank()) {
+                    Ui.toast(activity, "A bookmark needs an address")
+                    return@setPositiveButton
+                }
+                val bookmark = existing ?: Bookmark()
+                bookmark.url = url
+                bookmark.title = titleField.text.toString().trim().ifBlank { Avatars.hostLabel(url) }
+                bookmark.nickname = nicknameField.text.toString().trim()
+                bookmark.description = descriptionField.text.toString().trim()
+                bookmark.folder = folder
+                if (existing == null) {
+                    BookmarksRepository.add(
+                        url,
+                        bookmark.title,
+                        bookmark.description,
+                        bookmark.nickname,
+                        folder
+                    )
+                } else {
+                    BookmarksRepository.update(bookmark)
+                }
+                Ui.toast(activity, "Bookmark saved")
+                onSaved()
+            }
+        if (existing != null) {
+            builder.setNeutralButton("Delete") { _, _ ->
+                BookmarksRepository.delete(existing.id)
+                Ui.toast(activity, "Bookmark deleted")
+                onSaved()
+            }
+        }
+        builder.show()
+    }
+}
