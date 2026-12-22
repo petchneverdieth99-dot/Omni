@@ -129,6 +129,12 @@ object ClosedTabsRepository {
         Store.write(FILE, array.toString())
     }
 
+    fun reload() {
+        entries.clear()
+        loaded = false
+        load()
+    }
+
     fun add(url: String, title: String, groupId: String) {
         if (!url.startsWith("http")) return
         load()
@@ -180,6 +186,12 @@ object NotesRepository {
         Store.write(FILE, array.toString())
     }
 
+    fun reload() {
+        notes.clear()
+        loaded = false
+        load()
+    }
+
     fun upsert(note: NoteEntry): NoteEntry {
         load()
         val now = System.currentTimeMillis()
@@ -201,7 +213,7 @@ object NotesRepository {
         notes.removeAll { it.id == id }
         if (note != null && note.imagePath.isNotBlank()) {
             try {
-                Store.file(note.imagePath).delete()
+                java.io.File(note.imagePath).delete()
             } catch (t: Throwable) {
                 // ignore
             }
@@ -346,6 +358,12 @@ object ZoomRepository {
         }
     }
 
+    fun reload() {
+        levels.clear()
+        loaded = false
+        load()
+    }
+
     fun save() {
         val json = JSONObject()
         levels.forEach { (host, level) -> json.put(host, level) }
@@ -396,6 +414,12 @@ object SiteAppsRepository {
         val array = JSONArray()
         apps.forEach { array.put(it.toJson()) }
         Store.write(FILE, array.toString())
+    }
+
+    fun reload() {
+        apps.clear()
+        loaded = false
+        load()
     }
 
     fun add(url: String, name: String): SiteApp {

@@ -144,6 +144,24 @@
             android:progressTint="@color/omni_primary"
             android:visibility="gone" />
 
+        <HorizontalScrollView
+            android:id="@+id/bookmarkBar"
+            android:layout_width="match_parent"
+            android:layout_height="34dp"
+            android:background="@color/omni_chrome"
+            android:scrollbars="none"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/bookmarkBarRow"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp" />
+        </HorizontalScrollView>
+
         <LinearLayout
             android:id="@+id/findBar"
             android:layout_width="match_parent"

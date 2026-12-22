@@ -76,7 +76,7 @@ object BackupManager {
         return JSONObject().apply {
             put("format", FORMAT)
             put("version", VERSION)
-            put("app", "Omni Browser 0.1")
+            put("app", "Omni Browser 2.0")
             put("createdAt", System.currentTimeMillis())
             put("data", data)
         }
@@ -142,11 +142,11 @@ object BackupManager {
         BookmarksRepository.reload()
         RulesRepository.reload()
         HistoryRepository.reload()
-        ClosedTabsRepository.load()
-        NotesRepository.load()
-        DownloadsRepository.load()
-        ZoomRepository.load()
-        SiteAppsRepository.load()
+        ClosedTabsRepository.reload()
+        NotesRepository.reload()
+        DownloadsRepository.reload()
+        ZoomRepository.reload()
+        SiteAppsRepository.reload()
         ExtensionsRepository.reload()
         Blocker.reload(context)
         Blocker.enabled = SettingsRepository.adBlockEnabled

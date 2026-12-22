@@ -18,10 +18,11 @@ object ContextScript {
     try {
       var el = e.target;
       if (!el || !el.closest) { return; }
-      e.preventDefault();
       var link = el.closest('a[href]');
       var image = el.closest('img');
       var video = el.closest('video');
+      if (!link && !image && !video) { return; }
+      e.preventDefault();
       var text = '';
       if (link) {
         text = (link.innerText || link.textContent || link.getAttribute('aria-label') ||

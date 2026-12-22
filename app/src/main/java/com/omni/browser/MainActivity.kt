@@ -34,6 +34,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.Switch
@@ -75,6 +76,7 @@ import com.omni.browser.ui.RulesActivity
 import com.omni.browser.ui.SettingsActivity
 import com.omni.browser.ui.TabStripView
 import com.omni.browser.ui.TabsActivity
+import com.omni.browser.util.Avatars
 import com.omni.browser.util.ThemeManager
 import com.omni.browser.util.Translator
 import com.omni.browser.util.Ui
@@ -110,6 +112,8 @@ class MainActivity : BaseActivity() {
     private lateinit var findBar: LinearLayout
     private lateinit var findInput: EditText
     private lateinit var findCount: TextView
+    private lateinit var bookmarkBar: HorizontalScrollView
+    private lateinit var bookmarkBarRow: LinearLayout
     private lateinit var switchAdBlock: Switch
     private lateinit var switchDesktop: Switch
 
@@ -301,6 +305,8 @@ class MainActivity : BaseActivity() {
         findBar = findViewById(R.id.findBar)
         findInput = findViewById(R.id.findInput)
         findCount = findViewById(R.id.findCount)
+        bookmarkBar = findViewById(R.id.bookmarkBar)
+        bookmarkBarRow = findViewById(R.id.bookmarkBarRow)
         switchAdBlock = findViewById(R.id.switchAdBlock)
         switchDesktop = findViewById(R.id.switchDesktop)
     }
@@ -609,11 +615,59 @@ class MainActivity : BaseActivity() {
         switchAdBlock.isChecked = SettingsRepository.adBlockEnabled
         switchDesktop.isChecked = desktopMode
         tabStrip.refresh()
+        refreshBookmarkBar()
         if (group?.incognito == true) {
             btnTabs.setTextColor(0xFFB388FF.toInt())
         } else {
             btnTabs.setTextColor(if (ThemeManager.isNight()) 0xFFFFFFFF.toInt() else 0xFF1B1D22.toInt())
         }
+    }
+
+    private var bookmarkBarSignature = ""
+
+    private fun refreshBookmarkBar() {
+        if (!::bookmarkBar.isInitialized) return
+        val items = BookmarksRepository.bookmarksIn(BookmarksRepository.FOLDER_BAR)
+        val signature = SettingsRepository.bookmarkBarVisible.toString() + "|" +
+            items.joinToString("|") { it.id + it.title + it.url }
+        if (signature == bookmarkBarSignature) return
+        bookmarkBarSignature = signature
+        bookmarkBarRow.removeAllViews()
+        if (!SettingsRepository.bookmarkBarVisible || items.isEmpty()) {
+            bookmarkBar.visibility = View.GONE
+            return
+        }
+        bookmarkBar.visibility = View.VISIBLE
+        items.forEach { bookmark ->
+            val chip = TextView(this)
+            chip.text = bookmark.title.ifBlank { Avatars.hostLabel(bookmark.url) }
+            chip.textSize = 11.5f
+            chip.maxLines = 1
+            chip.ellipsize = android.text.TextUtils.TruncateAt.END
+            chip.setPadding(Ui.dp(this, 8f), Ui.dp(this, 4f), Ui.dp(this, 8f), Ui.dp(this, 4f))
+            chip.setTextColor(if (ThemeManager.isNight()) 0xFFE8EAEF.toInt() else 0xFF1B1D22.toInt())
+            chip.setOnClickListener { loadInActive(bookmark.url) }
+            chip.setOnLongClickListener {
+                tileMenu(bookmark)
+                true
+            }
+            bookmarkBarRow.addView(
+                chip,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = Ui.dp(this, 4f) }
+            )
+        }
+        val more = TextView(this)
+        more.text = "»"
+        more.textSize = 14f
+        more.setPadding(Ui.dp(this, 8f), Ui.dp(this, 2f), Ui.dp(this, 8f), Ui.dp(this, 2f))
+        more.setTextColor(ThemeManager.accentColor())
+        more.setOnClickListener {
+            Panels.bookmarks(this, { url -> openUrlInNewTab(url) }, { bookmark -> editBookmark(bookmark) })
+        }
+        bookmarkBarRow.addView(more)
     }
 
     private fun reloadOrStop() {
@@ -963,12 +1017,14 @@ class MainActivity : BaseActivity() {
                 ChangeBus.bookmarksChanged()
                 homePage.refresh()
                 updateChrome()
+                refreshBookmarkBar()
             }
         } else {
             Panels.editBookmark(this, null, url) {
                 ChangeBus.bookmarksChanged()
                 homePage.refresh()
                 updateChrome()
+                refreshBookmarkBar()
                 Ui.toast(this, "Bookmarked")
             }
         }
