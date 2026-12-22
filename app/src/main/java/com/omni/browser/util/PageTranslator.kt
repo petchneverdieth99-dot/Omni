@@ -6,6 +6,7 @@ import android.os.Looper
 import android.webkit.WebView
 import org.json.JSONArray
 import org.json.JSONObject
+import org.json.JSONTokener
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -154,7 +155,8 @@ object PageTranslator {
     private fun parseItems(result: String?): List<Pair<Int, String>> {
         if (result.isNullOrBlank() || result == "null") return emptyList()
         val decoded = try {
-            JSONObject("{\"v\":$result}").optString("v")
+            val parsed = JSONTokener(result).nextValue()
+            parsed as? String ?: ""
         } catch (t: Throwable) {
             ""
         }

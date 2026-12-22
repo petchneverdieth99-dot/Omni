@@ -90,6 +90,7 @@ import com.omni.browser.util.Thumbnails
 import com.omni.browser.util.Translator
 import com.omni.browser.util.Ui
 import org.json.JSONObject
+import org.json.JSONTokener
 import java.io.ByteArrayInputStream
 
 class MainActivity : BaseActivity() {
@@ -1707,7 +1708,8 @@ class MainActivity : BaseActivity() {
                 MotionEvent.ACTION_UP -> {
                     webView.removeCallbacks(longPressRunnable)
                     webView.postDelayed({
-                        val type = webView.hitTestResult?.type ?: -1
+                        // the touch listener hands us a View; the hit test lives on WebView
+                        val type = (webView as? WebView)?.hitTestResult?.type ?: -1
                         lastTouchWasAnchor =
                             type == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
                                 type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
@@ -2376,7 +2378,8 @@ class MainActivity : BaseActivity() {
     private fun decodeJsPayload(result: String?): JSONObject {
         if (result.isNullOrBlank() || result == "null") return JSONObject()
         val text = try {
-            JSONObject("{"v":$result}").optString("v")
+            val parsed = JSONTokener(result).nextValue()
+            parsed as? String ?: ""
         } catch (t: Throwable) {
             ""
         }
