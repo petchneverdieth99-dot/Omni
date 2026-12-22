@@ -1,8 +1,8 @@
 # Omni APK build info
 
-- commit: `e8e150dce68a92140a7c3e8a3dbe6c79b230ffae`
-- run: #20
-- built: Tue Dec 22 14:00:36 UTC 2026
+- commit: `cf77839b18082ba5bc2069ce070fa201e686ad93`
+- run: #24
+- built: Tue Dec 22 17:13:55 UTC 2026
 - apk size: 5.1M
 
 ## Signature
@@ -28,18 +28,18 @@ V2 Signer: public key MD5 digest: 4a09eba056c054415a91c3b6530f69c9
 ```
 ## Package
 ```
-package: name='com.omni.browser' versionCode='3' versionName='2.0.1' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
+package: name='com.omni.browser' versionCode='4' versionName='3.0' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
 minSdkVersion:'26'
 targetSdkVersion:'35'
 uses-permission: name='android.permission.INTERNET'
 uses-permission: name='android.permission.ACCESS_NETWORK_STATE'
+uses-permission: name='android.permission.CAMERA'
+uses-permission: name='android.permission.RECORD_AUDIO'
 uses-permission: name='android.permission.WRITE_EXTERNAL_STORAGE' maxSdkVersion='28'
 uses-permission: name='com.omni.browser.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
 application-label:'Omni'
 application-label-af:'Omni'
 application-label-am:'Omni'
-application-label-ar:'Omni'
-application-label-as:'Omni'
 ```
 ## Contents (first entries)
 ```
@@ -48,10 +48,10 @@ Archive:  app/build/outputs/apk/release/app-release.apk
 ---------  ---------- -----   ----
        56  1981-01-01 01:01   META-INF/com/android/build/gradle/app-metadata.properties
       120  1981-01-01 01:01   META-INF/version-control-info.textproto
-     3403  1981-01-01 01:01   assets/dexopt/baseline.prof
-      242  1981-01-01 01:01   assets/dexopt/baseline.profm
-  9406732  1981-01-01 01:01   classes.dex
-   670856  1981-01-01 01:01   classes2.dex
+     3377  1981-01-01 01:01   assets/dexopt/baseline.prof
+      241  1981-01-01 01:01   assets/dexopt/baseline.profm
+  9256044  1981-01-01 01:01   classes.dex
+   860656  1981-01-01 01:01   classes2.dex
      3620  1981-01-01 01:01   assets/filters/omni-base.txt
      1738  1981-01-01 01:01   DebugProbesKt.bin
         6  1981-01-01 01:01   META-INF/androidx.activity_activity-ktx.version
