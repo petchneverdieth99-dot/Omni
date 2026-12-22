@@ -428,7 +428,7 @@ class TabsActivity : BaseActivity() {
         val name: TextView = root.findViewById(R.id.groupName)
         val meta: TextView = root.findViewById(R.id.groupMeta)
         val add: TextView = root.findViewById(R.id.groupAdd)
-        val more: TextView = root.findViewById(R.id.groupMore)
+        val more: TextView = root.findViewById(R.id.btnGroupMore)
     }
 
     private inner class TabHolder(val card: View) : RecyclerView.ViewHolder(card) {
@@ -471,7 +471,7 @@ class TabsActivity : BaseActivity() {
         add.setTextColor(ThemeManager.accentColor())
         row.addView(add, LinearLayout.LayoutParams(Ui.dp(this, 34f), Ui.dp(this, 34f)))
         val more = TextView(this)
-        more.id = R.id.groupMore
+        more.id = R.id.btnGroupMore
         more.text = "⋮"
         more.textSize = 17f
         more.gravity = Gravity.CENTER
