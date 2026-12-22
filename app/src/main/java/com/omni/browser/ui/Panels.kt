@@ -7,7 +7,6 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
-import android.graphics.Typeface
 import android.net.Uri
 import android.text.Editable
 import android.text.TextWatcher
@@ -21,8 +20,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.widget.AppCompatEditText
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.omni.browser.data.Bookmark
@@ -32,7 +29,6 @@ import com.omni.browser.data.DownloadsRepository
 import com.omni.browser.data.HistoryRepository
 import com.omni.browser.data.NoteEntry
 import com.omni.browser.data.NotesRepository
-import com.omni.browser.data.RulesRepository
 import com.omni.browser.data.SearchEngine
 import com.omni.browser.data.SettingsRepository
 import com.omni.browser.data.SiteAppsRepository
@@ -50,7 +46,7 @@ import java.io.File
 /** All the sidebar panels and quick-action sheets used by the browser. */
 object Panels {
 
-    private class Sheet(val dialog: BottomSheetDialog, val content: LinearLayout, val search: EditText?)
+    private class Sheet(val dialog: BottomSheetDialog, val content: LinearLayout)
 
     // ---------------------------------------------------------------- shared
 
@@ -97,9 +93,8 @@ object Panels {
         header.addView(close)
         root.addView(header)
 
-        var searchField: EditText? = null
         if (searchHint != null) {
-            searchField = EditText(activity)
+            val searchField = EditText(activity)
             searchField.hint = searchHint
             searchField.textSize = 13f
             searchField.setSingleLine(true)
@@ -138,7 +133,7 @@ object Panels {
 
         dialog.setContentView(root)
         dialog.behavior.peekHeight = (activity.resources.displayMetrics.heightPixels * 0.78f).toInt()
-        return Sheet(dialog, content, searchField)
+        return Sheet(dialog, content)
     }
 
     private fun item(

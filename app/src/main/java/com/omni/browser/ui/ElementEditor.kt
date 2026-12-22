@@ -67,7 +67,7 @@ class ElementEditor(
         width = 0
         height = 0
         sourceUrl = payload.optString("pageUrl")
-        showPanel(payload)
+        showPanel()
     }
 
     fun onGeometry(payload: JSONObject) {
@@ -99,7 +99,7 @@ class ElementEditor(
     private fun onColor(): Int = if (night()) Color.WHITE else 0xFF1B1D22.toInt()
     private fun panelColor(): Int = if (night()) 0xFF14171E.toInt() else Color.WHITE
 
-    private fun showPanel(payload: JSONObject) {
+    private fun showPanel() {
         if (dialog?.isShowing == true) {
             updateInfo()
             return

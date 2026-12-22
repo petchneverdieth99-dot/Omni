@@ -76,19 +76,6 @@ class HomePageView @JvmOverloads constructor(
         if (childCount > 0) refresh()
     }
 
-    fun setEditMode(enabled: Boolean) {
-        editMode = enabled
-        rebuild()
-    }
-
-    fun focusSearch() {
-        searchField.requestFocus()
-        searchField.post {
-            val manager = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
-            manager?.showSoftInput(searchField, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
-        }
-    }
-
     fun refresh() {
         if (!isAttachedToWindow) return
         applyBackground()

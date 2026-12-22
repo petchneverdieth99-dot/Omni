@@ -15,7 +15,6 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
-import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -44,7 +43,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.view.GravityCompat
 import androidx.drawerlayout.widget.DrawerLayout
-import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.omni.browser.browser.Blocker
 import com.omni.browser.browser.ContextScript
@@ -66,12 +64,10 @@ import com.omni.browser.data.TabsRepository
 import com.omni.browser.data.ZoomRepository
 import com.omni.browser.ui.BookmarksActivity
 import com.omni.browser.ui.ElementEditor
-import com.omni.browser.ui.ExtensionsActivity
 import com.omni.browser.ui.FiltersActivity
 import com.omni.browser.ui.HomePageView
 import com.omni.browser.ui.Panels
 import com.omni.browser.ui.PreviewSheet
-import com.omni.browser.ui.RuleEditorActivity
 import com.omni.browser.ui.RulesActivity
 import com.omni.browser.ui.SettingsActivity
 import com.omni.browser.ui.TabStripView
@@ -1253,6 +1249,7 @@ class MainActivity : BaseActivity() {
         }
         val anchor = findViewById<View>(R.id.addressPill)
         try {
+            if (anchor.width <= 0) return
             popup.width = anchor.width
             if (!popup.isShowing) popup.showAsDropDown(anchor, 0, Ui.dp(this, 4f))
         } catch (t: Throwable) {

@@ -34,7 +34,6 @@ class TabStripView @JvmOverloads constructor(
 
     private val collapsedGroups = HashSet<String>()
     private var night = false
-    private var accent = 0xFF3D5AFE.toInt()
     private val density = resources.displayMetrics.density
     private val row = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -53,7 +52,6 @@ class TabStripView @JvmOverloads constructor(
     fun refresh() {
         row.removeAllViews()
         night = com.omni.browser.util.ThemeManager.isNight()
-        accent = com.omni.browser.util.ThemeManager.accentColor()
         TabsRepository.load()
         val activeGroupId = TabsRepository.activeGroupId
         TabsRepository.groups.forEach { group ->
@@ -186,9 +184,4 @@ class TabStripView @JvmOverloads constructor(
     private fun withAlpha(color: Int, alpha: Int): Int =
         Color.argb(alpha.coerceIn(0, 255), Color.red(color), Color.green(color), Color.blue(color))
 
-    private fun blend(color: Int, other: Int, ratio: Float): Int = Color.rgb(
-        (Color.red(color) * ratio + Color.red(other) * (1 - ratio)).toInt().coerceIn(0, 255),
-        (Color.green(color) * ratio + Color.green(other) * (1 - ratio)).toInt().coerceIn(0, 255),
-        (Color.blue(color) * ratio + Color.blue(other) * (1 - ratio)).toInt().coerceIn(0, 255)
-    )
 }
