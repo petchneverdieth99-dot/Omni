@@ -1,4 +1,4 @@
-# Omni Browser 7.9
+# Omni Browser 7.10
 
 A small, private Android browser built around three ideas:
 
@@ -12,6 +12,18 @@ A small, private Android browser built around three ideas:
 Package `com.omni.browser` · minSdk 26 · targetSdk 35 · Kotlin + WebView.
 
 ---
+
+## 0. What is new in 7.10 — keep your place, and lock it
+
+- **Your place survives a reload or an app restart.** The page reports how far you have
+  scrolled, and the app keeps the last place for each address (14 days). When the page loads
+  again, the reader is put back there. It keeps trying while the content loads, for up to 30
+  seconds, and stops at once if you touch the page.
+- **Lock scroll position** (right sidebar, 🔒). While locked, a jump of 300 px or more upward
+  that nobody's finger made is undone. Your own scrolling, with a finger or a fling, is not
+  affected. The lock ends when the page changes address or when you unlock it.
+- Limit: on feeds that load more posts as you scroll (such as Reddit's), the restore can only go
+  as far as the posts the page loads by itself.
 
 ## 0. What is new in 7.9 — a focus can no longer move the reader up
 

@@ -275,3 +275,9 @@ now taken without the scroll. versionCode 19 / 7.8, tag `v7.8.0`. Page-script su
 reader's position when a focus lands above it and the page moves up by 150 px or more. The
 log records "focus-held" and "focus-undone". versionCode 20 / 7.9, tag `v7.9.0`.
 Page-script suite: **108 checks**.
+
+## 7.10 — keep your place, and lock it
+
+The reader's position is kept per address (14 days) and put back after a reload or restart.
+A right-sidebar lock undoes upward jumps of 300 px or more. versionCode 21 / 7.10, tag `v7.10.0`.
+Page-script suite: **119 checks**.

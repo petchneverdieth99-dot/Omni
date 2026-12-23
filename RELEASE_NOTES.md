@@ -1,3 +1,27 @@
+# Omni Browser 7.10 — keep your place, and lock it
+
+versionCode **21**, versionName **7.10**, same key, installs over 7.9.
+
+## What is new
+
+- **The place is kept.** The page reports its scroll position; the app keeps it per address for
+  14 days and puts the reader back after a reload or an app restart. It keeps trying while the
+  content loads (up to 30 s) and stops as soon as the reader touches the page. A place is never
+  saved while it is being put back, so a short page cannot overwrite it.
+- **Lock scroll position** in the right sidebar. While locked, an upward jump of 300 px or more
+  that no finger made is undone. Normal scrolling and flings are unaffected. A new address ends
+  the lock.
+
+## Limit
+
+On feeds that load more as you scroll, the restore only reaches the posts the page loads by
+itself. A 14,677th-post position needs the page to reload those posts too.
+
+## Tests
+
+Page-script suite: **119 checks**, all passing. New: the place is reported; it is not saved
+while being put back; the put-back waits for content; a touch stops it; the lock undoes a
+300 px upward jump but keeps small moves and the reader's own scrolling; a new address ends the lock.
 # Omni Browser 7.9 — a focus can no longer move the reader up
 
 versionCode **20**, versionName **7.9**, same key, installs over 7.8.

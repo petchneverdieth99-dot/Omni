@@ -712,6 +712,86 @@ new Promise((resolve) => {
     resolve();
   });
 }).then(() => {
+  // 7.10: keep the reader's place, and lock it
+  return new Promise((resolve) => {
+    console.log('7.10: the reader keeps its place, and can be locked');
+    const MEM_KT = path.join(ROOT, 'app/src/main/java/com/omni/browser/browser/ScrollMemory.kt');
+    const dom = new JSDOM('<!doctype html><html><body><p>reader</p></body></html>', {
+      url: 'https://hentaiforce.example/g/1/', runScripts: 'outside-only', pretendToBeVisual: true
+    });
+    const w = dom.window;
+    const sent = [];
+    w.OmniBridge = { postMessage: (text) => sent.push(JSON.parse(text)) };
+    let y = 0;
+    let maxY = 500;                                     // the page is short until its content loads
+    Object.defineProperty(w, 'pageYOffset', { configurable: true, get: () => y });
+    Object.defineProperty(w, 'scrollY', { configurable: true, get: () => y });
+    const scrollCalls = [];
+    w.scrollTo = (opts) => {
+      const top = typeof opts === 'number' ? opts : opts.top;
+      scrollCalls.push(top);
+      y = Math.max(0, Math.min(top, maxY));
+    };
+    w.eval(rawString(MEM_KT, 'val SCRIPT: String ='));
+    const fire = () => w.dispatchEvent(new w.Event('scroll'));
+    const saved = () => sent.filter((m) => m.type === 'scroll-memory');
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+    (async () => {
+      // 1. the reader's place is reported (throttled)
+      y = 1234; fire();
+      await wait(700);
+      check('the page reports its scroll position over the bridge',
+        saved().length === 1 && saved()[0].y === 1234, JSON.stringify(saved()));
+
+      // 2. putting back waits for the content: the short page clamps, and nothing early is saved
+      const before = saved().length;
+      w.__omniScrollRestore(3000);
+      await wait(300);                                  // clamped at 500, still trying
+      const early = saved().slice(before).filter((m) => m.y < 3000);
+      check('a place is not saved while it is being put back', early.length === 0, JSON.stringify(early));
+      maxY = 5000;                                      // the content has loaded
+      await wait(400);
+      check('the reader is put back to the saved place once the content is there', y === 3000, y);
+      check('and the finished place is reported', saved().slice(before).some((m) => m.y === 3000),
+        JSON.stringify(saved().slice(before)));
+
+      // 3. the reader touching the page stops the put-back at once
+      maxY = 50; y = 100;
+      const calls = scrollCalls.length;
+      w.__omniScrollRestore(7000);                      // clamped to 50, not there yet
+      w.dispatchEvent(new w.Event('touchstart'));
+      await wait(600);
+      check('a touch stops the put-back: no further attempts', scrollCalls.length === calls + 1, scrollCalls.length - calls);
+      maxY = 9000;
+      await wait(300);
+      check('and the page is left where the reader put it', y === 50, y);
+
+      // 4. the lock undoes a jump nobody made
+      y = 2000; fire();
+      w.__omniScrollLock(true);
+      y = 1200; fire();                                 // an upward jump of 800 px
+      check('a locked page undoes an upward jump of 300 px or more', y === 2000, y);
+      y = 1900; fire();                                 // a small move is the reader's own
+      check('a locked page keeps a small move', y === 1900, y);
+      y = 1850; fire();
+      check('a locked page keeps the reader\'s own scrolling', y === 1850, y);
+
+      // 5. unlocking lets the page move again
+      w.__omniScrollLock(false);
+      y = 300; fire();
+      check('an unlocked page moves as before', y === 300, y);
+
+      // 6. a page change ends the lock
+      w.__omniScrollLock(true);
+      y = 2000; fire();
+      w.history.pushState({}, '', '/g/2/');
+      y = 100; fire();
+      check('a lock does not hold a new address', y === 100, y);
+      resolve();
+    })();
+  });
+}).then(() => {
   console.log('');
   console.log((failures === 0 ? 'ALL ' + checks + ' CHECKS PASSED' : failures + ' of ' + checks + ' CHECKS FAILED'));
   process.exit(failures === 0 ? 0 : 1);

@@ -55,6 +55,7 @@ import com.omni.browser.browser.ScrollDiagnostics
 import com.omni.browser.browser.CrxInstaller
 import com.omni.browser.browser.KeepAliveScript
 import com.omni.browser.browser.PageGuard
+import com.omni.browser.browser.ScrollMemory
 import com.omni.browser.browser.PageZoom
 import com.omni.browser.browser.ContextScript
 import com.omni.browser.browser.ExtensionsRepository
@@ -170,6 +171,8 @@ class MainActivity : BaseActivity() {
     private lateinit var switchDesktop: Switch
 
     private val webViews = HashMap<String, WebView>()
+    // 7.10: the tabs whose reader position is locked (cleared when the tab starts a new page)
+    private val lockedTabs = HashSet<String>()
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var desktopMode = false
@@ -677,6 +680,11 @@ class MainActivity : BaseActivity() {
             drawerLayout.closeDrawers()
             showScrollLog()
         }
+        // 7.10: lock the reader's place where it is, so a jump nobody made is undone.
+        findViewById<TextView>(R.id.btnScrollLock).setOnClickListener {
+            drawerLayout.closeDrawers()
+            toggleScrollLock()
+        }
         // 7.4: the YouTube blocklist, one tap from the right sidebar.
         findViewById<TextView>(R.id.btnYouTubeBlocked).setOnClickListener {
             drawerLayout.closeDrawers()
@@ -834,6 +842,24 @@ class MainActivity : BaseActivity() {
     }
 
     /** 7.6: shows the recorded upward jumps, with copy and clear. Memory only. */
+    private fun toggleScrollLock() {
+        val tabId = TabsRepository.activeTabId
+        val webView = currentWebView() ?: return
+        val nowLocked = if (lockedTabs.contains(tabId)) {
+            lockedTabs.remove(tabId)
+            false
+        } else {
+            lockedTabs.add(tabId)
+            true
+        }
+        webView.evaluateJavascript(ScrollMemory.lockCall(nowLocked), null)
+        android.widget.Toast.makeText(
+            this,
+            if (nowLocked) "Scroll locked: jumps are undone" else "Scroll unlocked",
+            android.widget.Toast.LENGTH_SHORT
+        ).show()
+    }
+
     private fun showScrollLog() {
         val count = ScrollDiagnostics.count()
         val body = if (count == 0) {
@@ -1893,7 +1919,7 @@ class MainActivity : BaseActivity() {
 
     private fun showAbout() {
         val version = try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "7.9"
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "7.10"
         } catch (t: Throwable) {
             "2.0"
         }
@@ -2244,6 +2270,8 @@ class MainActivity : BaseActivity() {
 
         override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
             super.onPageStarted(view, url, favicon)
+            // 7.10: a new page is never locked
+            (view.tag as? String)?.let { lockedTabs.remove(it) }
 
             // 7.0: a last-chance rescue. Some ads navigate with history tricks or a
             // meta refresh, which never reach shouldOverrideUrlLoading. If the tab
@@ -2334,6 +2362,13 @@ class MainActivity : BaseActivity() {
             if (!Blocker.isAdDestination(clean)) lastSafeUrl[tabId] = clean
             applyZoom(view, clean)
             injectForPage(view, clean, "end")
+            // 7.10: keep the reader's place across a reload or an app restart
+            if (clean.startsWith("http")) {
+                view.evaluateJavascript(ScrollMemory.SCRIPT, null)
+                ScrollMemory.savedY(applicationContext, url)?.let { y ->
+                    view.evaluateJavascript(ScrollMemory.restoreCall(y), null)
+                }
+            }
             // 7.0: a pinned tab starts its keep-alive as soon as it has a document,
             // even while another tab is the one on screen.
             if (TabsRepository.tab(tabId)?.pinned == true) {
@@ -2767,6 +2802,10 @@ class MainActivity : BaseActivity() {
         when (json.optString("type")) {
             // 7.6: the page-side recorder reports an upward jump nobody caused
             "scroll-jump" -> ScrollDiagnostics.record(json, Ui.hostOf(currentUrl))
+            // 7.10: the page's reader position, kept so a reload or restart returns to it
+            "scroll-memory" -> if (json.has("y")) {
+                ScrollMemory.save(applicationContext, currentUrl, json.optInt("y"))
+            }
             "context" -> {
                 val payload = json.optJSONObject("payload") ?: return
                 mainHandler.post { showContextMenu(payload) }
