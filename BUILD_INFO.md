@@ -1,8 +1,8 @@
 # Omni APK build info
 
-- commit: `75524aa0c7a8fe1b78662b51c7788215008670da`
-- run: #47
-- built: Wed Dec 23 14:59:23 UTC 2026
+- commit: `22f6a64cc1a950629943a635f6505eac200d0eb0`
+- run: #48
+- built: Wed Dec 23 15:39:05 UTC 2026
 - apk size: 1.7M
 
 ## Signature
@@ -28,7 +28,7 @@ V2 Signer: public key MD5 digest: 4a09eba056c054415a91c3b6530f69c9
 ```
 ## Package
 ```
-package: name='com.omni.browser' versionCode='10' versionName='6.2' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
+package: name='com.omni.browser' versionCode='11' versionName='7.0' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
 minSdkVersion:'26'
 targetSdkVersion:'35'
 uses-permission: name='android.permission.INTERNET'
@@ -48,10 +48,10 @@ Archive:  app/build/outputs/apk/release/app-release.apk
 ---------  ---------- -----   ----
        56  1981-01-01 01:01   META-INF/com/android/build/gradle/app-metadata.properties
       120  1981-01-01 01:01   META-INF/version-control-info.textproto
-     1974  1981-01-01 01:01   assets/dexopt/baseline.prof
-      265  1981-01-01 01:01   assets/dexopt/baseline.profm
-  1859544  1981-01-01 01:01   classes.dex
-     6167  1981-01-01 01:01   assets/filters/omni-base.txt
+     1972  1981-01-01 01:01   assets/dexopt/baseline.prof
+      270  1981-01-01 01:01   assets/dexopt/baseline.profm
+  1883392  1981-01-01 01:01   classes.dex
+     7130  1981-01-01 01:01   assets/filters/omni-base.txt
       928  1981-01-01 01:01   kotlin/annotation/annotation.kotlin_builtins
      3685  1981-01-01 01:01   kotlin/collections/collections.kotlin_builtins
       200  1981-01-01 01:01   kotlin/coroutines/coroutines.kotlin_builtins
@@ -59,7 +59,7 @@ Archive:  app/build/outputs/apk/release/app-release.apk
     18661  1981-01-01 01:01   kotlin/kotlin.kotlin_builtins
      3399  1981-01-01 01:01   kotlin/ranges/ranges.kotlin_builtins
      2426  1981-01-01 01:01   kotlin/reflect/reflect.kotlin_builtins
-     9204  1981-01-01 01:01   AndroidManifest.xml
+     9480  1981-01-01 01:01   AndroidManifest.xml
       744  1981-01-01 01:01   res/-1.xml
      2180  1981-01-01 01:01   res/-4.xml
       352  1981-01-01 01:01   res/-5.xml
