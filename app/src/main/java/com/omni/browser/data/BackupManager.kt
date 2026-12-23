@@ -56,6 +56,16 @@ object BackupManager {
                 }
             }
         }
+        // 7.4: the YouTube blocklist is a JSON *array*, so it travels as text
+        // instead of being re-embedded as an object.
+        val youtubeBlocks = Store.read("youtube_blocks.json")
+        if (youtubeBlocks.isNotBlank()) {
+            try {
+                data.put("youtube_blocks", JSONArray(youtubeBlocks))
+            } catch (t: Throwable) {
+                // a corrupt blocklist is not a reason to lose the backup
+            }
+        }
         val lists = JSONArray()
         Store.listFiles("lists", ".txt").forEach { file ->
             try {
@@ -117,6 +127,9 @@ object BackupManager {
             val section = data.optJSONObject(name) ?: return@forEach
             if (Store.write(name, section.toString(2))) restored++
         }
+        data.optJSONArray("youtube_blocks")?.let { array ->
+            if (Store.write("youtube_blocks.json", array.toString(2))) restored++
+        }
         data.optJSONArray("lists")?.let { array ->
             for (i in 0 until array.length()) {
                 val entry = array.optJSONObject(i) ?: continue
@@ -148,6 +161,7 @@ object BackupManager {
         NotesRepository.reload()
         DownloadsRepository.reload()
         ZoomRepository.reload()
+        YouTubeBlocksRepository.reload()
         SiteAppsRepository.reload()
         ExtensionsRepository.reload()
         Blocker.reload(context)
