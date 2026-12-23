@@ -241,3 +241,12 @@ inspection and the published `v7.4.0` release. Assets: `OmniBrowser-7.4-release.
 (The run before it, 51411719890, failed on a Maven Central `429 Too Many Requests`
 while Gradle resolved its plugins — no code was involved; the rerun went green.)
 
+## 7.5 — the scroll loop on nhentai / hentaiforce
+
+The page guard's scroll restore (7.1, widened in 7.3) is removed: no injected script
+scrolls the page any more. Skip links are hidden with `visibility` instead of
+`display: none`, the guard rescans at most every 700 ms, and text is read only from
+short nodes. versionCode 16 / 7.5, tag `v7.5.0`. Page-script suite: **93 checks**.
+Verified by reading the code and the jsdom suite; not on the live sites (no outbound
+access from the sandbox).
+

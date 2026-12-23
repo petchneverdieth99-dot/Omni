@@ -1,3 +1,45 @@
+# Omni Browser 7.5 — the scroll loop on nhentai and hentaiforce is gone
+
+versionCode **16**, versionName **7.5**, same key, installs over 7.4.
+
+## 1. Nothing scrolls the page any more
+
+Since 7.1, a "page guard" watched the scroll position and put it back whenever the page
+moved up without a finger on it (7.3 widened it to the whole page). On nhentai and
+hentaiforce a gallery moves by itself while its images load and re-lays out, so the
+guard "corrected" a move the reader never made. The site reacted to the correction,
+and the page went down, up, down, up on every scroll. That is the loop you saw.
+
+The guard's scroll code is removed. No injected script calls `scrollTo` now (zoom still
+keeps the reading position when you change it, and nothing else touches it). The page
+scrolls exactly as it does in Chrome.
+
+## 2. Hiding a node does not move the page
+
+Skip links were hidden with `display: none` after load. That takes a box out of the
+flow, and when the box sits above the reader the text under it jumps. They are hidden
+with `visibility: hidden` and `pointer-events: none` now, so the layout stays put. The
+stylesheet still removes skip links that were there before the first paint, which
+cannot move anything.
+
+## 3. A calmer page guard
+
+- The guard rescans at most once per 700 ms while a page is busy (it was 250 ms).
+- Text is read only from short, shallow nodes, not from the whole body of a gallery.
+- Preview badges are checked as leaves only.
+
+## Tests
+
+Page-script suite: **93 checks**, all passing. The three scroll checks now assert the
+opposite of 7.1 and 7.3: a page that moves up on its own is left alone, and repeated
+down/up moves never call `scrollTo`.
+
+## Note
+
+The sandbox cannot reach nhentai or hentaiforce, so this was verified by reading the
+scripts and by the jsdom suite, not by scrolling those sites. Please confirm on the
+phone; if a site still jumps, tell me the page and what it did.
+
 # Omni Browser 7.4 — every panel round, YouTube that forgets, Chrome zoom, per-tab progress, one ＋ on the right
 
 versionCode **15**, versionName **7.4**, same key, installs over 7.3.

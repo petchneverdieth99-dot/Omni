@@ -226,9 +226,10 @@ new Promise((resolve) => {
   }
 
   {
-    // 7.3: an ad removed above the reading position used to pull the page up by
-    // half a screen. The guard must undo that too, not only a jump to the very top.
-    console.log('7.3: scroll guard in the middle of a chapter');
+    // 7.5: the scroll guard is gone. A page that moves up by itself (an image
+    // finishing above the reader, a gallery re-laying itself out) is left alone;
+    // the script never calls scrollTo, so it cannot start a down/up loop.
+    console.log('7.5: no script scrolls the page (nhentai / hentaiforce loop)');
     const GUARD_KT = path.join(ROOT, 'app/src/main/java/com/omni/browser/browser/PageGuard.kt');
     const dom = new JSDOM('<!doctype html><html><body><p>chapter</p></body></html>', {
       url: 'https://nhentai.example/g/1/',
@@ -247,15 +248,18 @@ new Promise((resolve) => {
       y = top;
     };
     const fire = () => w.dispatchEvent(new w.Event('scroll'));
-    fire();                        // records 2400
+    fire();
     y = 1400;
-    fire();                        // an upward teleport, not a scroll
-    check('scroll guard undoes an upward jump mid-chapter',
-      scrolled.length === 1 && scrolled[0] === 2400, JSON.stringify(scrolled));
-    check('scroll guard left the page at the reading position', y === 2400, y);
-    y = 3000;
-    fire();                        // a normal downward read is never touched
-    check('scroll guard leaves downward reading alone', scrolled.length === 1, JSON.stringify(scrolled));
+    fire();                        // the page moved up by itself
+    check('an upward move by the page is not "corrected" by the script',
+      scrolled.length === 0 && y === 1400, JSON.stringify(scrolled) + ' y=' + y);
+    for (let step = 0; step < 6; step++) {  // down, up, down, up ... the loop
+      y += 900; fire();
+      y -= 700; fire();
+    }
+    check('repeated down/up moves never trigger a scroll call',
+      scrolled.length === 0, JSON.stringify(scrolled));
+    check('the page keeps the position it was moved to', y === 1400 + 6 * 200, y);
   }
 
   console.log('Pinned tab keep-alive');
@@ -308,8 +312,10 @@ new Promise((resolve) => {
     check('page guard runs without throwing', threw === null, threw && threw.message);
 
     const skip = w.document.querySelector('.skip-link');
-    check('page guard hides the "Skip to content" link',
-      skip !== null && skip.style.display === 'none', skip && skip.style.display);
+    check('page guard hides the \"Skip to content\" link',
+      skip !== null && skip.style.visibility === 'hidden', skip && skip.style.visibility);
+    check('page guard does not take the skip link out of the layout (no display:none)',
+      skip !== null && skip.style.display !== 'none', skip && skip.style.display);
     check('page guard takes the skip link out of the tab order',
       skip.getAttribute('tabindex') === '-1' && skip.getAttribute('aria-hidden') === 'true');
     check('page guard removed the old editor overlay',
@@ -322,7 +328,7 @@ new Promise((resolve) => {
     check('page guard added its stylesheet',
       w.document.getElementById('__omni_guard_css') !== null);
 
-    // the scroll guard: a teleport to the top without a finger is undone
+    // 7.5: a teleport to the top without a finger is no longer undone by the script
     let y = 900;
     Object.defineProperty(w, 'pageYOffset', { configurable: true, get: () => y });
     Object.defineProperty(w, 'scrollY', { configurable: true, get: () => y });
@@ -333,12 +339,10 @@ new Promise((resolve) => {
       y = top;
     };
     const fire = () => w.dispatchEvent(new w.Event('scroll'));
-    fire();              // records 900
+    fire();
     y = 0;
-    fire();              // a teleport to the top with no gesture
-    check('scroll guard puts the reading position back', scrolled.length === 1 && scrolled[0] === 900,
-      JSON.stringify(scrolled));
-    check('scroll guard did not leave the page at the top', y === 900, y);
+    fire();
+    check('page guard never scrolls the page itself', scrolled.length === 0, JSON.stringify(scrolled));
 
   }
 
@@ -548,8 +552,8 @@ new Promise((resolve) => {
         const skip = w.document.querySelector('.skip-link');
         skip.focus();
         setTimeout(() => {
-          check('a focused skip link is hidden outright',
-            skip.style.display === 'none' && w.document.activeElement !== skip,
+          check('a focused skip link is hidden outright (without moving the layout)',
+            skip.style.visibility === 'hidden' && skip.style.display !== 'none' && w.document.activeElement !== skip,
             skip.style.display + ' / ' + (w.document.activeElement && w.document.activeElement.tagName));
           resolve();
         }, 90);

@@ -1862,7 +1862,7 @@ class MainActivity : BaseActivity() {
 
     private fun showAbout() {
         val version = try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "7.4"
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "7.5"
         } catch (t: Throwable) {
             "2.0"
         }
@@ -2600,8 +2600,8 @@ class MainActivity : BaseActivity() {
     /**
      * 7.1: the page scrubber is [PageGuard] now — one script that hides the
      * site's skip-navigation links (the blue "Skip to content" square in the
-     * corner), removes any overlay an older element-editor or a rule preview left
-     * behind, and stops a page from jumping back to the top on its own.
+     * corner) without moving the layout, and removes any overlay an older
+     * element-editor or a rule preview left behind. 7.5: it never scrolls the page.
      */
     private val pageHygieneScript: String get() = PageGuard.SCRIPT
 

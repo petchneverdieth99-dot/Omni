@@ -11,9 +11,10 @@ package com.omni.browser.browser
  *    corner, on top of the page, with the browser's blue focus ring around it —
  *    and its whole job is to jump the page somewhere. It is hidden here and
  *    taken out of the tab order, so it can neither show nor be tapped.
- * 2. **Pages that jump back to the top on their own.** A scroll guard notices a
- *    jump to the top that no finger caused and puts the offset back. A real swipe,
- *    a wheel or a key press always counts as "the reader meant it".
+ * 2. **Scrolling is never touched.** 7.1 and 7.3 had a guard that scrolled the page
+ *    back whenever it moved up without a finger. On long galleries that fought the
+ *    site's own layout and looked like a loop (down, up, down, up). It is gone:
+ *    the page keeps its own scroll position, as in Chrome.
  * 3. **Chrome left on the page by older builds.** Overlay nodes from the deleted
  *    element editor (and the preview badges rules can draw) are removed, together
  *    with inline accent-coloured outlines, on load and whenever the page mutates —
@@ -65,12 +66,22 @@ object PageGuard {
       (doc.head || root).appendChild(style);
     }
 
+    // 7.5: hide without changing the layout. display:none takes a box out of the
+    // flow, and when that box sits above the reader the text under it moves — the
+    // jump the reader saw. visibility keeps the box where it is.
+    function hideWithoutReflow(el) {
+      el.style.setProperty('visibility', 'hidden', 'important');
+      el.style.setProperty('pointer-events', 'none', 'important');
+    }
+
     var SKIP_TEXT = /skip\s+(to\s+)?(the\s+)?(main\s+)?content|skip\s+to\s+main|skip\s+navigation|skip\s+to\s+the\s+content/i;
     var SKIP_ATTR = /skip|screen-?reader|sr-only|visually-?hidden/i;
 
     function looksLikeSkipLink(el) {
       try {
-        var text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+        // 7.5: the text of a big container is the whole page; only short, shallow
+        // nodes can be a skip link, so only those are read.
+        var text = el.children.length <= 2 ? (el.textContent || '').replace(/\s+/g, ' ').trim() : '';
         if (text.length > 0 && text.length <= 60 && SKIP_TEXT.test(text)) { return true; }
         var label = el.getAttribute && el.getAttribute('aria-label');
         if (label && SKIP_TEXT.test(label)) { return true; }
@@ -88,9 +99,7 @@ object PageGuard {
         var el = nodes[i];
         if (!looksLikeSkipLink(el)) { continue; }
         try {
-          el.style.setProperty('display', 'none', 'important');
-          el.style.setProperty('visibility', 'hidden', 'important');
-          el.style.setProperty('pointer-events', 'none', 'important');
+          hideWithoutReflow(el);
           el.setAttribute('tabindex', '-1');
           el.setAttribute('aria-hidden', 'true');
           if (doc.activeElement === el && el.blur) { el.blur(); }
@@ -149,6 +158,7 @@ object PageGuard {
       for (var c = 0; c < chips.length; c++) {
         var chip = chips[c];
         var txt = (chip.textContent || '').trim();
+        if (chip.children.length) { continue; }
         if (txt !== 'Omni match' && txt !== 'Omni rule') { continue; }
         try { if (chip.parentNode) { chip.parentNode.removeChild(chip); } } catch (e) { }
       }
@@ -180,10 +190,7 @@ object PageGuard {
         if (tag === 'a' || tag === 'button' || tag === 'summary' || tag === 'label' ||
             el.hasAttribute('tabindex') || el.getAttribute('role') === 'link' ||
             el.getAttribute('role') === 'button') {
-          if (looksLikeSkipLink(el)) {
-            el.style.setProperty('display', 'none', 'important');
-            el.style.setProperty('visibility', 'hidden', 'important');
-          }
+          if (looksLikeSkipLink(el)) { hideWithoutReflow(el); }
           if (el.blur) { el.blur(); }
         }
       } catch (e) { }
@@ -201,65 +208,20 @@ object PageGuard {
         var el = event && event.target;
         if (!el || !looksLikeSkipLink(el)) { return; }
         try {
-          el.style.setProperty('display', 'none', 'important');
-          el.style.setProperty('visibility', 'hidden', 'important');
+          hideWithoutReflow(el);
           if (el.blur) { el.blur(); }
         } catch (e) { }
       }, true);
     }
 
-    // ------------------------------------------------------------- scroll guard
-    if (!window.__omniScrollGuard) {
-      window.__omniScrollGuard = true;
-      var lastY = window.pageYOffset || 0;
-      var lastAt = Date.now();
-      var lastGesture = 0;
-      var restoreUntil = 0;
-      var restores = 0;
-      var windowStart = Date.now();
-      function gesture() { lastGesture = Date.now(); }
-      var events = ['touchstart', 'touchmove', 'touchend', 'pointerdown', 'pointermove',
-                    'wheel', 'keydown', 'mousedown'];
-      for (var e = 0; e < events.length; e++) {
-        window.addEventListener(events[e], gesture, { passive: true, capture: true });
-      }
-      window.addEventListener('scroll', function () {
-        try {
-          var y = window.pageYOffset || 0;
-          var now = Date.now();
-          var wentUp = lastY - y;
-          var since = now - lastAt;
-          if (now - windowStart > 10000) { windowStart = now; restores = 0; }
-          if (now < restoreUntil) {
-            lastY = y;
-            lastAt = now;
-            return;
-          }
-          // 7.3: an *upward teleport* with nothing under the finger is the page (or
-          // an ad being removed above the reading position), not the reader — the
-          // offset goes back. This used to fire only near the very top, which is why
-          // a gallery could still jump half a screen up in the middle of a chapter.
-          // A fling moves in small steps, a swipe always counts as a gesture, and the
-          // guard stands down after three restores in ten seconds.
-          var noGesture = now - lastGesture > 700;
-          if (wentUp > 150 && since < 120 && noGesture && lastY > 200 && restores < 3) {
-            restores++;
-            restoreUntil = now + 450;
-            var target = lastY;
-            lastY = y;
-            lastAt = now;
-            window.scrollTo({ top: target, left: window.pageXOffset || 0, behavior: 'auto' });
-            return;
-          }
-          lastY = y;
-          lastAt = now;
-        } catch (err) { }
-      }, { passive: true });
-
-      // any touch cancels a pending restore: the reader is in charge
-      window.addEventListener('touchstart', function () { restoreUntil = 0; },
-        { passive: true, capture: true });
-    }
+    // ------------------------------------------------------------- scroll: none
+    //
+    // 7.5: there is deliberately no scroll code here at all. The 7.1 and 7.3 guards
+    // scrolled the page back whenever it moved upward without a finger on it. On
+    // nhentai and hentaiforce a gallery moves by itself while its images load, so
+    // the guard "corrected" a move the reader never made, the site reacted to the
+    // correction, and the page went down, up, down, up on every scroll. The page
+    // keeps its own scroll position, exactly as in Chrome.
 
     // ---------------------------------------------------------------- run + keep
     function cleanup() {
@@ -278,7 +240,7 @@ object PageGuard {
       var observer = new MutationObserver(function () {
         if (queued) { return; }
         queued = true;
-        setTimeout(function () { queued = false; cleanup(); }, 250);
+        setTimeout(function () { queued = false; cleanup(); }, 700);
       });
       try {
         observer.observe(doc.body, { childList: true, subtree: true });
