@@ -6,6 +6,9 @@ that finally zooms the whole site. versionCode **10**, versionName **6.2**,
 package `com.omni.browser`, minSdk 26, target/compile 35, same committed key, so it
 installs over 6.1 without uninstalling.
 
+Assets: `OmniBrowser-6.2-release.apk` (**1,764,352 B**) and
+`OmniBrowser-6.2-debug.apk` (6,185,746 B) on the `v6.2.0` release.
+
 ## 1. The orange box is gone — deleted, not hidden
 
 The coloured frame with handles in the top-left corner came from the page-element
@@ -235,9 +238,9 @@ committed key so it installs over 5.0.
 
 ## Verification
 
-- `:app:compileDebugKotlin` / `assembleDebug` / `assembleRelease` with R8, the R8
-  keep-check, the APK inspection and the jsdom page-script suite all run in CI;
-  the run for this commit is linked from `BUILD_STATUS.md` with the APK sizes.
+- CI run 46 (`51360754026`) is **green**: `:app:testDebugUnitTest` (which now
+  includes `PageZoomTest`), `assembleDebug`, `assembleRelease` with R8, the R8
+  keep-check (`11/11 ok`), the APK inspection and the jsdom page-script suite.
 - The jsdom suite is now **42 checks**: the picker/editor tests are gone with the
   code they tested, and four new checks cover the whole-page zoom (factor applied
   to the document root, 100 % removes it, it clamps at 25 % and re-applies

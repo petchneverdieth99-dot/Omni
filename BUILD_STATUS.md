@@ -131,3 +131,10 @@ page. The preview sheet is given an exact height. Zoom is now CSS `zoom` on the
 document root (`browser/PageZoom.kt`) with per-site storage and scroll restoration.
 versionCode 10 / 6.2, tag `v6.2.0`.
 
+Green run 46 (`51360754026`, commit `140e531`): *Run page-script tests* (42 checks),
+*Build APKs* (which also runs `:app:testDebugUnitTest`, including the new
+`PageZoomTest`), *Inspect the release APK*, *Check R8 kept the entry points* (11
+entries, all `ok`) and *Publish GitHub release* all succeeded — release `v6.2.0`,
+`OmniBrowser-6.2-release.apk` **1,764,352 B**, `OmniBrowser-6.2-debug.apk`
+**6,185,746 B**, `versionCode 10` / `versionName 6.2`.
+
