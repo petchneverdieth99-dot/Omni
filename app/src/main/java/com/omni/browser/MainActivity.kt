@@ -1983,8 +1983,11 @@ class MainActivity : BaseActivity() {
             //      duplicate-tab trick.
             if (request.isForMainFrame && isDuplicatePopup(view, target)) return true
 
+            // a link the reader really tapped may pass through a shortener, but
+            // nothing else gets to open an ad destination — not even on a tap, which
+            // is exactly how a popunder is born.
             if (request.isForMainFrame && Blocker.isAdDestination(target) &&
-                !lastTouchWasAnchor
+                !(lastTouchWasAnchor && Blocker.allowsTap(target))
             ) {
                 blockAdNavigation(view, target)
                 return true
