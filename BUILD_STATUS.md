@@ -48,6 +48,7 @@ tab for the same reason as the earlier ones.
 
 | Commit | What failed | Root cause | Fixed by |
 | --- | --- | --- | --- |
+| `fb5cb90` docs: 6.0 is green | Gradle dependency resolution (**not our code**) | Maven Central answered **429 Too Many Requests** while resolving `httpclient-4.5.14` / `jna-platform-5.6.0` — a registry rate limit on the shared runner, not a source problem | re-run of the same commit (`gh run rerun`); no source change |
 | `207cfc2` feat(switcher): folder mosaic | `:app:compileDebugKotlin` — 2 errors | the tab-card branch of the switcher adapter set `holder.mosaic` / `holder.overflow`, but those fields only exist on the *group* holder (`TabHolder` has no mosaic) | the next commit drops those two lines in the tab branch; cause read from `build-errors.md` |
 | `cdbc76f` feat: Omni Browser 5.0 | `:app:compileDebugKotlin` — 1 error | `MediaSaver.saveFile()` ended with a discarded `openTarget(...) { }` call, so the function had a declared `Result` return type and no return statement (`util/MediaSaver.kt:87 Missing return statement`) | the next 5.0 commit returns `openTarget(...)`; the error was read from the `build-errors.md` the workflow pushes on failure (Actions logs are unreadable from this environment) |
 
