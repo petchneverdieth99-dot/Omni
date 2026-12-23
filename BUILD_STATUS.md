@@ -8,8 +8,8 @@ and fixes are recorded below so nothing is lost.
 Current state: **green** — `:app:testDebugUnitTest`, the jsdom page-script suite,
 `:app:assembleDebug`, `:app:assembleRelease` (R8), the R8 keep-check
 (`keep-check.md`), APK inspection and the release upload all pass on the branch
-tip (latest: 4.1, run 32,
-release [v4.1.0](https://github.com/petchneverdieth99-dot/Omni/releases/tag/v4.1.0)).
+tip (latest: 5.0, run 35,
+release [v5.0.0](https://github.com/petchneverdieth99-dot/Omni/releases/tag/v5.0.0)).
 
 | Commit | What failed | Root cause | Fixed by |
 | --- | --- | --- | --- |
@@ -56,6 +56,13 @@ tab for the same reason as the earlier ones.
 | --- | --- | --- | --- |
 | `4bc857d` 4.1 cyberpunk theme | nothing — first 4.1 run was green | R8 is enabled for the first time, so the workflow gained a keep-check that greps the release `classes.dex` for the entry-point classes and the filter asset | run 30 (`51178716912`) |
 | `8a128f3` 4.1 icon + keep-check | `Check R8 kept the entry points` | the list included `WebPanelHost`, an internal class that R8 is free to rename (only classes the framework instantiates by name must survive) and the step printed nothing, because Actions logs are unreadable from this environment | `bf0eeb5` — the check now lists exactly the framework-instantiated classes, writes `keep-check.md` (committed) and only then fails; run 32 (`51181841970`) is green with every class `ok` |
+
+Release `v5.0.0`: `OmniBrowser-5.0-release.apk` **1,763,668 B** (R8 + resource
+shrinking keep the APK small while 5.0 adds the video downloader, the live preview
+sheet and the CRX installer) and `OmniBrowser-5.0-debug.apk` 6,182,986 B. Run 35
+(`51303981929`) is green with every keep-check entry `ok`; the one red 5.0 run
+(`51303385344`) was deleted **after** its cause was written in the 5.0 cycle table
+above.
 
 Release `v4.1.0`: `OmniBrowser-4.1-release.apk` **1,739,904 B** (was 5,356,553 B in
 4.0 — R8 + resource shrinking + `en`/`th` only) and `OmniBrowser-4.1-debug.apk`

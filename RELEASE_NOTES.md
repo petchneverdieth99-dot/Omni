@@ -110,6 +110,11 @@ straight over 4.1.
 
 ## Verification
 
+- CI run 35 (`51303981929`) is **green**: release APK
+  `OmniBrowser-5.0-release.apk` **1,763,668 B**, debug 6,182,986 B, `keep-check.md`
+  every entry `ok`. One earlier 5.0 run went red on a single Kotlin error
+  (`MediaSaver.saveFile` missing its `return`) — the cause is recorded in
+  `BUILD_STATUS.md` and the run was removed after the fix.
 - `:app:testDebugUnitTest`, the jsdom page-script suite (**53/53 checks**),
   `:app:assembleRelease` with R8, the R8 keep-check and the APK inspection all run
   in CI on every commit; `keep-check.md` carries the result.
