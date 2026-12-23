@@ -1,3 +1,141 @@
+# Omni Browser 5.0 — the "it just works" pass
+
+5.0 is a fix-and-polish release: nothing was rewritten for the sake of it, every
+item comes straight from the list of things that annoyed you on a real phone.
+versionCode **7**, versionName **5.0**, package `com.omni.browser`, minSdk 26,
+target/compile 35. The APK is signed with the same committed key, so it installs
+straight over 4.1.
+
+## 1. Scrolling, stray squares and pop-up chrome
+
+- **Pages no longer jump back to the top.** Setting the text zoom always forces a
+  full relayout, and that relayout was what threw long gallery pages (nhentai and
+  friends) back to the top while you scrolled up. The zoom is now written only
+  when the value actually changes, the scroll offset is restored around the
+  change, and a small anchor guard puts the offset back if a rule, the blocker
+  CSS or an extension re-touches the DOM right after the page loads.
+- **The blue square in the corner is gone.** Every page now gets a hygiene pass:
+  it removes overlay nodes a previous editor or picker session could leave behind
+  and switches off the WebView's blue tap highlight, which was being painted over
+  that leftover node. The element editor itself now draws only inside one fixed,
+  zero-sized, fully transparent host, so it cannot leak a tinted box either.
+- **The homepage no longer overlays a video.** Tapping a speed dial or the Home
+  button hides the start page *and* closes its search field; the delayed "show
+  keyboard" call is now skipped when the homepage is no longer on screen. That
+  keyboard/overlay was the thing popping up over YouTube.
+
+## 2. Left sidebar
+
+- **"Bookmarks" is gone**; only **Bookmark manager** remains, and it now opens as
+  a **draggable bottom sheet**: folder chips, search across title / URL / nickname
+  / description, long-press a row to rename, re-address, move it to another folder
+  or delete it, plus add a bookmark or a folder without leaving the page.
+- **Web panels** is a bottom sheet too: pin the page you are on, add one by
+  address, rename or unpin, and open one with a tap.
+- **Extensions can now install from the Chrome Web Store.** Paste a store link or
+  a 32-character id: Omni downloads the CRX from the store's update endpoint,
+  strips the CRX2/CRX3 header, and runs the result through the same zip installer
+  as a local file. Extensions that need a background page, `webRequest` or a
+  service worker are reported as partly unsupported instead of pretending to work
+  — only content scripts can run in Omni's sandbox.
+- **Translate moved out of the sidebar.** The toolbar button is the only way in.
+
+## 3. Homepage in the current tab
+
+- The **Home button** loads the start page in the tab you are on (long-press still
+  opens a new one), and tapping a **speed dial** navigates the current tab instead
+  of cloning it. No more tab pile-up while browsing.
+
+## 4. Tab strip dragging
+
+- Dragging was broken by two things: the chip returned `false` from `ACTION_DOWN`,
+  so the long-press timer was orphaned, and `updateChrome()` rebuilds the strip on
+  almost every page event, which killed a drag mid-gesture. The touch handler now
+  owns the gesture (tap still selects, long press starts the drag, cancel snaps
+  the chip back) and `refresh()` refuses to rebuild while a drag is live. Group
+  chips got the same treatment.
+
+## 5. Translate
+
+- One entry point only: the toolbar Translate button. (See §2.)
+
+## 6. Tabs & groups grid
+
+- Dragging a tab onto another cell **inside its group** now reorders the group by
+  the group's real tab order, not by the adapter position — so "grid 10 → grid 1"
+  lands where you dropped it, with a confirmation toast. Dropping on a group card
+  still moves the tab into that group, and dropping on a tab of another group
+  still creates a merged group.
+
+## 7. Right sidebar
+
+- **Desktop site is per site.** The choice is stored per host in
+  `desktop_sites.json` (`DesktopSitesRepository`) and applied as the user agent of
+  every tab of that host: YouTube can be desktop while danbooru stays mobile. The
+  global "desktop everywhere" switch still exists and wins.
+- **Edit page elements** was rebuilt: eight real handles with a 26 dp touch area, a
+  move surface that covers the whole selection (the old one was inset by 22 dp, so
+  a 40 dp pause button could not be dragged at all), the element's own
+  `transform` is preserved and the offset appended, flex/grid children get the
+  properties needed for a resize to stick, and a live `width × height` badge shows
+  what the drag is doing. The persisted rule format is unchanged, so rules written
+  by 4.x still apply and new rules still replay through `RuleScript`.
+- **Video downloader** lists what the page really plays — thumbnail, title,
+  resolution, duration, HLS or file — and then a quality ladder built from the
+  stream itself (144p … 1080p, each with its own estimated size from the master
+  playlist bitrate). A tap saves to **Movies/Omni** through MediaStore, with a
+  progress toast. HLS is stitched into a single `.ts`; encrypted (DRM) streams are
+  refused instead of producing a broken file.
+
+## 8. Backups
+
+- Automatic local backup is now **hourly** (`AUTO_BACKUP_INTERVAL` 1 h) and the
+  newest **24** are kept.
+- **Backup folder**: Settings → Backup & restore → *Backup folder* opens the real
+  system folder picker (SAF), remembers the tree permission, and from then on
+  every hourly backup is also copied there — e.g. `Download/Secret`, visible in
+  any file explorer. *Copy the newest backup there now* does it on demand, and the
+  choice can be cleared again.
+
+## 9. Context menu
+
+- **Open in new tab** → a **background** tab that does *not* join the current group
+  (Home when it is not the current group, otherwise the first other normal group).
+- **Open in new tab and switch** is gone.
+- **Open in new tab in this group** → a background tab inside the current group.
+- **Preview Page** → the link opens in a live, interactive WebView in a slide-up
+  sheet (`ui/LivePreviewSheet.kt`): favicon, title and domain in the header, ⤢ to
+  promote it into a real tab **inside the group the preview came from**, ✕ or back
+  to close it. The preview keeps its own history and its own cookies.
+
+## Verification
+
+- `:app:testDebugUnitTest`, the jsdom page-script suite (**53/53 checks**),
+  `:app:assembleRelease` with R8, the R8 keep-check and the APK inspection all run
+  in CI on every commit; `keep-check.md` carries the result.
+- A Kotlin 2.x front-end pass over all 52 source files reports **no syntax
+  errors**.
+
+## Honest limits
+
+- There is **no Android device in this environment**. Everything above is verified
+  by the compiler, the unit tests, the jsdom DOM suite and code review — not by a
+  human finger on a phone. The three UI-feel items (scroll anchoring on a specific
+  page, the eight handles on a specific element, the drag start delay) are the ones
+  most worth a quick check on your device.
+- **DRM / streaming video cannot be downloaded.** The ladder only lists what the
+  page exposes; sites that keep the quality list behind authenticated APIs or
+  blob-only playback will show fewer entries, and encrypted HLS is refused.
+- **Chrome Web Store installs are partial.** Content scripts work; anything that
+  needs `chrome.*` background APIs, a service worker, declarativeNetRequest or a
+  native host does not, and the install toast says so.
+- The hourly backup writes inside app storage every hour; the copy into your picked
+  folder needs that folder permission to still be valid (Android can revoke it
+  after a reboot on some OEM builds — re-pick the folder if the toast says it
+  failed).
+
+---
+
 # Omni Browser 4.1 — Night City edition
 
 4.1 repaints the whole app in Cyberpunk 2077 colours, sharpens the chrome on every

@@ -224,8 +224,20 @@ class TabsActivity : BaseActivity() {
             // tab dropped on a loose tab: create a group with both
             tab != null && targetTab != null && tab.id != targetTab.id -> {
                 if (from.group?.id == to.group?.id && insideGroupId.isNotEmpty()) {
-                    val index = adapter.rows.takeWhile { it != to }.count { it.type == TYPE_TAB }
-                    TabsRepository.moveTabInGroup(tab.id, index)
+                    // 5.0: reorder inside the group by the group's real order, not by
+                    // the adapter index (the grid keeps the old order until we reload,
+                    // which made "grid 10 → grid 1" land on the wrong cell).
+                    val siblings = TabsRepository.tabsIn(insideGroupId).map { it.id }
+                    val fromIndex = siblings.indexOf(tab.id)
+                    val targetIndex = siblings.indexOf(targetTab.id)
+                    if (fromIndex >= 0 && targetIndex >= 0 && fromIndex != targetIndex) {
+                        TabsRepository.moveTabInGroup(tab.id, targetIndex)
+                        Ui.toast(
+                            this,
+                            "Moved to position ${targetIndex + 1} in “" +
+                                (from.group?.name ?: "this group") + "”"
+                        )
+                    }
                 } else {
                     val created = TabsRepository.createGroup(
                         Avatars.hostLabel(tab.url).ifBlank { "Group" } + " + " +

@@ -253,6 +253,22 @@ class HomePageView @JvmOverloads constructor(
         return card
     }
 
+    /**
+     * 5.0: the homepage must never leave the keyboard (or a focused search field)
+     * behind when the tab moves on to a real page — that is what made an overlay
+     * pop up on top of videos.
+     */
+    fun closeKeyboard() {
+        try {
+            searchField.clearFocus()
+            val manager = context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
+                as android.view.inputmethod.InputMethodManager
+            manager.hideSoftInputFromWindow(searchField.windowToken, 0)
+        } catch (t: Throwable) {
+            // ignore
+        }
+    }
+
     /** Opens the keyboard for the homepage search box (first tap included). */
     private fun openKeyboard() {
         try {
@@ -265,10 +281,13 @@ class HomePageView @JvmOverloads constructor(
             )
             searchField.postDelayed({
                 try {
-                    manager.showSoftInput(
-                        searchField,
-                        android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT
-                    )
+                    // Only if the homepage is still the thing on screen.
+                    if (isShown && visibility == View.VISIBLE && searchField.hasFocus()) {
+                        manager.showSoftInput(
+                            searchField,
+                            android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT
+                        )
+                    }
                 } catch (t: Throwable) {
                     // ignore
                 }

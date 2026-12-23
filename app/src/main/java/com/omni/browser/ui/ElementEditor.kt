@@ -71,6 +71,12 @@ class ElementEditor(
     }
 
     fun onGeometry(payload: JSONObject) {
+        val incoming = payload.optString("selector")
+        if (incoming.isNotBlank() && incoming != selector) {
+            // a drag finished on a different element than the panel knows about
+            selector = incoming
+            sourceUrl = sourceUrl.ifBlank { webView.url ?: "" }
+        }
         tx = payload.optInt("tx")
         ty = payload.optInt("ty")
         width = payload.optInt("width")
@@ -172,8 +178,8 @@ class ElementEditor(
         ))
 
         val hint = TextView(activity)
-        hint.text = "Drag the eight handles to resize · drag the dashed middle box to move. " +
-            "Changes are saved as rules for $host."
+        hint.text = "Drag one of the eight square handles to resize, or drag anywhere inside " +
+            "the selection to move it. Changes are saved as rules for $host and survive a reload."
         hint.textSize = 11f
         hint.setTextColor(0xFF8A93A6.toInt())
         hint.setPadding(0, dp(10), 0, 0)
@@ -280,6 +286,7 @@ class ElementEditor(
 
     private fun resetElement() {
         if (selector.isBlank()) return
+        evaluate("window.__omniEditorReset && window.__omniEditorReset();")
         val matches = RulesRepository.rules.filter { it.site == host && it.selector == selector }
         matches.forEach { RulesRepository.delete(it.id) }
         ChangeBus.rulesChanged()

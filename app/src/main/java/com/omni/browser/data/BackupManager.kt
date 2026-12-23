@@ -26,8 +26,9 @@ object BackupManager {
     const val VERSION = 1
 
     private const val DIR = "backups"
-    private const val MAX_LOCAL_BACKUPS = 8
-    private const val AUTO_BACKUP_INTERVAL = 12 * 60 * 60 * 1000L
+    private const val MAX_LOCAL_BACKUPS = 24
+    // 5.0: an automatic backup every hour instead of every twelve.
+    private const val AUTO_BACKUP_INTERVAL = 60 * 60 * 1000L
 
     private val jsonFiles = listOf(
         "settings.json",
@@ -77,7 +78,7 @@ object BackupManager {
         return JSONObject().apply {
             put("format", FORMAT)
             put("version", VERSION)
-            put("app", "Omni Browser 3.0")
+            put("app", "Omni Browser 5.0")
             put("createdAt", System.currentTimeMillis())
             put("data", data)
         }
@@ -161,13 +162,49 @@ object BackupManager {
     fun createLocalBackup(context: Context): File? = try {
         val folder = Store.dir(DIR)
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+        val text = snapshot().toString(2)
         val file = File(folder, "omni-$stamp.json")
-        file.writeText(snapshot().toString(2))
+        file.writeText(text)
         prune()
+        // 5.0: also drop a copy into the folder the user picked in Settings, so the
+        // backup is visible in any file explorer (Download/Secret, SD card, ...).
+        writeToPickedFolder(context, "omni-$stamp.json", text)
         markBackedUp()
         file
     } catch (t: Throwable) {
         null
+    }
+
+    /** True when a picture of the data was written to the user's own folder. */
+    fun writeToPickedFolder(context: Context, fileName: String, text: String): Boolean {
+        val stored = SettingsRepository.backupFolderUri
+        if (stored.isBlank()) return false
+        return try {
+            val tree = Uri.parse(stored)
+            val folder = androidx.documentfile.provider.DocumentFile.fromTreeUri(context, tree)
+                ?: return false
+            if (!folder.canWrite()) return false
+            val existing = folder.findFile(fileName)
+            val target = existing ?: folder.createFile("application/json", fileName)
+            ?: return false
+            context.contentResolver.openOutputStream(target.uri)?.use { output ->
+                output.write(text.toByteArray(Charsets.UTF_8))
+                output.flush()
+            } ?: return false
+            true
+        } catch (t: Throwable) {
+            false
+        }
+    }
+
+    /** Copies the newest local backup into the picked folder on demand. */
+    fun pushNewestToPickedFolder(context: Context): Boolean {
+        val newest = localBackups().firstOrNull() ?: createLocalBackup(context) ?: return false
+        return try {
+            writeToPickedFolder(context, "omni-manual-" + newest.name.removePrefix("omni-"), newest.readText())
+        } catch (t: Throwable) {
+            false
+        }
     }
 
     fun localBackups(): List<File> {

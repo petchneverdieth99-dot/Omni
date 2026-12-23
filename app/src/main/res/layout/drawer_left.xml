@@ -58,11 +58,6 @@
 
             <TextView
                 style="@style/DrawerRow"
-                android:id="@+id/btnLeftBookmarks"
-                android:text="★   Bookmarks" />
-
-            <TextView
-                style="@style/DrawerRow"
                 android:id="@+id/btnLeftManager"
                 android:text="🗂   Bookmark manager" />
 
@@ -80,11 +75,6 @@
                 style="@style/DrawerRow"
                 android:id="@+id/btnLeftNotes"
                 android:text="📝   Notes" />
-
-            <TextView
-                style="@style/DrawerRow"
-                android:id="@+id/btnLeftTranslate"
-                android:text="文A   Translate" />
 
             <TextView
                 style="@style/DrawerRow"
@@ -131,7 +121,7 @@
             <TextView
                 style="@style/DrawerRow"
                 android:id="@+id/btnLeftAbout"
-                android:text="ⓘ   About Omni 2.0" />
+                android:text="ⓘ   About Omni 5.0" />
         </LinearLayout>
     </ScrollView>
 </LinearLayout>

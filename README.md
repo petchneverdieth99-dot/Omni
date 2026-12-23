@@ -1,4 +1,4 @@
-# Omni Browser 4.1 · Night City
+# Omni Browser 5.0
 
 A small, private Android browser built around three ideas:
 
@@ -13,7 +13,27 @@ Package `com.omni.browser` · minSdk 26 · targetSdk 35 · Kotlin + WebView.
 
 ---
 
-## 0. What is new in 4.1
+## 0. What is new in 5.0
+
+- **Fixes that matter on a phone**: long pages no longer jump back to the top, the
+  stray blue square in the page corner is gone, and the start page no longer pops
+  its keyboard/overlay over a video.
+- **Left sidebar**: one bookmark entry, and both *Bookmark manager* and *Web
+  panels* open as draggable bottom sheets; *Extensions* can install from the
+  Chrome Web Store; Translate lives only in the toolbar.
+- **Home button and speed dials** load in the current tab.
+- **Tab strip dragging** works again (and group chips get the same fix), while the
+  tab switcher can reorder a tab inside its own group.
+- **Right sidebar**: desktop site is remembered **per host**, the element editor has
+  eight real handles plus a full-area move surface, and the video downloader lists
+  detected videos with thumbnail, title, resolution, size and a quality ladder.
+- **Backups**: hourly automatic backup, 24 kept, and an optional folder picked with
+  the system picker (e.g. `Download/Secret`) that receives a copy every hour.
+- **Context menu**: background tabs that stay out of / inside the current group,
+  no more "open and switch", and a live **Preview Page** sheet that can be
+  promoted into the group it came from.
+
+## 0.2 What is new in 4.1
 
 - **Cyberpunk 2077 theme**: Night City blacks, neon yellow / cyan / magenta, a
   monospaced brand type and 1 dp neon hairlines on every card, chip and row. The

@@ -24,6 +24,7 @@ import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.omni.browser.data.Bookmark
 import com.omni.browser.data.BookmarksRepository
+import com.omni.browser.data.ChangeBus
 import com.omni.browser.data.ClosedTabsRepository
 import com.omni.browser.data.DownloadsRepository
 import com.omni.browser.data.HistoryRepository
@@ -33,6 +34,7 @@ import com.omni.browser.data.SearchEngine
 import com.omni.browser.data.SettingsRepository
 import com.omni.browser.data.SiteAppsRepository
 import com.omni.browser.data.Store
+import com.omni.browser.data.WebPanelsRepository
 import com.omni.browser.data.ZoomRepository
 import com.omni.browser.util.Avatars
 import com.omni.browser.util.QrUtil
@@ -708,7 +710,545 @@ object Panels {
         sheet.dialog.show()
     }
 
-    // ------------------------------------------------------------- translate
+    // ------------------------------------------------------ 5.0: video downloader
+
+    data class VideoEntry(
+        val title: String,
+        val poster: String,
+        val duration: Int,
+        val width: Int,
+        val height: Int,
+        val sources: List<String>
+    )
+
+    /**
+     * The 5.0 video downloader: it lists what the page really plays, with a
+     * poster, a title, the resolution and, per quality, an estimated file size.
+     */
+    fun videos(
+        activity: Activity,
+        webView: WebView?,
+        onDownload: (url: String, name: String) -> Unit
+    ) {
+        val sheet = createSheet(activity, "Video downloader", "Looking for video on this page")
+        if (webView == null) {
+            sheet.content.addView(empty(activity, "Open a page with a video first"))
+            sheet.dialog.show()
+            return
+        }
+        sheet.dialog.show()
+        val thread = Thread {
+            val raw = evaluateBlocking(activity, webView)
+            val entries = parseVideoEntries(raw)
+            activity.runOnUiThread { renderVideos(activity, sheet, entries, onDownload) }
+        }
+        thread.start()
+    }
+
+    /** evaluateJavascript is async; this blocks the worker until it answers. */
+    private fun evaluateBlocking(activity: Activity, webView: WebView): String {
+        val latch = java.util.concurrent.CountDownLatch(1)
+        val holder = arrayOf("[]")
+        activity.runOnUiThread {
+            try {
+                webView.evaluateJavascript(com.omni.browser.browser.VideoScanner.SCRIPT) { result ->
+                    holder[0] = result ?: "[]"
+                    latch.countDown()
+                }
+            } catch (t: Throwable) {
+                latch.countDown()
+            }
+        }
+        latch.await(6, java.util.concurrent.TimeUnit.SECONDS)
+        return holder[0]
+    }
+
+    private fun parseVideoEntries(raw: String): List<VideoEntry> {
+        val list = ArrayList<VideoEntry>()
+        val decoded = try {
+            val parsed = JSONTokener(raw).nextValue()
+            parsed as? String ?: ""
+        } catch (t: Throwable) {
+            ""
+        }
+        if (decoded.isBlank() || decoded == "null") return list
+        try {
+            val array = JSONArray(decoded)
+            for (i in 0 until array.length()) {
+                val o = array.optJSONObject(i) ?: continue
+                val sources = ArrayList<String>()
+                val srcArray = o.optJSONArray("sources")
+                if (srcArray != null) {
+                    for (s in 0 until srcArray.length()) {
+                        val value = srcArray.optString(s)
+                        if (value.startsWith("http")) sources.add(value)
+                    }
+                }
+                if (sources.isEmpty()) continue
+                list.add(
+                    VideoEntry(
+                        title = o.optString("title", "Video"),
+                        poster = o.optString("poster", ""),
+                        duration = o.optInt("duration", 0),
+                        width = o.optInt("width", 0),
+                        height = o.optInt("height", 0),
+                        sources = sources
+                    )
+                )
+            }
+        } catch (t: Throwable) {
+            return list
+        }
+        return list
+    }
+
+    private fun renderVideos(
+        activity: Activity,
+        sheet: Sheet,
+        entries: List<VideoEntry>,
+        onDownload: (url: String, name: String) -> Unit
+    ) {
+        sheet.content.removeAllViews()
+        if (entries.isEmpty()) {
+            sheet.content.addView(
+                empty(
+                    activity,
+                    "No video found yet. Start the video, then open this panel again — " +
+                        "most sites only create the stream while it plays."
+                )
+            )
+            return
+        }
+        entries.forEach { entry ->
+            val card = LinearLayout(activity)
+            card.orientation = LinearLayout.HORIZONTAL
+            card.setPadding(dp(activity, 8), dp(activity, 8), dp(activity, 8), dp(activity, 8))
+            card.background = Ui.roundedStroke(
+                chipColor(), ThemeManager.alpha(ThemeManager.accentColor(), 30),
+                dp(activity, 1).toFloat(), dp(activity, 14).toFloat()
+            )
+            card.layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(activity, 8) }
+
+            val poster = ImageView(activity)
+            poster.scaleType = ImageView.ScaleType.CENTER_CROP
+            poster.setBackgroundColor(ThemeManager.elevated())
+            poster.setImageDrawable(Avatars.of(activity, entry.title, 64))
+            card.addView(poster, LinearLayout.LayoutParams(dp(activity, 96), dp(activity, 64)).apply {
+                marginEnd = dp(activity, 10)
+            })
+            if (entry.poster.startsWith("http")) {
+                loadPoster(poster, entry.poster)
+            }
+
+            val column = LinearLayout(activity)
+            column.orientation = LinearLayout.VERTICAL
+            val title = Ui.label(activity, entry.title.ifBlank { "Video" }, 13f, onColor(), bold = true)
+            title.maxLines = 2
+            title.ellipsize = android.text.TextUtils.TruncateAt.END
+            column.addView(title)
+
+            val facts = ArrayList<String>()
+            if (entry.height > 0) facts.add(entry.height.toString() + "p")
+            if (entry.width > 0) facts.add(entry.width.toString() + "×" + entry.height)
+            if (entry.duration > 0) facts.add(formatDuration(entry.duration))
+            facts.add(if (entry.sources.first().contains(".m3u8")) "HLS" else "file")
+            column.addView(Ui.label(activity, facts.joinToString(" · "), 11f, mutedColor()))
+
+            val downloadButton = TextView(activity)
+            downloadButton.text = "Download"
+            downloadButton.textSize = 12f
+            downloadButton.gravity = Gravity.CENTER
+            downloadButton.setPadding(dp(activity, 14), dp(activity, 8), dp(activity, 14), dp(activity, 8))
+            downloadButton.setTextColor(ThemeManager.INK)
+            downloadButton.background = Ui.rounded(ThemeManager.accentColor(), dp(activity, 14).toFloat())
+            downloadButton.setOnClickListener {
+                showQualities(activity, sheet, entry, onDownload)
+            }
+            column.addView(downloadButton, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(activity, 8) })
+
+            card.addView(column, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            sheet.content.addView(card)
+        }
+        sheet.content.addView(
+            Ui.label(
+                activity,
+                "Sizes are estimates from the stream bitrate. Encrypted (DRM) streams cannot be saved.",
+                10.5f,
+                mutedColor()
+            ).apply { setPadding(dp(activity, 4), dp(activity, 6), dp(activity, 4), 0) }
+        )
+    }
+
+    private fun loadPoster(view: ImageView, url: String) {
+        Thread {
+            try {
+                val connection = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                    setRequestProperty(
+                        "User-Agent",
+                        "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 Chrome/125.0.0.0 Mobile Safari/537.36"
+                    )
+                }
+                val bytes = connection.inputStream.use { it.readBytes() }
+                connection.disconnect()
+                val bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@Thread
+                view.post { view.setImageBitmap(bitmap) }
+            } catch (t: Throwable) {
+                // the generated avatar stays
+            }
+        }.start()
+    }
+
+    private fun formatDuration(seconds: Int): String {
+        val minutes = seconds / 60
+        val rest = seconds % 60
+        return String.format(java.util.Locale.US, "%d:%02d", minutes, rest)
+    }
+
+    private fun showQualities(
+        activity: Activity,
+        sheet: Sheet,
+        entry: VideoEntry,
+        onDownload: (url: String, name: String) -> Unit
+    ) {
+        sheet.content.removeAllViews()
+        val back = Ui.label(activity, "← Back", 12f, ThemeManager.accentColor())
+        back.setPadding(dp(activity, 4), dp(activity, 8), dp(activity, 4), dp(activity, 8))
+        back.setOnClickListener { sheet.dialog.dismiss() }
+        sheet.content.addView(back)
+        sheet.content.addView(section(activity, entry.title.ifBlank { "Video" }))
+
+        val loading = Ui.label(activity, "Reading the available qualities…", 12f, mutedColor())
+        loading.setPadding(dp(activity, 4), dp(activity, 10), dp(activity, 4), dp(activity, 10))
+        sheet.content.addView(loading)
+
+        Thread {
+            val variants = ArrayList<com.omni.browser.browser.VideoScanner.Variant>()
+            entry.sources.forEach { source ->
+                runCatching { variants.addAll(com.omni.browser.util.VideoProbe.probe(source, entry.duration)) }
+            }
+            activity.runOnUiThread {
+                loading.visibility = View.GONE
+                if (variants.isEmpty()) {
+                    sheet.content.addView(empty(activity, "This page did not expose a downloadable quality"))
+                    return@runOnUiThread
+                }
+                variants.distinctBy { it.label + it.url }.forEach { variant ->
+                    val size = if (variant.bytes > 0) {
+                        com.omni.browser.util.VideoProbe.humanSize(variant.bytes)
+                    } else {
+                        val measured = com.omni.browser.util.VideoProbe.contentLength(variant.url)
+                        if (measured > 0) com.omni.browser.util.VideoProbe.humanSize(measured) else "size unknown"
+                    }
+                    sheet.content.addView(
+                        item(
+                            activity,
+                            variant.label,
+                            size + " · " + if (variant.url.contains(".m3u8")) "HLS stream" else "file",
+                            trailing = "Download",
+                            onClick = {
+                                sheet.dialog.dismiss()
+                                val base = entry.title.ifBlank { "video" }
+                                val suffix = if (variant.url.contains(".m3u8")) ".ts" else
+                                    "." + variant.url.substringAfterLast('.').substringBefore('?').take(4).ifBlank { "mp4" }
+                                onDownload(variant.url, base + " " + variant.label + suffix)
+                            }
+                        )
+                    )
+                }
+            }
+        }.start()
+    }
+
+    // ------------------------------------------------- 5.0: bookmark manager
+
+    /**
+     * Bookmark manager as a draggable bottom sheet instead of a full screen.
+     *
+     * Browse the folder tree, search every field, open a bookmark in the current
+     * tab, move it, rename it or delete it without leaving the page you are on.
+     */
+    fun bookmarkManager(
+        activity: Activity,
+        onOpen: (String) -> Unit
+    ) {
+        BookmarksRepository.load()
+        var folder = BookmarksRepository.FOLDER_SPEED_DIAL
+        var query = ""
+        var render: () -> Unit = {}
+        val sheet = createSheet(
+            activity,
+            "Bookmarks",
+            "Drag up for the whole list",
+            searchHint = "Search title, URL, nickname or description"
+        ) { value ->
+            query = value
+            render()
+        }
+        render = {
+            sheet.content.removeAllViews()
+            val trimmed = query.trim()
+
+            if (trimmed.isEmpty()) {
+                sheet.content.addView(section(activity, "Folders"))
+                val strip = LinearLayout(activity)
+                strip.orientation = LinearLayout.HORIZONTAL
+                val scroll = android.widget.HorizontalScrollView(activity)
+                scroll.isHorizontalScrollBarEnabled = false
+                scroll.addView(strip)
+                BookmarksRepository.topLevelFolders().forEach { name ->
+                    val chip = TextView(activity)
+                    val active = name == folder
+                    chip.text = name
+                    chip.textSize = 12f
+                    chip.setPadding(dp(activity, 12), dp(activity, 7), dp(activity, 12), dp(activity, 7))
+                    chip.setTextColor(if (active) ThemeManager.INK else ThemeManager.text())
+                    chip.background = if (active) {
+                        Ui.rounded(ThemeManager.accentColor(), dp(activity, 14).toFloat())
+                    } else {
+                        Ui.roundedStroke(
+                            ThemeManager.elevated(),
+                            ThemeManager.alpha(ThemeManager.accentColor(), 60),
+                            dp(activity, 1).toFloat(), dp(activity, 14).toFloat()
+                        )
+                    }
+                    chip.setOnClickListener {
+                        folder = name
+                        render()
+                    }
+                    strip.addView(chip, LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { marginEnd = dp(activity, 6) })
+                }
+                sheet.content.addView(scroll)
+            }
+
+            val items = if (trimmed.isEmpty()) {
+                BookmarksRepository.bookmarksIn(folder)
+            } else {
+                BookmarksRepository.search(trimmed)
+            }
+            sheet.content.addView(section(activity, if (trimmed.isEmpty()) folder else "Results · ${items.size}"))
+            if (items.isEmpty()) {
+                sheet.content.addView(empty(activity, "Nothing here yet — tap ☆ in the toolbar to save the page you are on"))
+            }
+            items.forEach { bookmark ->
+                val subtitle = buildString {
+                    append(Ui.shortUrl(bookmark.url))
+                    if (bookmark.folder.isNotBlank()) append(" · ").append(bookmark.folder)
+                    if (bookmark.description.isNotBlank()) append(" · ").append(bookmark.description)
+                }
+                sheet.content.addView(
+                    item(
+                        activity,
+                        bookmark.title.ifBlank { Avatars.hostLabel(bookmark.url) },
+                        subtitle,
+                        leading = avatar(activity, bookmark.title.ifBlank { bookmark.url }),
+                        onClick = {
+                            sheet.dialog.dismiss()
+                            onOpen(bookmark.url)
+                        },
+                        onLongClick = { bookmarkActions(activity, bookmark, folder) { render() } }
+                    )
+                )
+            }
+
+            sheet.content.addView(buttonRow(
+                activity,
+                listOf(
+                    "＋ Bookmark" to {
+                        Ui.input(activity, "Add a bookmark", "https://", "Address") { value ->
+                            val url = if (value.startsWith("http")) value else "https://" + value
+                            BookmarksRepository.add(
+                                url,
+                                Avatars.hostLabel(url),
+                                folder = if (trimmed.isEmpty()) folder else BookmarksRepository.FOLDER_SPEED_DIAL
+                            )
+                            render()
+                        }
+                    },
+                    "＋ Folder" to {
+                        Ui.input(activity, "New folder", "", "Folder name") { name ->
+                            BookmarksRepository.createFolder("", name)
+                            folder = BookmarksRepository.normalizePath(name)
+                            render()
+                        }
+                    }
+                )
+            ))
+            if (trimmed.isEmpty() && folder != BookmarksRepository.FOLDER_SPEED_DIAL) {
+                sheet.content.addView(buttonRow(
+                    activity,
+                    listOf(
+                        "Rename folder" to {
+                            Ui.input(activity, "Rename folder", folder, "New name") { name ->
+                                BookmarksRepository.renameFolderPath(folder, name)
+                                folder = BookmarksRepository.normalizePath(name)
+                                ChangeBus.bookmarksChanged()
+                                render()
+                            }
+                        },
+                        "Delete folder" to {
+                            Ui.confirm(activity, "Delete “$folder”?", "The bookmarks inside move to Speed dial.", "Delete") {
+                                BookmarksRepository.deleteFolderTree(folder)
+                                folder = BookmarksRepository.FOLDER_SPEED_DIAL
+                                ChangeBus.bookmarksChanged()
+                                render()
+                            }
+                        }
+                    )
+                ))
+            }
+            sheet.content.addView(buttonRow(
+                activity,
+                listOf("Done" to { sheet.dialog.dismiss() })
+            ))
+        }
+        render()
+        sheet.dialog.show()
+    }
+
+    private fun bookmarkActions(
+        activity: Activity,
+        bookmark: Bookmark,
+        folder: String,
+        onChanged: () -> Unit
+    ) {
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(bookmark.title.ifBlank { Ui.shortUrl(bookmark.url) })
+            .setItems(arrayOf("Rename", "Change address", "Move to folder…", "Delete")) { _, which ->
+                when (which) {
+                    0 -> Ui.input(activity, "New title", bookmark.title, "Title") { value ->
+                        bookmark.title = value.ifBlank { bookmark.title }
+                        BookmarksRepository.update(bookmark)
+                        ChangeBus.bookmarksChanged()
+                        onChanged()
+                    }
+                    1 -> Ui.input(activity, "New address", bookmark.url, "https://…") { value ->
+                        if (value.startsWith("http")) {
+                            bookmark.url = value
+                            BookmarksRepository.update(bookmark)
+                            ChangeBus.bookmarksChanged()
+                            onChanged()
+                        }
+                    }
+                    2 -> {
+                        val folders = BookmarksRepository.allFolders().toTypedArray()
+                        MaterialAlertDialogBuilder(activity)
+                            .setTitle("Move to")
+                            .setItems(folders) { _, index ->
+                                BookmarksRepository.moveMany(listOf(bookmark.id), folders[index])
+                                ChangeBus.bookmarksChanged()
+                                onChanged()
+                            }
+                            .show()
+                    }
+                    else -> Ui.confirm(activity, "Delete bookmark?", bookmark.title, "Delete") {
+                        BookmarksRepository.delete(bookmark.id)
+                        ChangeBus.bookmarksChanged()
+                        onChanged()
+                    }
+                }
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    // ---------------------------------------------------- 5.0: web panel list
+
+    /** The pinned web panels, as a bottom sheet: open, add, rename or unpin. */
+    fun webPanels(
+        activity: Activity,
+        currentUrl: String?,
+        onOpen: (WebPanelsRepository.Panel) -> Unit
+    ) {
+        WebPanelsRepository.load()
+        var render: () -> Unit = {}
+        val sheet = createSheet(
+            activity,
+            "Web panels",
+            "Mobile sized sites that stay one tap away"
+        )
+        render = {
+            sheet.content.removeAllViews()
+            WebPanelsRepository.load()
+            if (WebPanelsRepository.panels.isEmpty()) {
+                sheet.content.addView(empty(activity, "No panels yet — pin the page you are on"))
+            }
+            WebPanelsRepository.panels.forEach { panel ->
+                sheet.content.addView(
+                    item(
+                        activity,
+                        panel.title.ifBlank { Avatars.hostLabel(panel.url) },
+                        Ui.shortUrl(panel.url),
+                        leading = avatar(activity, panel.title.ifBlank { panel.url }),
+                        onClick = {
+                            sheet.dialog.dismiss()
+                            onOpen(panel)
+                        },
+                        onLongClick = {
+                            MaterialAlertDialogBuilder(activity)
+                                .setTitle(panel.title)
+                                .setItems(arrayOf("Rename", "Unpin")) { _, which ->
+                                    if (which == 0) {
+                                        Ui.input(activity, "Panel name", panel.title, "Name") { value ->
+                                            WebPanelsRepository.rename(panel.id, value)
+                                            render()
+                                        }
+                                    } else {
+                                        WebPanelsRepository.remove(panel.id)
+                                        render()
+                                    }
+                                }
+                                .show()
+                        }
+                    )
+                )
+            }
+            sheet.content.addView(buttonRow(
+                activity,
+                listOf(
+                    "📌 Pin this page" to {
+                        if (currentUrl == null || !currentUrl.startsWith("http")) {
+                            Ui.toast(activity, "Open a website first")
+                        } else {
+                            val created = WebPanelsRepository.add(
+                                currentUrl,
+                                Avatars.hostLabel(currentUrl)
+                            )
+                            if (created != null) {
+                                sheet.dialog.dismiss()
+                                onOpen(created)
+                            }
+                        }
+                    },
+                    "＋ Add by address" to {
+                        Ui.input(activity, "Panel address", "https://", "https://…") { value ->
+                            val url = if (value.startsWith("http")) value else "https://" + value
+                            val created = WebPanelsRepository.add(url, Avatars.hostLabel(url))
+                            if (created == null) {
+                                Ui.toast(activity, "That address cannot be pinned")
+                            } else {
+                                render()
+                            }
+                        }
+                    }
+                )
+            ))
+        }
+        render()
+        sheet.dialog.show()
+    }
+
+    // --------------------------------------------------------- translate
 
     fun translate(
         activity: Activity,
@@ -859,6 +1399,14 @@ object Panels {
         sheet.content.addView(
             item(
                 activity,
+                "Install from Chrome Web Store",
+                "Paste an extension link (or its 32-character id)",
+                onClick = { installFromStore(activity, sheet) }
+            )
+        )
+        sheet.content.addView(
+            item(
+                activity,
                 "Manage extensions",
                 "Install, enable or remove unpacked extensions",
                 onClick = {
@@ -894,6 +1442,52 @@ object Panels {
                 "and a small key/value store of their own.")
         )
         sheet.dialog.show()
+    }
+
+    /**
+     * 5.0: a Chrome Web Store link becomes a real, sandboxed Omni extension.
+     *
+     * The store serves a CRX, which is a zip with a small header; the header is
+     * stripped and the zip goes through the same installer as a local file. Only
+     * content scripts and `<script>`-level APIs can work in this sandbox, so an
+     * extension that needs a service worker or `chrome.*` networking is reported
+     * as partially unsupported instead of pretending to run.
+     */
+    private fun installFromStore(activity: Activity, sheet: Sheet) {
+        Ui.input(
+            activity,
+            "Chrome Web Store",
+            "",
+            "https://chromewebstore.google.com/detail/… or the extension id"
+        ) { value ->
+            val input = value.trim()
+            if (input.isEmpty()) return@input
+            if (com.omni.browser.browser.CrxInstaller.extensionId(input) == null) {
+                Ui.toast(activity, "That is not a Chrome Web Store link or extension id")
+                return@input
+            }
+            Ui.toast(activity, "Downloading extension…")
+            Thread {
+                val result = com.omni.browser.browser.CrxInstaller.installFromStore(activity, input)
+                activity.runOnUiThread {
+                    result.onSuccess { info ->
+                        val note = if (info.unsupported.isNotEmpty()) {
+                            "Installed “${info.name}” — but it uses " +
+                                info.unsupported.joinToString(", ") +
+                                ", which Omni cannot run. Only its content scripts will work."
+                        } else {
+                            "Installed “${info.name}”"
+                        }
+                        Ui.toast(activity, note)
+                        ChangeBus.extensionsChanged()
+                        sheet.dialog.dismiss()
+                        extensions(activity)
+                    }.onFailure { error ->
+                        Ui.toast(activity, error.message ?: "Install failed")
+                    }
+                }
+            }.start()
+        }
     }
 
     private object ExtensionsSummary {

@@ -99,6 +99,9 @@ class TabStripView @JvmOverloads constructor(
     private fun dp(value: Float): Int = (value * density + 0.5f).toInt()
 
     fun refresh() {
+        // 5.0: updateChrome() calls refresh() on almost every page event; rebuilding
+        // the rows mid-drag was what made tabs "get stuck" and undraggable.
+        if (dragTabId != null || dragGroupId != null) return
         dragTabId = null
         dragChip = null
         dropIndex = -1
@@ -304,7 +307,22 @@ class TabStripView @JvmOverloads constructor(
         chip.setOnTouchListener(object : View.OnTouchListener {
             private var downX = 0f
             private var downY = 0f
+            private var downAt = 0L
             private var dragging = false
+
+            private fun reset(chip: View) {
+                chip.alpha = 1f
+                chip.scaleX = 1f
+                chip.scaleY = 1f
+                chip.translationX = 0f
+                chip.elevation = 0f
+                try {
+                    (chip.parent as? ViewGroup)?.requestDisallowInterceptTouchEvent(false)
+                } catch (t: Throwable) {
+                    // ignore
+                }
+            }
+
             private val startDrag = Runnable {
                 dragging = true
                 dragTabId = tabId
@@ -314,6 +332,11 @@ class TabStripView @JvmOverloads constructor(
                 chip.scaleX = 1.08f
                 chip.scaleY = 1.08f
                 chip.elevation = dp(8f).toFloat()
+                try {
+                    (chip.parent as? ViewGroup)?.requestDisallowInterceptTouchEvent(true)
+                } catch (t: Throwable) {
+                    // ignore
+                }
                 try {
                     chip.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                 } catch (t: Throwable) {
@@ -326,8 +349,12 @@ class TabStripView @JvmOverloads constructor(
                     MotionEvent.ACTION_DOWN -> {
                         downX = event.rawX
                         downY = event.rawY
+                        downAt = System.currentTimeMillis()
                         dragging = false
-                        chip.postDelayed(startDrag, 500L)
+                        chip.postDelayed(startDrag, 420L)
+                        // the gesture is ours now: without this the chip never sees
+                        // the moves that follow and the long press timer is orphaned
+                        return true
                     }
 
                     MotionEvent.ACTION_MOVE -> {
@@ -341,20 +368,41 @@ class TabStripView @JvmOverloads constructor(
                             chip.translationX = event.rawX - downX
                             autoScroll(event.rawX)
                             updateDropIndex(event.rawX)
-                            return true
                         }
+                        return true
                     }
 
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    MotionEvent.ACTION_UP -> {
                         chip.removeCallbacks(startDrag)
                         if (dragging) {
                             dragging = false
+                            dragTabId = null
+                            dragChip = null
                             val target = if (dropIndex >= 0) dropIndex else tabIndex(tabId)
+                            reset(chip)
                             TabsRepository.moveTabInGroup(tabId, target)
                             refresh()
                             onTabMoved?.invoke()
-                            return true
+                        } else {
+                            // a plain tap still selects the tab
+                            val quick = System.currentTimeMillis() - downAt < 420L
+                            val still = Math.abs(event.rawX - downX) <= dp(12f) &&
+                                Math.abs(event.rawY - downY) <= dp(12f)
+                            reset(chip)
+                            if (quick && still) chip.performClick()
                         }
+                        return true
+                    }
+
+                    MotionEvent.ACTION_CANCEL -> {
+                        chip.removeCallbacks(startDrag)
+                        if (dragging) {
+                            dragging = false
+                            dragTabId = null
+                            dragChip = null
+                        }
+                        reset(chip)
+                        return true
                     }
                 }
                 return false
@@ -417,7 +465,21 @@ class TabStripView @JvmOverloads constructor(
     private fun attachGroupDrag(chip: View, groupId: String) {
         chip.setOnTouchListener(object : View.OnTouchListener {
             private var downX = 0f
+            private var downAt = 0L
             private var dragging = false
+
+            private fun reset(chip: View) {
+                chip.alpha = 1f
+                chip.scaleX = 1f
+                chip.scaleY = 1f
+                chip.translationX = 0f
+                try {
+                    (chip.parent as? ViewGroup)?.requestDisallowInterceptTouchEvent(false)
+                } catch (t: Throwable) {
+                    // ignore
+                }
+            }
+
             private val startDrag = Runnable {
                 dragging = true
                 dragGroupId = groupId
@@ -426,6 +488,11 @@ class TabStripView @JvmOverloads constructor(
                 chip.alpha = 0.85f
                 chip.scaleX = 1.08f
                 chip.scaleY = 1.08f
+                try {
+                    (chip.parent as? ViewGroup)?.requestDisallowInterceptTouchEvent(true)
+                } catch (t: Throwable) {
+                    // ignore
+                }
                 try {
                     chip.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                 } catch (t: Throwable) {
@@ -437,8 +504,10 @@ class TabStripView @JvmOverloads constructor(
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         downX = event.rawX
+                        downAt = System.currentTimeMillis()
                         dragging = false
-                        chip.postDelayed(startDrag, 500L)
+                        chip.postDelayed(startDrag, 420L)
+                        return true
                     }
 
                     MotionEvent.ACTION_MOVE -> {
@@ -447,20 +516,39 @@ class TabStripView @JvmOverloads constructor(
                         } else {
                             chip.translationX = event.rawX - downX
                             updateGroupDropIndex(event.rawX)
-                            return true
                         }
+                        return true
                     }
 
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    MotionEvent.ACTION_UP -> {
                         chip.removeCallbacks(startDrag)
                         if (dragging) {
                             dragging = false
+                            dragGroupId = null
+                            dragGroupChip = null
                             val target = if (groupDropIndex >= 0) groupDropIndex else groupIndex(groupId)
+                            reset(chip)
                             TabsRepository.moveGroup(groupId, target)
                             refresh()
                             onGroupMoved?.invoke()
-                            return true
+                        } else {
+                            val quick = System.currentTimeMillis() - downAt < 420L
+                            val still = Math.abs(event.rawX - downX) <= dp(12f)
+                            reset(chip)
+                            if (quick && still) chip.performClick()
                         }
+                        return true
+                    }
+
+                    MotionEvent.ACTION_CANCEL -> {
+                        chip.removeCallbacks(startDrag)
+                        if (dragging) {
+                            dragging = false
+                            dragGroupId = null
+                            dragGroupChip = null
+                        }
+                        reset(chip)
+                        return true
                     }
                 }
                 return false

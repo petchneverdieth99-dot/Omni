@@ -46,6 +46,47 @@ class SettingsActivity : BaseActivity() {
         if (uri != null) confirmImport(uri)
     }
 
+    /** 5.0: SAF tree picker, so backups land in a folder the phone can see. */
+    private val backupFolderLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            if (uri == null) return@registerForActivityResult
+            try {
+                contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            } catch (t: Throwable) {
+                // some providers refuse persistence; the folder still works this session
+            }
+            SettingsRepository.backupFolderUri = uri.toString()
+            SettingsRepository.backupFolderLabel = labelForTree(uri)
+            SettingsRepository.save()
+            val pushed = BackupManager.pushNewestToPickedFolder(this)
+            Ui.toast(
+                this,
+                if (pushed) "Backups will also be written to ${SettingsRepository.backupFolderLabel}"
+                else "Folder saved — the next backup will be copied there"
+            )
+            rebuild()
+        }
+
+    private fun labelForTree(uri: Uri): String {
+        val fallback = "Picked folder"
+        return try {
+            val doc = androidx.documentfile.provider.DocumentFile.fromTreeUri(this, uri)
+            val name = doc?.name
+            val id = uri.lastPathSegment ?: ""
+            val onInternal = id.contains("primary:")
+            when {
+                name.isNullOrBlank() -> fallback
+                onInternal -> "Internal storage/$name"
+                else -> name
+            }
+        } catch (t: Throwable) {
+            fallback
+        }
+    }
+
     private var homeImageCallback: ((Uri) -> Unit)? = null
 
     private val homeImageLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -250,12 +291,37 @@ class SettingsActivity : BaseActivity() {
         content.addView(header("Backup & restore"))
         content.addView(switchRow(
             "Automatic local backup",
-            "Writes a backup into app storage every 12 hours",
+            "Writes a backup every hour, keeps the newest 24",
             SettingsRepository.autoBackup
         ) { checked ->
             SettingsRepository.autoBackup = checked
             SettingsRepository.save()
         })
+        content.addView(row(
+            "Backup folder",
+            if (SettingsRepository.backupFolderUri.isBlank()) {
+                "App storage only — pick a folder the phone can see"
+            } else {
+                SettingsRepository.backupFolderLabel.ifBlank { "Picked folder" }
+            }
+        ) { backupFolderLauncher.launch(null) })
+        if (SettingsRepository.backupFolderUri.isNotBlank()) {
+            content.addView(button("Copy the newest backup there now") {
+                val ok = BackupManager.pushNewestToPickedFolder(this)
+                Ui.toast(
+                    this,
+                    if (ok) "Copied to ${SettingsRepository.backupFolderLabel.ifBlank { "the picked folder" }}"
+                    else "Could not write there — pick the folder again"
+                )
+            })
+            content.addView(button("Stop copying to that folder") {
+                SettingsRepository.backupFolderUri = ""
+                SettingsRepository.backupFolderLabel = ""
+                SettingsRepository.save()
+                rebuild()
+                Ui.toast(this, "Backups stay in app storage")
+            })
+        }
         content.addView(button("Export backup to a file…") {
             createBackup.launch(BackupManager.suggestedFileName())
         })
@@ -281,7 +347,8 @@ class SettingsActivity : BaseActivity() {
         content.addView(note(
             "Backups contain everything Omni keeps locally: tabs and groups, bookmarks, " +
                 "saved groups, element rules, filter lists, settings and extension storage. " +
-                "They are plain JSON so you can inspect them with any text editor."
+                "They are plain JSON so you can inspect them with any text editor. With a " +
+                "picked folder, every hourly backup is copied there too."
         ))
 
         content.addView(header("Local data"))

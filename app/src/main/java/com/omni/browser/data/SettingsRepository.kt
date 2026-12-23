@@ -32,7 +32,11 @@ object SettingsRepository {
     var remoteSuggestions: Boolean = false
     var autoTranslatePages: Boolean = false
     var translateTarget: String = "th"
-    var bookmarkBarVisible: Boolean = true
+    var bookmarkBarVisible: Boolean = false
+
+    // 5.0
+    var backupFolderUri: String = ""       // SAF tree the user picked for backups
+    var backupFolderLabel: String = ""
 
     // 4.0
     var sleepBackgroundTabs: Boolean = true
@@ -70,6 +74,8 @@ object SettingsRepository {
             autoTranslatePages = o.optBoolean("autoTranslatePages", autoTranslatePages)
             translateTarget = o.optString("translateTarget", translateTarget)
             bookmarkBarVisible = o.optBoolean("bookmarkBarVisible", bookmarkBarVisible)
+            backupFolderUri = o.optString("backupFolderUri", backupFolderUri)
+            backupFolderLabel = o.optString("backupFolderLabel", backupFolderLabel)
             sleepBackgroundTabs = o.optBoolean("sleepBackgroundTabs", sleepBackgroundTabs)
             blockHijackRedirects = o.optBoolean("blockHijackRedirects", blockHijackRedirects)
             blockPopups = o.optBoolean("blockPopups", blockPopups)
@@ -107,6 +113,8 @@ object SettingsRepository {
                 put("autoTranslatePages", autoTranslatePages)
                 put("translateTarget", translateTarget)
                 put("bookmarkBarVisible", bookmarkBarVisible)
+                put("backupFolderUri", backupFolderUri)
+                put("backupFolderLabel", backupFolderLabel)
                 put("sleepBackgroundTabs", sleepBackgroundTabs)
                 put("blockHijackRedirects", blockHijackRedirects)
                 put("blockPopups", blockPopups)

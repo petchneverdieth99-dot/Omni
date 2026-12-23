@@ -61,6 +61,7 @@ import com.omni.browser.data.Bookmark
 import com.omni.browser.data.BookmarksRepository
 import com.omni.browser.data.ChangeBus
 import com.omni.browser.data.ClosedTabsRepository
+import com.omni.browser.data.DesktopSitesRepository
 import com.omni.browser.data.DownloadsRepository
 import com.omni.browser.data.HistoryRepository
 import com.omni.browser.data.NotesRepository
@@ -73,6 +74,7 @@ import com.omni.browser.data.WebPanelsRepository
 import com.omni.browser.data.ZoomRepository
 import com.omni.browser.ui.BookmarksActivity
 import com.omni.browser.ui.ElementEditor
+import com.omni.browser.ui.LivePreviewSheet
 import com.omni.browser.ui.FiltersActivity
 import com.omni.browser.ui.HomePageView
 import com.omni.browser.ui.Panels
@@ -84,6 +86,7 @@ import com.omni.browser.ui.WebPanelHost
 import com.omni.browser.ui.TabsActivity
 import com.omni.browser.util.Avatars
 import com.omni.browser.util.Favicons
+import com.omni.browser.util.MediaSaver
 import com.omni.browser.util.PageTranslator
 import com.omni.browser.util.ThemeManager
 import com.omni.browser.util.Thumbnails
@@ -133,6 +136,7 @@ class MainActivity : BaseActivity() {
     private var touchDownX = 0f
     private var touchDownY = 0f
     private var lastContextMenuAt = 0L
+    private var preview: LivePreviewSheet? = null
     private lateinit var btnTranslate: TextView
     private lateinit var btnBack: TextView
     private lateinit var btnForward: TextView
@@ -209,6 +213,7 @@ class MainActivity : BaseActivity() {
         DownloadsRepository.load()
         ZoomRepository.load()
         SiteAppsRepository.load()
+        DesktopSitesRepository.load()
         Blocker.load(this)
         Blocker.enabled = SettingsRepository.adBlockEnabled
         Blocker.cosmeticEnabled = SettingsRepository.cosmeticFilterEnabled
@@ -406,7 +411,8 @@ class MainActivity : BaseActivity() {
         // homepage
         homePage.onSearch = { value -> openFromHome(value) }
         homePage.onLens = { showLens() }
-        homePage.onOpen = { bookmark -> openUrlInNewTab(bookmark.url) }
+        // 5.0: opening a speed dial navigates the current tab instead of cloning it
+        homePage.onOpen = { bookmark -> loadInActive(bookmark.url) }
         homePage.onTileMenu = { bookmark -> tileMenu(bookmark) }
         homePage.onRemove = { bookmark ->
             BookmarksRepository.delete(bookmark.id)
@@ -440,7 +446,10 @@ class MainActivity : BaseActivity() {
         findViewById<TextView>(R.id.btnDrawerRight).setOnClickListener {
             drawerLayout.openDrawer(GravityCompat.END)
         }
-        findViewById<TextView>(R.id.btnHome).setOnClickListener { openHomeTab() }
+        findViewById<TextView>(R.id.btnHome).setOnClickListener {
+            // 5.0: the home button no longer creates a tab, it loads the start page here
+            loadInActive(SettingsRepository.homepage.ifBlank { SearchEngine.START_PAGE })
+        }
         findViewById<TextView>(R.id.btnHome).setOnLongClickListener {
             openNewTab(SettingsRepository.homepage.ifBlank { SearchEngine.START_PAGE })
             true
@@ -515,13 +524,10 @@ class MainActivity : BaseActivity() {
 
         // left drawer
         findViewById<TextView>(R.id.btnLeftClose).setOnClickListener { drawerLayout.closeDrawers() }
-        findViewById<TextView>(R.id.btnLeftBookmarks).setOnClickListener {
-            drawerLayout.closeDrawers()
-            Panels.bookmarks(this, { url -> openUrlInNewTab(url) }, { bookmark -> editBookmark(bookmark) })
-        }
+        // 5.0: one bookmark entry only, and it opens as a draggable bottom sheet
         findViewById<TextView>(R.id.btnLeftManager).setOnClickListener {
             drawerLayout.closeDrawers()
-            startActivity(Intent(this, BookmarksActivity::class.java))
+            Panels.bookmarkManager(this) { url -> loadInActive(url) }
         }
         findViewById<TextView>(R.id.btnLeftHistory).setOnClickListener {
             drawerLayout.closeDrawers()
@@ -538,23 +544,17 @@ class MainActivity : BaseActivity() {
                 noteImageLauncher.launch("image/*")
             })
         }
-        findViewById<TextView>(R.id.btnLeftTranslate).setOnClickListener {
-            drawerLayout.closeDrawers()
-            Panels.translate(
-                this,
-                activeUrl(),
-                { url -> loadInActive(url) },
-                { target -> translatePage(target) },
-                { showOriginalPage() }
-            )
-        }
+
         findViewById<TextView>(R.id.btnLeftExtensions).setOnClickListener {
             drawerLayout.closeDrawers()
             Panels.extensions(this)
         }
         findViewById<TextView>(R.id.btnLeftWebPanels).setOnClickListener {
             drawerLayout.closeDrawers()
-            showWebPanelPicker()
+            // 5.0: the panel list is a draggable sheet, not a dialog or a screen
+            Panels.webPanels(this, activeUrl()) { panel ->
+                if (this::webPanels.isInitialized) webPanels.show(panel.id)
+            }
         }
         findViewById<TextView>(R.id.btnLeftSleep).setOnClickListener {
             drawerLayout.closeDrawers()
@@ -597,14 +597,14 @@ class MainActivity : BaseActivity() {
             Ui.toast(this, if (checked) "Ad blocking on" else "Ad blocking off")
             currentWebView()?.reload()
         }
-        switchDesktop.isChecked = SettingsRepository.desktopMode
+        switchDesktop.isChecked = desktopFor(activeUrl())
         switchDesktop.setOnCheckedChangeListener { _, checked ->
-            if (checked != desktopMode) toggleDesktopMode()
+            if (checked != desktopFor(activeUrl())) toggleDesktopMode()
         }
         findViewById<TextView>(R.id.btnRightClose).setOnClickListener { drawerLayout.closeDrawers() }
         findViewById<TextView>(R.id.btnVideo).setOnClickListener {
             drawerLayout.closeDrawers()
-            Panels.video(this, currentWebView()) { url -> startDownload(url, null, null, null) }
+            Panels.videos(this, currentWebView()) { url, name -> downloadVideo(url, name) }
         }
         findViewById<TextView>(R.id.btnShare).setOnClickListener {
             drawerLayout.closeDrawers()
@@ -656,6 +656,11 @@ class MainActivity : BaseActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (preview?.isOpen() == true) {
+                    preview?.close()
+                    preview = null
+                    return
+                }
                 if (this@MainActivity::webPanels.isInitialized && webPanels.isOpen()) {
                     webPanels.hide()
                     return
@@ -729,7 +734,7 @@ class MainActivity : BaseActivity() {
         btnBookmarkPage.text = if (url.startsWith("http") && BookmarksRepository.isBookmarked(url)) "★" else "☆"
         val group = TabsRepository.activeGroup()
         switchAdBlock.isChecked = SettingsRepository.adBlockEnabled
-        switchDesktop.isChecked = desktopMode
+        switchDesktop.isChecked = desktopFor(activeUrl() ?: "")
         tabStrip.refresh()
         refreshBookmarkBar()
         if (group?.incognito == true) {
@@ -981,6 +986,97 @@ class MainActivity : BaseActivity() {
         Ui.toast(this, "Opened in a new tab (background)")
     }
 
+    /**
+     * 5.0: a background tab that does *not* join the group of the current tab.
+     * Home is preferred when it is not the current group, otherwise any other
+     * normal group; a new one is created when the browser only has the current one.
+     */
+    private fun openInBackgroundOutsideGroup(url: String) {
+        if (url.isBlank()) return
+        val currentGroupId = TabsRepository.activeGroupId
+        val target = TabsRepository.groups.firstOrNull {
+            it.id != currentGroupId && !it.incognito && !it.locked && it.name == "Home"
+        } ?: TabsRepository.groups.firstOrNull {
+            it.id != currentGroupId && !it.incognito && !it.locked
+        } ?: TabsRepository.createGroup("Home", Ui.GROUP_COLORS[0])
+        TabsRepository.insertTab(target.id, TabsRepository.activeTabId, url, "New tab")
+        ChangeBus.tabsChanged()
+        tabStrip.refresh()
+        updateChrome()
+        Ui.toast(this, "Opened in the background · ${target.name}")
+    }
+
+    /** 5.0: a background tab that stays in the group of the current tab. */
+    private fun openInBackgroundInGroup(url: String) {
+        if (url.isBlank()) return
+        val groupId = TabsRepository.activeGroupId.ifBlank {
+            TabsRepository.ensureDefaultGroup().id
+        }
+        TabsRepository.insertTab(groupId, TabsRepository.activeTabId, url, "New tab")
+        ChangeBus.tabsChanged()
+        tabStrip.refresh()
+        updateChrome()
+        Ui.toast(this, "Opened in the background · ${TabsRepository.group(groupId)?.name ?: "this group"}")
+    }
+
+    /**
+     * 5.0 "Preview page": the link opens in a live web view inside a draggable
+     * bottom sheet; ⤢ promotes it to a real tab inside the originating group.
+     */
+    private fun openPreview(url: String) {
+        if (!url.startsWith("http")) {
+            Ui.toast(this, "Only web pages can be previewed")
+            return
+        }
+        val groupId = TabsRepository.activeGroupId.ifBlank {
+            TabsRepository.ensureDefaultGroup().id
+        }
+        try {
+            preview?.close()
+            val sheet = LivePreviewSheet(this, url) { target -> promotePreview(target, groupId) }
+            preview = sheet
+            sheet.show()
+        } catch (t: Throwable) {
+            Ui.toast(this, "Preview is not available: ${t.message ?: "unknown error"}")
+        }
+    }
+
+    private fun promotePreview(url: String, groupId: String) {
+        val gid = groupId.ifBlank { TabsRepository.ensureDefaultGroup().id }
+        val tab = TabsRepository.insertTab(gid, TabsRepository.activeTabId, url, "Preview")
+        TabsRepository.selectTab(tab.id)
+        ChangeBus.tabsChanged()
+        tabStrip.refresh()
+        showTab(tab.id)
+        Ui.toast(this, "Opened in ${TabsRepository.group(gid)?.name ?: "this group"}")
+    }
+
+    /**
+     * 5.0 video downloader: keeps the chosen stream in the public Movies/Omni
+     * folder through MediaStore, with a progress toast. HLS playlists are
+     * stitched into a single .ts file; encrypted streams are refused.
+     */
+    private fun downloadVideo(url: String, name: String) {
+        Ui.toast(this, "Downloading ${name}…")
+        Thread {
+            var lastToast = 0
+            val result = MediaSaver.save(this, url, name) { percent ->
+                if (percent >= lastToast + 20) {
+                    lastToast = percent
+                    runOnUiThread { Ui.toast(this, "$name · $percent%") }
+                }
+            }
+            runOnUiThread {
+                when (result) {
+                    is MediaSaver.Result.Saved ->
+                        Ui.toast(this, "Saved · ${result.location}/${result.displayName}")
+                    is MediaSaver.Result.Failed ->
+                        Ui.toast(this, "Download failed: ${result.message}")
+                }
+            }
+        }.start()
+    }
+
     /** Hands the page to another installed browser (needed for Google sign-in). */
     private fun openInAnotherBrowser() {
         val url = activeUrl()
@@ -1067,6 +1163,7 @@ class MainActivity : BaseActivity() {
             return
         }
         homePage.visibility = View.GONE
+        homePage.closeKeyboard()
         var view = webViews[tabId]
         if (view == null) {
             view = createTabWebView(tab, loadNow = true)
@@ -1471,15 +1568,43 @@ class MainActivity : BaseActivity() {
         Ui.toast(this, "Showing the original text")
     }
 
+    /** True when [url] should be loaded with the desktop user agent. */
+    private fun desktopFor(url: String): Boolean {
+        if (SettingsRepository.desktopMode) return true
+        val host = Ui.hostOf(url)
+        return host.isNotEmpty() && DesktopSitesRepository.isDesktop(host)
+    }
+
+    /**
+     * 5.0: "Request desktop site" is remembered per site, like Chrome. YouTube can
+     * be desktop while danbooru stays mobile — the choice is stored per host, and
+     * the global switch still forces desktop everywhere.
+     */
     private fun toggleDesktopMode() {
-        desktopMode = !desktopMode
-        SettingsRepository.desktopMode = desktopMode
-        SettingsRepository.save()
-        switchDesktop.isChecked = desktopMode
+        val url = activeUrl()
+        val host = Ui.hostOf(url)
+        if (host.isEmpty()) {
+            Ui.toast(this, "Open a website first")
+            return
+        }
+        val nowDesktop = if (SettingsRepository.desktopMode) {
+            // the global switch was on: turn it off and make this host explicit
+            SettingsRepository.desktopMode = false
+            SettingsRepository.save()
+            DesktopSitesRepository.set(host, true)
+            true
+        } else {
+            DesktopSitesRepository.toggle(host)
+        }
+        desktopMode = false
+        switchDesktop.isChecked = nowDesktop
         val view = currentWebView() ?: return
-        view.settings.userAgentString = if (desktopMode) DESKTOP_UA else CHROME_UA
+        view.settings.userAgentString = if (nowDesktop) DESKTOP_UA else CHROME_UA
         view.reload()
-        Ui.toast(this, if (desktopMode) "Desktop site requested" else "Mobile site requested")
+        Ui.toast(
+            this,
+            if (nowDesktop) "Desktop site for $host" else "Mobile site for $host"
+        )
     }
 
     private fun openDownload(download: Panels.DownloadOpen) {
@@ -1495,7 +1620,7 @@ class MainActivity : BaseActivity() {
 
     private fun showAbout() {
         val version = try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "2.0"
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "5.0"
         } catch (t: Throwable) {
             "2.0"
         }
@@ -1683,7 +1808,7 @@ class MainActivity : BaseActivity() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 safeBrowsingEnabled = true
             }
-            userAgentString = if (desktopMode) DESKTOP_UA else CHROME_UA
+            userAgentString = if (desktopFor(tab.url)) DESKTOP_UA else CHROME_UA
             setGeolocationEnabled(false)
         }
         CookieManager.getInstance().setAcceptCookie(true)
@@ -1819,6 +1944,7 @@ class MainActivity : BaseActivity() {
                 maybeHighlight(view)
             }
             maybeAutoTranslate(view, tabId, clean)
+            keepScrollAnchor(view)
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
@@ -2027,13 +2153,60 @@ class MainActivity : BaseActivity() {
 
     // ------------------------------------------------------------- blocking
 
+    /**
+     * 5.0: setting textZoom always forces a full relayout, and on long pages that
+     * relayout was what threw the reader back to the top while scrolling up. Now
+     * the value is applied only when it actually differs, and the scroll offset is
+     * restored around the change.
+     */
     private fun applyZoom(view: WebView, url: String) {
         try {
             val host = Ui.hostOf(url)
             if (host.isEmpty()) return
-            view.settings.textZoom = ZoomRepository.get(host)
+            val target = ZoomRepository.get(host)
+            if (view.settings.textZoom == target) return
+            val scroll = view.scrollY
+            view.settings.textZoom = target
+            if (scroll > 0) {
+                view.postDelayed({
+                    try {
+                        if (view.scrollY != scroll) view.scrollTo(view.scrollX, scroll)
+                    } catch (t: Throwable) {
+                        // the view may already be gone
+                    }
+                }, 90L)
+            }
         } catch (t: Throwable) {
             // ignore
+        }
+    }
+
+    /**
+     * 5.0: long pages (galleries, feeds) used to jump back to the top when a
+     * rule, the blocker CSS or an extension re-touched the DOM after load. This
+     * remembers the offset for a moment and puts it back if the page moved by
+     * itself — a real user scroll cancels the guard.
+     */
+    private fun keepScrollAnchor(view: WebView) {
+        try {
+            view.evaluateJavascript(
+                "(function(){try{" +
+                    "var y = window.scrollY || document.documentElement.scrollTop || 0;" +
+                    "if (y < 80) { return 0; }" +
+                    "window.__omniAnchor = y;" +
+                    "if (window.__omniAnchorTimer) { clearTimeout(window.__omniAnchorTimer); }" +
+                    "window.__omniAnchorTimer = setTimeout(function(){" +
+                    "  try {" +
+                    "    var now = window.scrollY || document.documentElement.scrollTop || 0;" +
+                    "    if (now < 40 && window.__omniAnchor > 80) { window.scrollTo(0, window.__omniAnchor); }" +
+                    "  } catch (e) {}" +
+                    "}, 420);" +
+                    "return 1;" +
+                    "}catch(e){return -1;}})();",
+                null
+            )
+        } catch (t: Throwable) {
+            // purely defensive
         }
     }
 
@@ -2064,9 +2237,45 @@ class MainActivity : BaseActivity() {
         }
     }
 
+    /**
+     * 5.0: pages get a small, permanent hygiene pass.
+     *
+     * It removes overlay nodes a previous editor or picker session may have left
+     * behind (the stray blue square in the top-left corner was the WebView tap
+     * highlight painted over such a node), disables that tap highlight, and
+     * stops the page from stealing the scroll offset on its own.
+     */
+    private val pageHygieneScript = """
+(function () {
+  try {
+    var ids = ['__omni_editor_root', 'omni-picker-overlay', 'omni-picker-label',
+               'omni-picker-bar', 'omni-picker-style'];
+    for (var i = 0; i < ids.length; i++) {
+      var node = document.getElementById(ids[i]);
+      if (node && node.parentNode) { node.parentNode.removeChild(node); }
+    }
+    var stray = document.querySelectorAll('[data-omni-preview]');
+    for (var s = 0; s < stray.length; s++) {
+      stray[s].style.removeProperty('outline');
+      stray[s].style.removeProperty('background-color');
+      stray[s].removeAttribute('data-omni-preview');
+    }
+    if (!document.getElementById('__omni_hygiene')) {
+      var style = document.createElement('style');
+      style.id = '__omni_hygiene';
+      style.textContent = '*{-webkit-tap-highlight-color:transparent !important}' +
+        'html{overscroll-behavior-y:contain}';
+      (document.head || document.documentElement).appendChild(style);
+    }
+    window.__omniEditorActive = false;
+  } catch (e) {}
+})();
+    """.trimIndent()
+
     private fun injectForPage(view: WebView, url: String, phase: String) {
         if (!url.startsWith("http")) return
         if (phase == "start") {
+            view.evaluateJavascript(pageHygieneScript, null)
             applyBlockerCss(view, url)
             applyRules(view, url)
             ExtensionsRepository.injectionScripts(url, "start").forEach { script ->
@@ -2254,17 +2463,11 @@ class MainActivity : BaseActivity() {
         }
 
         if (link.isNotBlank()) {
-            add("Open in new tab (background)") { openInBackground(link) }
-            add("Open in new tab and switch") { openUrlInNewTab(link, outsideGroup = true) }
-            add("Open in new tab in this group") {
-                val groupId = TabsRepository.activeGroupId.ifBlank {
-                    TabsRepository.ensureDefaultGroup().id
-                }
-                val tab = TabsRepository.insertTab(groupId, TabsRepository.activeTabId, link, "New tab")
-                TabsRepository.selectTab(tab.id)
-                showTab(tab.id)
-            }
-            add("Preview page") { PreviewSheet(this, link) { url -> openUrlInNewTab(url) }.show() }
+            // 5.0: the plain "new tab" never joins the current group, and it never
+            // steals focus; "in this group" also stays in the background.
+            add("Open in new tab") { openInBackgroundOutsideGroup(link) }
+            add("Open in new tab in this group") { openInBackgroundInGroup(link) }
+            add("Preview Page") { openPreview(link) }
             add("Copy link address") {
                 val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 clipboard.setPrimaryClip(ClipData.newPlainText("link", link))
