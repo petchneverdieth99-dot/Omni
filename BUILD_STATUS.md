@@ -143,13 +143,17 @@ entries, all `ok`) and *Publish GitHub release* all succeeded — release `v6.2.
 New: `ui/StoreActivity.kt` (in-app Chrome Web Store), `browser/KeepAliveScript.kt`
 (pinned tabs), `CrxInstaller.installFile` (.crx + .zip), `BrowserTab.pinned` +
 `TabsRepository.setPinned`, `Blocker.isAdDestination/isJunkHost/isTrackerUrl`,
-`RulesRepository.retireEditorRules`, a stronger page scrubber. The zoom now scales
+`browser/AdRules.kt` (pure, JVM-tested ad decisions), `RulesRepository.retireEditorRules`,
+a stronger page scrubber. The zoom now scales
 `<body>` instead of `<html>`. Built-in filter list: 289 hosts + 14 cosmetic rules.
 versionCode 11 / 7.0, tag `v7.0.0`.
 
-CI run **51370642739** is green end to end: page-script suite (49/49), `Build APKs`
+Green runs: **51370642739** (first 7.0 build), **51371465891** (docs), and
+**51373761007** (final code: pure `AdRules`, duplicate-popup reuse of the existing
+tab). Every one is green end to end: page-script suite (49/49), `Build APKs`
 (debug + release with R8, including `:app:testDebugUnitTest` → `RuleLogicTest`,
-`PageZoomTest`, `ExtensionInstallTest`), APK inspection, R8 keep-check, artifact
-upload, GitHub release. Assets: `OmniBrowser-7.0-release.apk` **1,775,032 B**,
-`OmniBrowser-7.0-debug.apk` **6,205,318 B**.
+`PageZoomTest`, `ExtensionInstallTest`, `BlockerRulesTest`), APK inspection, R8
+keep-check, artifact upload, GitHub release. Latest assets:
+`OmniBrowser-7.0-release.apk` **1,775,532 B**, `OmniBrowser-7.0-debug.apk`
+**6,208,070 B**.
 

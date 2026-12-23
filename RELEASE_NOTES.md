@@ -245,16 +245,20 @@ committed key so it installs over 5.0.
 
 ## Verification
 
-- CI run **51370642739** is green: page-script suite 49/49, `:app:testDebugUnitTest`
+- CI runs **51370642739**, **51371465891** and **51373761007** are green: page-script suite 49/49, `:app:testDebugUnitTest`
   (data model, rule logic, `PageZoomTest`, the new
   `ExtensionInstallTest`), `assembleDebug`, `assembleRelease` with R8, the R8
   keep-check, the APK inspection and the published release. Release APK
-  `OmniBrowser-7.0-release.apk` is **1,775,032 B**, debug **6,205,318 B**.
+  `OmniBrowser-7.0-release.apk` is **1,775,532 B**, debug **6,208,070 B**.
 - The jsdom suite is now **49 checks**: the pinned-tab keep-alive adds seven of
   them (runs without throwing, hides itself from `document.hidden`,
   `visibilityState` reports visible, the once-only flag, the `requestAnimationFrame`
   fallback, animation ids, and the swallowed `visibilitychange`), and the zoom
   checks moved to the body.
+- `BlockerRulesTest` runs the ad decisions on the three URLs that were opening
+  tabs (tsyndicate's `/api/v1/direct/`, `routhskabaka.cyou`, `pm8club.com`'s
+  `?inviteCode=`) and on the pages that must keep loading (nhentai, wtr-lab,
+  Google, a forum's own `register?inviteCode=` link).
 - `ExtensionInstallTest` covers the store-link parser: modern
   `chromewebstore.google.com/detail/...`, legacy `chrome.google.com/webstore/...`,
   a `clients2.google.com` CRX link, a bare id, and the junk cases that must be
