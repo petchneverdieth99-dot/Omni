@@ -78,7 +78,7 @@ Loading is now tracked **per tab** (`tabLoading` / `tabProgress`):
 
 ## Verification
 
-Page-script suite: **89 checks** (the new ones hide a blocked video, its sidebar
+Page-script suite: **93 checks** (the new ones hide a blocked video, its sidebar
 copy, a blocked Short and a blocked channel card while leaving the clean ones
 visible; take over a blocked watch page, Short page and channel page; prove an
 unblocked page is untouched; hide a card that arrives later through the

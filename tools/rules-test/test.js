@@ -475,6 +475,34 @@ new Promise((resolve) => {
       hash.document.getElementById('omni-ytblock-page') === null);
   }
 
+  console.log('7.4: YouTube blocklist — a new block applies to the open page');
+  {
+    const html = `<!doctype html><html><body>
+      <div id="feed">
+        <ytd-rich-item-renderer id="a"><a href="/watch?v=first0000aa"><img></a></ytd-rich-item-renderer>
+        <ytd-rich-item-renderer id="b"><a href="/watch?v=second000bb"><img></a></ytd-rich-item-renderer>
+      </div></body></html>`;
+    const dom = new JSDOM(html, {
+      url: 'https://www.youtube.com/', runScripts: 'outside-only', pretendToBeVisual: true
+    });
+    const w = dom.window;
+    w.eval(buildYouTubeScript([{ t: 'video', i: 'first0000aa', n: 'One' }], 'https://www.youtube.com/'));
+    check('the first block is applied', w.document.getElementById('a').style.display === 'none');
+    check('the second card is still there', w.document.getElementById('b').style.display !== 'none');
+    // the reader blocks one more video while the page is open
+    w.eval(buildYouTubeScript([
+      { t: 'video', i: 'first0000aa', n: 'One' },
+      { t: 'video', i: 'second000bb', n: 'Two' }
+    ], 'https://www.youtube.com/'));
+    check('a block added later hides the card already on screen',
+      w.document.getElementById('b').style.display === 'none',
+      w.document.getElementById('b').style.display);
+    // and an undo puts it back without a reload
+    w.eval(buildYouTubeScript([{ t: 'video', i: 'first0000aa', n: 'One' }], 'https://www.youtube.com/'));
+    check('undoing a block stops the panel covering the page',
+      w.document.getElementById('omni-ytblock-page') === null);
+  }
+
   console.log('7.4: Chrome zoom ladder');
   {
     const ZOOM_KT = path.join(ROOT, 'app/src/main/java/com/omni/browser/browser/PageZoom.kt');

@@ -231,5 +231,5 @@ implements Chrome's ladder with `zoomIn`/`zoomOut`, and `Panels.zoom` is the
 `paintProgress(tabId)`. `TabStripView` pins the new-tab ＋ in the top bar's right
 corner; `TabsActivity` puts the folder ⋮ in the card's top bar with the four
 requested actions and removes the ⋮ in front of the cards. versionCode 15 / 7.4,
-tag `v7.4.0`. Page-script suite: **89 checks**.
+tag `v7.4.0`. Page-script suite: **93 checks**.
 

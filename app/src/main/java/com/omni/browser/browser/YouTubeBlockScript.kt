@@ -40,20 +40,41 @@ object YouTubeBlockScript {
   try {
     var BLOCKS = __BLOCKS__;
     var START_URL = __URL__;
-    if (window.__omniYtBlockV === 3) { run(); return; }
-    window.__omniYtBlockV = 3;
 
-    var S = { v: {}, s: {}, c: {}, p: {} };
-    for (var i = 0; i < BLOCKS.length; i++) {
-      var b = BLOCKS[i];
-      if (!b || !b.i) { continue; }
-      var id = String(b.i).toLowerCase();
-      if (b.t === 'short') { S.s[id] = b.n || ''; }
-      else if (b.t === 'channel') { S.c[id] = b.n || ''; }
-      else if (b.t === 'playlist') { S.p[id] = b.n || ''; }
-      else { S.v[id] = b.n || ''; }
+    function buildSets(list) {
+      var sets = { v: {}, s: {}, c: {}, p: {} };
+      for (var i = 0; i < list.length; i++) {
+        var b = list[i];
+        if (!b || !b.i) { continue; }
+        var id = String(b.i).toLowerCase();
+        if (b.t === 'short') { sets.s[id] = b.n || ''; }
+        else if (b.t === 'channel') { sets.c[id] = b.n || ''; }
+        else if (b.t === 'playlist') { sets.p[id] = b.n || ''; }
+        else { sets.v[id] = b.n || ''; }
+      }
+      return sets;
     }
-    var EMPTY = !BLOCKS.length;
+
+    // The list lives on the window, not in this closure: blocking one more item on
+    // the page you are reading re-injects the script, and the *same* listeners must
+    // pick the new ids up. A fresh closure with its own copy would keep hiding only
+    // what was blocked at load time.
+    var STATE = window.__omniYtState;
+    if (!STATE || STATE.v !== 3) {
+      STATE = { v: 3, wired: false, blocks: [], S: { v: {}, s: {}, c: {}, p: {} } };
+      window.__omniYtState = STATE;
+    }
+    STATE.blocks = BLOCKS;
+    STATE.S = buildSets(BLOCKS);
+
+    if (window.__omniYtBlockV === 3) {
+      // already wired on this document: just re-scan with the new list
+      if (window.__omniYtRun) { try { window.__omniYtRun(); } catch (e) {} }
+      return;
+    }
+    window.__omniYtBlockV = 3;
+    function S() { return window.__omniYtState ? window.__omniYtState.S : STATE.S; }
+    function isEmpty() { return !(window.__omniYtState && window.__omniYtState.blocks.length); }
 
     var CARDS = 'ytd-rich-item-renderer,ytd-video-renderer,ytd-compact-video-renderer,' +
       'ytd-grid-video-renderer,ytd-playlist-video-renderer,ytd-playlist-panel-video-renderer,' +
@@ -96,10 +117,11 @@ object YouTubeBlockScript {
     }
 
     function isBlockedId(kind, id) {
-      if (kind === 'short') { return has(S.s, id); }
-      if (kind === 'video') { return has(S.v, id); }
-      if (kind === 'channel') { return has(S.c, id); }
-      if (kind === 'playlist') { return has(S.p, id); }
+      var sets = S();
+      if (kind === 'short') { return has(sets.s, id); }
+      if (kind === 'video') { return has(sets.v, id); }
+      if (kind === 'channel') { return has(sets.c, id); }
+      if (kind === 'playlist') { return has(sets.p, id); }
       return false;
     }
 
@@ -112,7 +134,7 @@ object YouTubeBlockScript {
 
     // ------------------------------------------------------------- the feed
     function scrub() {
-      if (EMPTY) { return; }
+      if (isEmpty()) { return; }
       var cards = qsa(CARDS);
       for (var i = 0; i < cards.length; i++) {
         var card = cards[i];
@@ -144,24 +166,29 @@ object YouTubeBlockScript {
     }
 
     // ------------------------------------------------------- the page itself
-    function pageBlock() {
-      var href = String(location.pathname + location.search);
-      var info = idOfHref(href);
-      if (!info || !isBlockedId(info.t, info.i)) { return; }
-      var key = (info.t === 'short' ? 's' : info.t === 'channel' ? 'c' :
-        info.t === 'playlist' ? 'p' : 'v') + ':' + info.i;
-      var title = S[info.t === 'short' ? 's' : info.t === 'channel' ? 'c' :
-        info.t === 'playlist' ? 'p' : 'v'][info.i] || '';
-      showBlocked(info.t, info.i, title, key);
+    /** The blocked thing on this page, or null when the page is fine. */
+    function pageInfo() {
+      var info = idOfHref(String(location.pathname + location.search));
+      if (!info) { return null; }
+      if (!isBlockedId(info.t, info.i)) { return null; }
+      return info;
+    }
+
+    function dictOf(kind) {
+      return kind === 'short' ? 's' : kind === 'channel' ? 'c' :
+        kind === 'playlist' ? 'p' : 'v';
     }
 
     function stopMedia() {
       var media = document.getElementsByTagName('video');
       for (var i = 0; i < media.length; i++) {
+        var video = media[i];
+        if (video.getAttribute('data-omni-paused') === '1') { continue; }
+        video.setAttribute('data-omni-paused', '1');
         try {
-          media[i].pause();
-          media[i].muted = true;
-          media[i].removeAttribute('autoplay');
+          video.pause();
+          video.muted = true;
+          video.removeAttribute('autoplay');
         } catch (e) { /* a page that refuses is not a page that breaks */ }
       }
       var player = document.getElementById('movie_player');
@@ -176,7 +203,16 @@ object YouTubeBlockScript {
 
     function showBlocked(kind, id, title, key) {
       stopMedia();
-      if (document.getElementById('omni-ytblock-page')) { return; }
+      if (document.getElementById('omni-ytblock-page')) {
+        // already on screen: refresh the text, never rebuild it (that would flicker)
+        var what = document.getElementById('omni-ytblock-what');
+        if (what) { what.textContent = labelOf(kind) + ' · ' + id; }
+        var name = document.getElementById('omni-ytblock-name');
+        if (name) { name.textContent = title || ''; }
+        var link = document.querySelector('#omni-ytblock-page a');
+        if (link) { link.setAttribute('href', 'omni://unblock?key=' + encodeURIComponent(key)); }
+        return;
+      }
       var host = document.getElementById('omni-ytblock-page');
       if (!host) {
         host = document.createElement('div');
@@ -222,14 +258,15 @@ object YouTubeBlockScript {
         (document.body || document.documentElement).appendChild(host);
       }
       var whatView = document.getElementById('omni-ytblock-what');
-      if (whatView) {
-        var label = kind === 'short' ? 'Short' : kind === 'channel' ? 'Channel' :
-          kind === 'playlist' ? 'Playlist' : 'Video';
-        whatView.textContent = label + ' · ' + id;
-      }
+      if (whatView) { whatView.textContent = labelOf(kind) + ' · ' + id; }
       var nameView = document.getElementById('omni-ytblock-name');
       if (nameView) { nameView.textContent = title || ''; }
       stopMedia();
+    }
+
+    function labelOf(kind) {
+      return kind === 'short' ? 'Short' : kind === 'channel' ? 'Channel' :
+        kind === 'playlist' ? 'Playlist' : 'Video';
     }
 
     function unblocked() {
@@ -237,15 +274,29 @@ object YouTubeBlockScript {
       if (host && host.parentNode) { host.parentNode.removeChild(host); }
     }
 
+    /**
+     * One pass: clean the feed, then decide what the page itself is.
+     *
+     * It reads the *live* list every time, so a re-injection after a new block (or
+     * an undo) changes what happens immediately, with no reload.
+     */
     function run() {
       if (document.body) { scrub(); }
-      pageBlock();
+      var info = pageInfo();
+      if (!info) {
+        unblocked();
+        return;
+      }
+      var dict = dictOf(info.t);
+      var sets = S();
+      showBlocked(info.t, info.i, sets[dict][info.i] || '', dict + ':' + info.i);
     }
+    window.__omniYtRun = run;
 
     // Every navigation YouTube does in place has to be re-checked: the page is the
     // same document, so the observer would otherwise only see new cards.
     window.addEventListener('yt-navigate-finish', function () {
-      unblocked();
+      // run() itself removes the panel when the new page is not blocked
       setTimeout(run, 30);
       setTimeout(run, 400);
     });
@@ -253,7 +304,6 @@ object YouTubeBlockScript {
       setTimeout(run, 30);
     });
     document.addEventListener('yt-navigate-finish', function () {
-      unblocked();
       setTimeout(run, 30);
     });
 
