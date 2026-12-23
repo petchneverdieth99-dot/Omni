@@ -220,6 +220,26 @@ object TabsRepository {
         save()
     }
 
+    /**
+     * 7.0: pinning. A pinned tab stays first in its group, is never closed by
+     * "close all", is never slept for memory and keeps its page alive in the
+     * background (see MainActivity's keep-alive injection).
+     */
+    fun setPinned(id: String, pinned: Boolean): Boolean {
+        val tab = tab(id) ?: return false
+        tab.pinned = pinned
+        if (pinned) {
+            // Chrome puts pinned tabs at the front of the strip.
+            tabs.remove(tab)
+            val firstIndex = tabs.indexOfFirst { it.groupId == tab.groupId }
+            if (firstIndex < 0) tabs.add(tab) else tabs.add(firstIndex, tab)
+        }
+        save()
+        return true
+    }
+
+    fun pinnedTabs(): List<BrowserTab> = tabs.filter { it.pinned }
+
     fun closeTab(id: String): String? {
         val tab = tab(id) ?: return "Tab not found"
         val group = group(tab.groupId)
@@ -242,7 +262,8 @@ object TabsRepository {
     fun closeAllInGroup(groupId: String): String? {
         val group = group(groupId) ?: return "Group not found"
         if (group.locked) return "Group is locked — unlock it first"
-        tabs.removeAll { it.groupId == groupId }
+        // 7.0: pinned tabs survive "close all", like Chrome's pinned tabs.
+        tabs.removeAll { it.groupId == groupId && !it.pinned }
         if (activeGroupId == groupId) {
             activeTabId = tabs.firstOrNull()?.id ?: ""
             activeGroupId = tab(activeTabId)?.groupId ?: groups.firstOrNull()?.id ?: ""

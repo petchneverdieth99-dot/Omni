@@ -1,4 +1,4 @@
-# Omni Browser 6.2
+# Omni Browser 7.0
 
 A small, private Android browser built around three ideas:
 
@@ -13,7 +13,25 @@ Package `com.omni.browser` · minSdk 26 · targetSdk 35 · Kotlin + WebView.
 
 ---
 
-## 0. What is new in 6.2 — bug fixes and a real zoom
+## 0. What is new in 7.0 — store extensions, pinned tabs, no ad tabs
+
+- **Chrome Web Store inside Omni** (Extensions → *Chrome Web Store*, or *Install
+  from link*): browse the store with a desktop user agent, and install the
+  extension page you are on with one tap. `.crx` files install from the file
+  picker too.
+- **Pinned tabs** (long-press a tab → *Pin tab*): pinned at the front of the group,
+  never slept, never hidden, and kept alive with `browser/KeepAliveScript.kt` so a
+  code assistant or a game keeps working while you are in another tab.
+- **No duplicate tab**: a popup that repeats the page it came from is closed again
+  before it loads (the wtr-lab "another identical tab" bug).
+- **No ad tab**: ad destinations, redirect chains and burn-domain TLDs are refused,
+  and a tab that lands on one anyway is put back on its last good page.
+- **The orange frame is gone for good**: rules written by the deleted element editor
+  are retired on first start, and the page scrubber removes any of its nodes and
+  inline accent-coloured outlines.
+- **Zoom scales the body, not `<html>`** — a page keeps its own scroll container.
+
+## 0.1 What is new in 6.2 — bug fixes and a real zoom
 
 - **The orange box in the corner is deleted.** The page-element editor
   (`ElementEditor`, `ElementFrameOverlay`, `EditorScript`, `PickerScript`) is gone
@@ -150,6 +168,10 @@ Package `com.omni.browser` · minSdk 26 · targetSdk 35 · Kotlin + WebView.
 | `Panels` | Bookmarks, history, downloads, notes, translate, share/QR, video, zoom, install-app and homepage theme sheets |
 | `BookmarksActivity` | Full-tab bookmark manager with folders and search |
 | `TabsActivity` | Grid of tabs and groups |
+| `TabsRepository` | Tabs, groups, pinning, ordering |
+| `StoreActivity` | In-app Chrome Web Store |
+| `CrxInstaller` | Store link → CRX → unpacked extension |
+| `KeepAliveScript` | Keeps a pinned tab's page running |
 | `RulesActivity` / `RuleEditorActivity` | Review and hand-edit the rules the editor produces |
 | `ExtensionsActivity`, `FiltersActivity`, `SettingsActivity` | Extensions, filter lists, app settings |
 

@@ -51,6 +51,8 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import com.omni.browser.browser.AdGuardScript
 import com.omni.browser.browser.Blocker
+import com.omni.browser.browser.CrxInstaller
+import com.omni.browser.browser.KeepAliveScript
 import com.omni.browser.browser.PageZoom
 import com.omni.browser.browser.ContextScript
 import com.omni.browser.browser.ExtensionsRepository
@@ -82,6 +84,7 @@ import com.omni.browser.ui.RulesActivity
 import com.omni.browser.ui.SettingsActivity
 import com.omni.browser.ui.TabStripView
 import com.omni.browser.ui.WebPanelHost
+import com.omni.browser.ui.StoreActivity
 import com.omni.browser.ui.TabsActivity
 import com.omni.browser.util.Avatars
 import com.omni.browser.util.Favicons
@@ -137,6 +140,12 @@ class MainActivity : BaseActivity() {
     private var touchDownX = 0f
     private var touchDownY = 0f
     private var lastContextMenuAt = 0L
+    /** 7.0: the last URL a tab showed that was not an ad destination. */
+    private val lastSafeUrl = HashMap<String, String>()
+    /** 7.0: popup tab id -> the tab that opened it, used to kill duplicates. */
+    private val popupOwner = HashMap<String, String>()
+    /** 7.0: when a popup was created, so duplicates are only killed early. */
+    private val popupBornAt = HashMap<String, Long>()
     private var preview: LivePreviewSheet? = null
     private lateinit var btnTranslate: TextView
     private lateinit var btnBack: TextView
@@ -215,6 +224,10 @@ class MainActivity : BaseActivity() {
         SiteAppsRepository.load()
         DesktopSitesRepository.load()
         Blocker.load(this)
+        // 7.0: one-time cleanup of the rules the deleted element editor wrote —
+        // they were still painting a coloured frame over pages (and could take a
+        // page's scrolling with them).
+        val retired = RulesRepository.retireEditorRules()
         Blocker.enabled = SettingsRepository.adBlockEnabled
         Blocker.cosmeticEnabled = SettingsRepository.cosmeticFilterEnabled
         desktopMode = SettingsRepository.desktopMode
@@ -234,6 +247,12 @@ class MainActivity : BaseActivity() {
             if (TabsRepository.activeTabId.isNotEmpty()) showTab(TabsRepository.activeTabId)
         }
         openSession()
+        if (retired > 0) {
+            Ui.toast(
+                this,
+                "Turned off $retired old element-editor rule(s) that drew a frame over pages"
+            )
+        }
         handleIncomingIntent(intent)
     }
 
@@ -310,6 +329,7 @@ class MainActivity : BaseActivity() {
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacks(keepAliveTick)
         if (this::webPanels.isInitialized) {
             try {
                 webPanels.destroy()
@@ -896,6 +916,9 @@ class MainActivity : BaseActivity() {
         }
         val active = TabsRepository.activeTab() ?: TabsRepository.tabs.first()
         showTab(active.id)
+        // 7.0: pinned tabs are pages the reader expects to be running already.
+        restorePinnedTabs()
+        startKeepAlive()
     }
 
     private fun openNewTab(url: String, groupId: String = TabsRepository.activeGroupId): String {
@@ -1051,7 +1074,10 @@ class MainActivity : BaseActivity() {
     /** Shows the start page on top of the current WebView without losing it. */
     private fun showHomeOverlay() {
         try {
-            webViews.values.forEach { it.visibility = View.GONE }
+            val keep = TabsRepository.pinnedTabs().map { it.id }.toHashSet()
+            webViews.entries.forEach { (id, other) ->
+                other.visibility = if (keep.contains(id)) View.VISIBLE else View.GONE
+            }
             homePage.visibility = View.VISIBLE
             homePage.refresh()
             isLoading = false
@@ -1095,7 +1121,8 @@ class MainActivity : BaseActivity() {
     private fun sleepBackgroundTabs(keep: Int = 2) {
         if (!SettingsRepository.sleepBackgroundTabs) return
         val active = TabsRepository.activeTabId
-        val idle = webViews.keys.filter { it != active }
+        val pinned = TabsRepository.pinnedTabs().map { it.id }.toHashSet()
+        val idle = webViews.keys.filter { it != active && !pinned.contains(it) }
         val limit = keep.coerceAtLeast(0)
         if (idle.size <= limit) return
         idle.dropLast(limit).forEach { id ->
@@ -1124,7 +1151,11 @@ class MainActivity : BaseActivity() {
         }
         TabsRepository.selectTab(tabId)
         if (SearchEngine.isStartPage(tab.url)) {
-            webViews.values.forEach { it.visibility = View.GONE }
+            // pinned tabs keep running behind the start page
+            val keep = TabsRepository.pinnedTabs().map { it.id }.toHashSet()
+            webViews.entries.forEach { (id, other) ->
+                other.visibility = if (keep.contains(id)) View.VISIBLE else View.GONE
+            }
             homePage.visibility = View.VISIBLE
             homePage.refresh()
             displayedTabId = tabId
@@ -1141,9 +1172,26 @@ class MainActivity : BaseActivity() {
             webViews[tabId] = view
             webContainer.addView(view)
         }
-        webViews.values.forEach { it.visibility = if (it === view) View.VISIBLE else View.GONE }
+        // 7.0: pinned tabs are never hidden — hiding a WebView is what stops its
+        // page from running. They stay attached and visible, drawn behind the
+        // active tab, and get the keep-alive script.
+        val pinnedIds = TabsRepository.pinnedTabs().map { it.id }.toHashSet()
+        webViews.entries.forEach { (id, other) ->
+            other.visibility = if (other === view || pinnedIds.contains(id)) View.VISIBLE else View.GONE
+        }
         view.visibility = View.VISIBLE
+        view.bringToFront()
         view.requestFocus()
+        pinnedIds.forEach { id ->
+            webViews[id]?.let { pinnedView ->
+                try {
+                    pinnedView.evaluateJavascript(KeepAliveScript.reapplyScript(), null)
+                } catch (t: Throwable) {
+                    // ignore
+                }
+            }
+        }
+        startKeepAlive()
         displayedTabId = tabId
         updateChrome()
         // keep the last two tabs warm, park the rest so the app stays light
@@ -1153,6 +1201,9 @@ class MainActivity : BaseActivity() {
     private fun closeTab(tabId: String) {
         val tab = TabsRepository.tab(tabId) ?: return
         val url = tab.url
+        lastSafeUrl.remove(tabId)
+        popupOwner.remove(tabId)
+        popupBornAt.remove(tabId)
         val error = TabsRepository.closeTab(tabId)
         if (error != null) {
             Ui.toast(this, error)
@@ -1252,14 +1303,18 @@ class MainActivity : BaseActivity() {
 
     private fun tabLongPress(tabId: String) {
         val tab = TabsRepository.tab(tabId) ?: return
-        val options = arrayOf("Close tab", "Duplicate tab", "Move to another group", "Copy link")
+        val options = arrayOf(
+            if (tab.pinned) "Unpin tab" else "Pin tab",
+            "Close tab", "Duplicate tab", "Move to another group", "Copy link"
+        )
         MaterialAlertDialogBuilder(this)
             .setTitle(tab.title.ifBlank { Ui.shortUrl(tab.url) })
             .setItems(options) { _, which ->
                 when (which) {
-                    0 -> closeTab(tabId)
-                    1 -> openNewTab(tab.url, tab.groupId)
-                    2 -> {
+                    0 -> togglePin(tabId)
+                    1 -> closeTab(tabId)
+                    2 -> openNewTab(tab.url, tab.groupId)
+                    3 -> {
                         val groups = TabsRepository.groups.filter { it.id != tab.groupId && !it.locked }
                         if (groups.isEmpty()) {
                             Ui.toast(this, "No other unlocked group")
@@ -1283,6 +1338,47 @@ class MainActivity : BaseActivity() {
                 }
             }
             .show()
+    }
+
+    /**
+     * 7.0: pins or unpins a tab.
+     *
+     * An unpinned pinned tab goes back to being an ordinary tab. A pinned tab has
+     * no WebView sleeping, no "close all" and no hiding, so its page keeps working
+     * while you read something else — and it is loaded again when the app starts.
+     */
+    private fun togglePin(tabId: String) {
+        val tab = TabsRepository.tab(tabId) ?: return
+        val pinned = !tab.pinned
+        TabsRepository.setPinned(tabId, pinned)
+        ChangeBus.tabsChanged()
+        tabStrip.refresh()
+        updateChrome()
+        if (pinned) {
+            // make sure a page exists and is running right now
+            if (!webViews.containsKey(tabId) && !SearchEngine.isStartPage(tab.url) &&
+                tab.url.startsWith("http")
+            ) {
+                val view = createTabWebView(tab, loadNow = true)
+                webViews[tabId] = view
+                webContainer.addView(view)
+                view.visibility = View.VISIBLE
+                if (tabId != TabsRepository.activeTabId) view.bringToFront()
+                webViews[TabsRepository.activeTabId]?.bringToFront()
+            }
+            webViews[tabId]?.let { view ->
+                try {
+                    view.evaluateJavascript(KeepAliveScript.reapplyScript(), null)
+                } catch (t: Throwable) {
+                    // ignore
+                }
+            }
+            startKeepAlive()
+            Ui.toast(this, "Pinned — this tab keeps running in the background")
+        } else {
+            Ui.toast(this, "Unpinned")
+        }
+        showTab(TabsRepository.activeTabId)
     }
 
     // ---------------------------------------------------------- navigation
@@ -1614,7 +1710,7 @@ class MainActivity : BaseActivity() {
 
     private fun showAbout() {
         val version = try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "6.2"
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "7.0"
         } catch (t: Throwable) {
             "2.0"
         }
@@ -1877,16 +1973,38 @@ class MainActivity : BaseActivity() {
 
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val target = request.url.toString()
-            // 6.0: an ad network in the address bar is never what the user wanted,
-            // whether it arrived as a redirect, a script or a hijacked tap.
-            if (request.isForMainFrame && Blocker.isKnownAdHost(target) &&
+
+            // 7.0: "an ad trashed my tab". Three separate guards, in order of how
+            // certain they are:
+            //   1. a known ad network / ad API path is never a destination;
+            //   2. a burn-domain host reached without a tap (or through a chain of
+            //      redirects) is an ad;
+            //   3. a popup that just repeats the page you are already on is the
+            //      duplicate-tab trick.
+            if (request.isForMainFrame && isDuplicatePopup(view, target)) return true
+
+            if (request.isForMainFrame && Blocker.isAdDestination(target) &&
                 !lastTouchWasAnchor
             ) {
-                Ui.toast(this@MainActivity, "Blocked an ad page: " + Ui.hostOf(target))
+                blockAdNavigation(view, target)
+                return true
+            }
+            if (request.isForMainFrame && Blocker.isKnownAdHost(target) && request.isRedirect) {
+                blockAdNavigation(view, target)
+                return true
+            }
+            if (request.isForMainFrame && Blocker.isJunkHost(target) &&
+                (request.isRedirect || System.currentTimeMillis() - lastTouchAt > 1500)
+            ) {
+                blockAdNavigation(view, target)
                 return true
             }
             if (isClickHijack(view, target, request.isRedirect)) {
                 Ui.toast(this@MainActivity, "Blocked a forced redirect to " + Ui.hostOf(target))
+                return true
+            }
+            if (request.isForMainFrame && isStoreLink(target)) {
+                offerStoreInstall(target)
                 return true
             }
             return openExternallyIfNeeded(target)
@@ -1910,6 +2028,26 @@ class MainActivity : BaseActivity() {
 
         override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
             super.onPageStarted(view, url, favicon)
+
+            // 7.0: a last-chance rescue. Some ads navigate with history tricks or a
+            // meta refresh, which never reach shouldOverrideUrlLoading. If the tab
+            // is now sitting on an ad destination, put the last good page back.
+            val rescueId = view.tag as? String
+            if (rescueId != null && url.startsWith("http") && Blocker.isAdDestination(url) &&
+                System.currentTimeMillis() - lastTouchAt > 900 && !lastTouchWasAnchor
+            ) {
+                val safe = lastSafeUrl[rescueId]
+                if (safe != null && safe != url) {
+                    try {
+                        view.stopLoading()
+                        view.loadUrl(safe)
+                    } catch (t: Throwable) {
+                        // ignore
+                    }
+                    Ui.toast(this@MainActivity, "Rescued this tab from an ad page")
+                    return
+                }
+            }
             try {
                 view.evaluateJavascript(StealthScript.SCRIPT, null)
             } catch (t: Throwable) {
@@ -1962,8 +2100,18 @@ class MainActivity : BaseActivity() {
                 return
             }
             TabsRepository.updateTab(tabId, url = clean)
+            if (!Blocker.isAdDestination(clean)) lastSafeUrl[tabId] = clean
             applyZoom(view, clean)
             injectForPage(view, clean, "end")
+            // 7.0: a pinned tab starts its keep-alive as soon as it has a document,
+            // even while another tab is the one on screen.
+            if (TabsRepository.tab(tabId)?.pinned == true) {
+                try {
+                    view.evaluateJavascript(KeepAliveScript.reapplyScript(), null)
+                } catch (t: Throwable) {
+                    // ignore
+                }
+            }
             recordHistory(tabId, clean, view.title ?: "")
             if (TabsRepository.activeTabId == tabId) {
                 isLoading = false
@@ -2116,10 +2264,15 @@ class MainActivity : BaseActivity() {
             val groupId = TabsRepository.activeGroupId.ifBlank {
                 TabsRepository.ensureDefaultGroup().id
             }
+            val ownerTabId = view.tag as? String
             val tab = TabsRepository.addTab(groupId, "about:blank", "New tab")
             val popupView = createTabWebView(tab, loadNow = false)
             webViews[tab.id] = popupView
             webContainer.addView(popupView)
+            // 7.0: remember who opened this tab — a popup that repeats the page it
+            // came from is an ad, not a new tab (see isDuplicatePopup).
+            if (ownerTabId != null) popupOwner[tab.id] = ownerTabId
+            popupBornAt[tab.id] = System.currentTimeMillis()
             val transport = resultMsg.obj as WebView.WebViewTransport
             transport.webView = popupView
             resultMsg.sendToTarget()
@@ -2245,29 +2398,67 @@ class MainActivity : BaseActivity() {
      * by the WebView tap highlight), disables that tap highlight, and stops the
      * page from stealing the scroll offset on its own.
      */
+    /**
+     * The page-side scrubber.
+     *
+     * 5.0 added this to clean up after the element picker. 7.0 makes it the last
+     * word on the "coloured frame in the corner": the editor is gone from the app,
+     * so anything it (or an older build of it) left in a page is removed here, and
+     * any inline outline / border painted in Omni's old accent colours is dropped
+     * as well. Removing those nodes also gives the page its scrolling back.
+     */
     private val pageHygieneScript = """
 (function () {
   try {
     var ids = ['__omni_editor_root', 'omni-picker-overlay', 'omni-picker-label',
-               'omni-picker-bar', 'omni-picker-style'];
+               'omni-picker-bar', 'omni-picker-style', 'omni-zoom-badge'];
     for (var i = 0; i < ids.length; i++) {
       var node = document.getElementById(ids[i]);
       if (node && node.parentNode) { node.parentNode.removeChild(node); }
     }
-    var stray = document.querySelectorAll('[data-omni-preview]');
-    for (var s = 0; s < stray.length; s++) {
-      stray[s].style.removeProperty('outline');
-      stray[s].style.removeProperty('background-color');
-      stray[s].removeAttribute('data-omni-preview');
+
+    // old marker attributes
+    var marks = ['data-omni-preview', 'data-omni-rule', 'data-omni-editor'];
+    for (var m = 0; m < marks.length; m++) {
+      var tagged = document.querySelectorAll('[' + marks[m] + ']');
+      for (var t = 0; t < tagged.length; t++) {
+        tagged[t].removeAttribute(marks[m]);
+      }
     }
+
+    // inline outlines/borders in the accented colours old builds used
+    var bad = ['#fcee0a', 'rgb(252, 238, 10)', 'rgb(252,238,10)', '#00e5a0',
+               'rgb(0, 229, 160)', 'rgb(0,229,160)'];
+    function scrub(el) {
+      try {
+        if (!el || !el.style || !el.style.cssText) { return; }
+        var text = el.style.cssText.toLowerCase();
+        var hit = false;
+        for (var b = 0; b < bad.length; b++) {
+          if (text.indexOf(bad[b]) >= 0) { hit = true; break; }
+        }
+        if (!hit) { return; }
+        el.style.removeProperty('outline');
+        el.style.removeProperty('outline-offset');
+        el.style.removeProperty('border');
+        el.style.removeProperty('border-color');
+        el.style.removeProperty('box-shadow');
+      } catch (e) { }
+    }
+    scrub(document.documentElement);
+    scrub(document.body);
+    var all = document.querySelectorAll('[style]');
+    for (var a = 0; a < all.length; a++) { scrub(all[a]); }
+
     if (!document.getElementById('__omni_hygiene')) {
       var style = document.createElement('style');
       style.id = '__omni_hygiene';
       style.textContent = '*{-webkit-tap-highlight-color:transparent !important}' +
-        'html{overscroll-behavior-y:contain}';
+        'html{overscroll-behavior-y:contain}' +
+        // the page keeps its own scrolling; nothing here may freeze it
+        'html,body{touch-action:auto}';
       (document.head || document.documentElement).appendChild(style);
     }
-    window.__omniEditorActive = false;
   } catch (e) {}
 })();
     """.trimIndent()
@@ -2670,10 +2861,200 @@ class MainActivity : BaseActivity() {
         }
     }
 
+    // ------------------------------------------------- 7.0 tab rescue & popups
+
     /**
-     * True when a page pushes the browser to another site without the user
-     * tapping a link: the classic forced redirect to a junk / ad site.
+     * Refuses a main-frame navigation to an ad destination and leaves the tab
+     * exactly where it was, instead of turning it into an ad page.
      */
+    private fun blockAdNavigation(view: WebView, target: String) {
+        val tabId = view.tag as? String
+        val safe = if (tabId != null) lastSafeUrl[tabId] else null
+        val current = view.url ?: ""
+        if (safe != null && safe != current && Blocker.isAdDestination(current)) {
+            try {
+                view.stopLoading()
+                view.loadUrl(safe)
+            } catch (t: Throwable) {
+                // ignore
+            }
+        }
+        Ui.toast(this, "Blocked an ad page: " + Ui.hostOf(target))
+    }
+
+    /**
+     * 7.0: kills the duplicate-tab trick.
+     *
+     * A popunder calls `window.open(location.href)` (or an ad frame re-opens the
+     * current chapter). That creates a real second tab with exactly the same URL
+     * you are already reading — the "another tab appeared" bug. A popup tab whose
+     * very first navigation repeats the page (or any other open tab) is closed
+     * again instead of being loaded.
+     */
+    private fun isDuplicatePopup(view: WebView, target: String): Boolean {
+        val tabId = view.tag as? String ?: return false
+        val owner = popupOwner[tabId] ?: return false
+        val born = popupBornAt[tabId] ?: 0L
+        if (System.currentTimeMillis() - born > 8000L) return false
+        val ownerUrl = TabsRepository.tab(owner)?.url.orEmpty()
+        val sameAsOwner = ownerUrl.isNotBlank() && sameDocument(ownerUrl, target)
+        val sameAsAnother = TabsRepository.tabs.any { it.id != tabId && sameDocument(it.url, target) }
+        if (!sameAsOwner && !sameAsAnother) return false
+        popupOwner.remove(tabId)
+        popupBornAt.remove(tabId)
+        mainHandler.post { discardPopupTab(tabId) }
+        return true
+    }
+
+    /** Closes a tab that was opened by an ad, without touching the reader's tabs. */
+    private fun discardPopupTab(tabId: String) {
+        val view = webViews.remove(tabId)
+        if (view != null) {
+            try {
+                (view.parent as? ViewGroup)?.removeView(view)
+                view.stopLoading()
+                view.destroy()
+            } catch (t: Throwable) {
+                // ignore
+            }
+        }
+        Thumbnails.drop(tabId)
+        TabsRepository.closeTab(tabId)
+        if (TabsRepository.activeTabId == tabId) {
+            val fallback = TabsRepository.activeTabId.ifBlank {
+                TabsRepository.tabs.firstOrNull()?.id.orEmpty()
+            }
+            if (fallback.isNotBlank()) showTab(fallback)
+        }
+        ChangeBus.tabsChanged()
+        updateChrome()
+    }
+
+    /** Compares two URLs ignoring the fragment and a trailing slash. */
+    private fun sameDocument(a: String, b: String): Boolean {
+        if (a.isBlank() || b.isBlank()) return false
+        val left = a.substringBefore('#').trimEnd('/')
+        val right = b.substringBefore('#').trimEnd('/')
+        return left.equals(right, true)
+    }
+
+    // ------------------------------------------- 7.0 pinned tabs keep working
+
+    /**
+     * Chrome Web Store links are offered as an install instead of being opened as
+     * a web page — the store cannot install anything inside a WebView, so a plain
+     * page would just be a dead end.
+     */
+    private fun isStoreLink(url: String): Boolean {
+        if (!url.startsWith("http")) return false
+        val host = Ui.hostOf(url)
+        if (host != "chromewebstore.google.com" && host != "chrome.google.com") return false
+        return url.contains("/detail/") || url.contains("/webstore/detail")
+    }
+
+    private fun offerStoreInstall(url: String) {
+        val id = CrxInstaller.extensionId(url) ?: return
+        val view = currentWebView()
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Install this extension?")
+            .setMessage(
+                "Omni will download the extension from the Chrome Web Store and run its " +
+                    "content scripts. Background pages, network interception and most " +
+                    "chrome.* APIs are not available inside a WebView, and that will be " +
+                    "listed on the extension afterwards."
+            )
+            .setNegativeButton("Just show the page") { _, _ ->
+                // the reader said no: let the page load so the tab is not a dead end
+                try {
+                    view?.loadUrl(url)
+                } catch (t: Throwable) {
+                    // ignore
+                }
+            }
+            .setOnCancelListener { view?.loadUrl(url) }
+            .setNeutralButton("Open store") { _, _ ->
+                startActivity(Intent(this, StoreActivity::class.java).apply {
+                    putExtra(StoreActivity.EXTRA_URL, url)
+                })
+            }
+            .setPositiveButton("Install") { _, _ -> installExtensionFromStore(id) }
+            .show()
+    }
+
+    /** Downloads + installs an extension off the main thread. */
+    fun installExtensionFromStore(input: String) {
+        Ui.toast(this, "Downloading the extension…")
+        Thread {
+            val result = CrxInstaller.installFromStore(this, input)
+            mainHandler.post {
+                if (isFinishing || isDestroyed) return@post
+                result.onSuccess { info ->
+                    ChangeBus.extensionsChanged()
+                    changeWatcherReload()
+                    val extra = if (info.unsupported.isEmpty()) "" else
+                        "\nLimited here: " + info.unsupported.joinToString(", ")
+                    Ui.toast(this, "Installed ${info.name} ${info.version}$extra")
+                }.onFailure { error ->
+                    Ui.toast(this, "Install failed: ${error.message ?: "unknown error"}")
+                }
+            }
+        }.start()
+    }
+
+    /** Applies a rule/filter/extension change to the open page without a reload. */
+    private fun changeWatcherReload() {
+        val view = currentWebView() ?: return
+        val live = view.url ?: ""
+        if (live.startsWith("http")) injectForPage(view, live, "end")
+    }
+
+    /**
+     * Keeps a pinned tab's page alive: the WebView stays attached and visible (it
+     * is drawn behind the active tab), and the page is told it is visible so its
+     * timers, sockets and requestAnimationFrame loops keep advancing.
+     */
+    private fun keepAlivePinned() {
+        TabsRepository.pinnedTabs().forEach { tab ->
+            val view = webViews[tab.id] ?: return@forEach
+            try {
+                view.evaluateJavascript(KeepAliveScript.reapplyScript(), null)
+            } catch (t: Throwable) {
+                // the tab was destroyed meanwhile
+            }
+        }
+    }
+
+    private val keepAliveTick = object : Runnable {
+        override fun run() {
+            keepAlivePinned()
+            mainHandler.postDelayed(this, 20_000L)
+        }
+    }
+
+    private fun startKeepAlive() {
+        mainHandler.removeCallbacks(keepAliveTick)
+        mainHandler.postDelayed(keepAliveTick, 20_000L)
+    }
+
+    /** Loads the pages of pinned tabs so they are running from the start. */
+    private fun restorePinnedTabs() {
+        TabsRepository.pinnedTabs().forEach { tab ->
+            if (webViews.containsKey(tab.id)) return@forEach
+            if (SearchEngine.isStartPage(tab.url) || !tab.url.startsWith("http")) return@forEach
+            try {
+                val view = createTabWebView(tab, loadNow = true)
+                webViews[tab.id] = view
+                webContainer.addView(view)
+                view.visibility = View.VISIBLE
+                if (tab.id != TabsRepository.activeTabId) view.bringToFront()
+            } catch (t: Throwable) {
+                android.util.Log.e("OmniPins", "could not restore pinned tab", t)
+            }
+        }
+        // the active tab must stay on top after the pinned ones were restored
+        webViews[TabsRepository.activeTabId]?.bringToFront()
+    }
+
     private fun isClickHijack(view: WebView, target: String, isRedirect: Boolean): Boolean {
         if (!SettingsRepository.blockHijackRedirects) return false
         if (!target.startsWith("http")) return false

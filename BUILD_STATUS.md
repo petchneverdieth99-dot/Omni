@@ -138,3 +138,12 @@ entries, all `ok`) and *Publish GitHub release* all succeeded — release `v6.2.
 `OmniBrowser-6.2-release.apk` **1,764,352 B**, `OmniBrowser-6.2-debug.apk`
 **6,185,746 B**, `versionCode 10` / `versionName 6.2`.
 
+## 7.0 — store extensions, pinned tabs, ad rescue, editor-rule retirement
+
+New: `ui/StoreActivity.kt` (in-app Chrome Web Store), `browser/KeepAliveScript.kt`
+(pinned tabs), `CrxInstaller.installFile` (.crx + .zip), `BrowserTab.pinned` +
+`TabsRepository.setPinned`, `Blocker.isAdDestination/isJunkHost/isTrackerUrl`,
+`RulesRepository.retireEditorRules`, a stronger page scrubber. The zoom now scales
+`<body>` instead of `<html>`. Built-in filter list: 289 hosts + 14 cosmetic rules.
+versionCode 11 / 7.0, tag `v7.0.0`. Tests: 49 jsdom checks, `ExtensionInstallTest`.
+

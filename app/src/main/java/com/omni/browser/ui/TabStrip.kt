@@ -253,6 +253,7 @@ class TabStripView @JvmOverloads constructor(
         chip.setPadding(dp(8f), 0, dp(2f), 0)
         chip.tag = "tab:$tabId"
         val active = tabId == TabsRepository.activeTabId
+        val pinned = TabsRepository.tab(tabId)?.pinned == true
         chip.background = if (active) {
             GradientDrawable().apply {
                 setColor(ThemeManager.elevated())
@@ -273,6 +274,15 @@ class TabStripView @JvmOverloads constructor(
         icon.scaleType = ImageView.ScaleType.CENTER_INSIDE
         chip.addView(icon, LayoutParams(dp(13f), dp(13f)).apply { marginEnd = dp(6f) })
 
+        // 7.0: a pinned tab wears a pin and loses its ✕, like Chrome's pin.
+        if (pinned) {
+            val pin = TextView(context)
+            pin.text = "📌"
+            pin.textSize = 8f
+            pin.gravity = Gravity.CENTER
+            chip.addView(pin, LayoutParams(dp(12f), dp(12f)).apply { marginEnd = dp(3f) })
+        }
+
         val label = TextView(context)
         label.text = when {
             SearchEngine.isHomeUrl(url) -> "New tab"
@@ -286,14 +296,19 @@ class TabStripView @JvmOverloads constructor(
         if (active) label.setTypeface(label.typeface, Typeface.BOLD)
         chip.addView(label, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
 
-        val close = TextView(context)
-        close.text = "×"
-        close.textSize = 15f
-        close.gravity = Gravity.CENTER
-        close.setTextColor(if (active) accent() else mutedText())
-        close.setPadding(dp(6f), 0, dp(6f), 0)
-        close.setOnClickListener { onCloseTab?.invoke(tabId) }
-        chip.addView(close, LayoutParams(dp(24f), dp(24f)))
+        if (!pinned) {
+            val close = TextView(context)
+            close.text = "×"
+            close.textSize = 15f
+            close.gravity = Gravity.CENTER
+            close.setTextColor(if (active) accent() else mutedText())
+            close.setPadding(dp(6f), 0, dp(6f), 0)
+            close.setOnClickListener { onCloseTab?.invoke(tabId) }
+            chip.addView(close, LayoutParams(dp(24f), dp(24f)))
+        } else {
+            // padding so the pin sits where the ✕ used to
+            chip.setPadding(dp(8f), 0, dp(10f), 0)
+        }
 
         chip.setOnClickListener { onSelectTab?.invoke(tabId) }
         attachTabDrag(chip, tabId)

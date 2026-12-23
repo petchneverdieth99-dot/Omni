@@ -52,6 +52,21 @@ object CrxInstaller {
         }
     }
 
+    /**
+     * Installs a file the user picked: a `.crx` straight from the store, or an
+     * ordinary `.zip`. The CRX header is stripped when it is there.
+     */
+    fun installFile(context: Context, uri: Uri): Result<ExtensionInfo> = runCatching {
+        val name = uri.lastPathSegment ?: "extension"
+        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            ?: throw IllegalStateException("Could not read the selected file")
+        if (bytes.size < 32) throw IllegalStateException("That file is empty")
+        if (bytes.size > 64 * 1024 * 1024) throw IllegalStateException("That file is too large")
+        val target = File(context.cacheDir, "omni-picked-" + System.currentTimeMillis() + ".zip")
+        val zip = stripCrx(bytes, target)
+        ExtensionsRepository.installZip(context, Uri.fromFile(zip)).getOrThrow()
+    }
+
     private fun download(id: String): ByteArray {
         val connection = (URL(crxUrl(id)).openConnection() as HttpURLConnection).apply {
             connectTimeout = 20_000
@@ -73,6 +88,12 @@ object CrxInstaller {
             }
             val bytes = connection.inputStream.use { input -> input.readBytes() }
             if (bytes.size < 64) throw IllegalStateException("The store returned an empty file")
+            // Google answers with an HTML consent page for some regions/clients
+            if (bytes.size > 16 && bytes[0] == '<'.code.toByte()) {
+                throw IllegalStateException(
+                    "Google answered with a web page instead of a CRX — try the store screen"
+                )
+            }
             if (bytes.size > 32 * 1024 * 1024) throw IllegalStateException("That extension is too large")
             return bytes
         } finally {

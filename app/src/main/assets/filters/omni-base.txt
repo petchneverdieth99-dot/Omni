@@ -265,3 +265,43 @@
 0.0.0.0 ero-advertising.com
 0.0.0.0 awempire.com
 0.0.0.0 illicitspot.com
+0.0.0.0 tsyndicate.net
+0.0.0.0 routhskabaka.cyou
+0.0.0.0 pm8club.com
+0.0.0.0 pm8.club
+0.0.0.0 adsterra.org
+0.0.0.0 profitablecpmgate.com
+0.0.0.0 profitablegatecpm.com
+0.0.0.0 clickadilla.com
+0.0.0.0 trafficstars.com
+0.0.0.0 adskeeper.com
+0.0.0.0 moonclk.com
+0.0.0.0 clksite.com
+0.0.0.0 pushnami.com
+0.0.0.0 push-mania.com
+0.0.0.0 connectad.io
+0.0.0.0 adservetools.com
+0.0.0.0 ad-maven.com
+0.0.0.0 pemsrv.com
+0.0.0.0 srvtrck.com
+0.0.0.0 dtscout.com
+0.0.0.0 go.pub2srv.com
+0.0.0.0 amazon-adsystem.com
+
+! 7.0: cosmetic rules for the ad slots that survive the network filter.
+! Selectors only — Blocker rejects anything that could smuggle CSS declarations.
+##.adsbygoogle
+##ins.adsbygoogle
+##[id^="google_ads_iframe"]
+##[id^="div-gpt-ad"]
+##[data-ad-slot]
+##[data-ad-client]
+##[id^="taboola-"]
+##.trc_rbox
+##[id^="outbrain_widget"]
+##[class^="ad-slot"]
+##[class*="ad-container"]
+##[id^="ad-slot"]
+##[id^="ads-banner"]
+##[class*="advert-banner"]
+##[id*="banner-ad"]

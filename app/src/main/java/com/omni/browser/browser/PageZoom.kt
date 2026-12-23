@@ -7,10 +7,15 @@ package com.omni.browser.browser
  * 6.0 and 6.1 only set `WebSettings.textZoom`, which re-scales text runs and
  * leaves images, buttons, video players and fixed headers at the old size — on a
  * video site that looked like nothing happened at all. Here the zoom is applied
- * to the document root with CSS `zoom`, which Chromium honours for layout: the
+ * to the page's `<body>` with CSS `zoom`, which Chromium honours for layout: the
  * page is laid out again at `1 / zoom` CSS pixels wide, every box scales,
  * `position: fixed` headers stay stuck to the viewport, and the page becomes
  * horizontally scrollable exactly like a desktop browser zoomed in.
+ *
+ * 7.0 moved the zoom from `<html>` to `<body>`: zooming the root element replaces
+ * the scroll container on pages that scroll a custom element, and that is one of
+ * the ways a page could stop scrolling downwards. The body is always a safe
+ * thing to scale — `<html>` keeps being the scroller.
  *
  * The script is idempotent and remembers the previous factor, so re-applying a
  * new value keeps the reader at the same place instead of jumping to the top.
@@ -34,7 +39,7 @@ object PageZoom {
 (function () {
   try {
     var z = $factor;
-    var root = document.documentElement;
+    var root = document.body || document.documentElement;
     if (!root) { return; }
     var old = parseFloat(window.__omniZoom || '1');
     if (!isFinite(old) || old <= 0) { old = 1; }
@@ -43,7 +48,7 @@ object PageZoom {
 
     if (Math.abs(z - 1) < 0.001) {
       root.style.removeProperty('zoom');
-      document.documentElement.style.removeProperty('text-size-adjust');
+      root.style.removeProperty('text-size-adjust');
     } else {
       root.style.zoom = String(z);
     }
@@ -72,7 +77,7 @@ object PageZoom {
 (function () {
   try {
     setTimeout(function () {
-      var root = document.documentElement;
+      var root = document.body || document.documentElement;
       if (!root) { return; }
       var z = window.__omniZoom;
       if (!z) { return; }

@@ -210,19 +210,47 @@ new Promise((resolve) => {
     });
     const w = dom.window;
     w.eval(build(150));
-    check('zoom scales the whole document root', w.document.documentElement.style.zoom === '1.5',
-      w.document.documentElement.style.zoom);
+    check('zoom scales the whole page body', w.document.body.style.zoom === '1.5',
+      w.document.body.style.zoom);
     check('zoom remembers its factor', w.__omniZoom === '1.5', w.__omniZoom);
 
     w.eval(build(100));
-    check('zoom 100 removes the zoom', w.document.documentElement.style.zoom === '',
-      w.document.documentElement.style.zoom);
+    check('zoom 100 removes the zoom', w.document.body.style.zoom === '',
+      w.document.body.style.zoom);
 
     let threw = null;
     try { w.eval(build(250)); w.eval(build(25)); } catch (e) { threw = e; }
     check('zoom clamps and re-applies without throwing', threw === null, threw && threw.message);
-    check('zoom half size applied last', w.document.documentElement.style.zoom === '0.25',
-      w.document.documentElement.style.zoom);
+    check('zoom half size applied last', w.document.body.style.zoom === '0.25',
+      w.document.body.style.zoom);
+  }
+
+  console.log('Pinned tab keep-alive');
+  {
+    const KEEP_KT = path.join(ROOT, 'app/src/main/java/com/omni/browser/browser/KeepAliveScript.kt');
+    const dom = new JSDOM('<!doctype html><html><body><div id="tick">0</div></body></html>', {
+      url: 'https://arena.example/', runScripts: 'outside-only', pretendToBeVisual: true
+    });
+    const w = dom.window;
+    let threw = null;
+    try { w.eval(rawString(KEEP_KT, 'val SCRIPT: String =')); } catch (e) { threw = e; }
+    check('keep-alive runs without throwing', threw === null, threw && threw.message);
+    check('keep-alive hides that the page is hidden', w.document.hidden === false, w.document.hidden);
+    check('keep-alive reports the page as visible',
+      w.document.visibilityState === 'visible', w.document.visibilityState);
+    check('keep-alive sets its once-only flag', w.__omniKeepAlive === true);
+
+    check('keep-alive shims requestAnimationFrame onto a timer',
+      String(w.requestAnimationFrame).indexOf('setTimeout') >= 0);
+    check('keep-alive still hands out animation ids', w.requestAnimationFrame(function () {}) > 0);
+    check('keep-alive swallows the visibilitychange event', (() => {
+      let seen = false;
+      const handler = () => { seen = true; };
+      w.document.addEventListener('visibilitychange', handler);
+      w.document.dispatchEvent(new w.Event('visibilitychange'));
+      w.document.removeEventListener('visibilitychange', handler);
+      return seen === false;
+    })());
   }
 
   // ------------------------------------------- 4.0: bot-check shim and ad guard

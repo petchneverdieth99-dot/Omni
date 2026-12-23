@@ -9,6 +9,7 @@ import android.view.ViewGroup
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.omni.browser.browser.CrxInstaller
 import com.omni.browser.browser.ExtensionInfo
 import com.omni.browser.browser.ExtensionsRepository
 import com.omni.browser.data.ChangeBus
@@ -47,6 +48,9 @@ class ExtensionsActivity : BaseActivity() {
         binding.btnImport.setOnClickListener {
             pickZip.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream", "*/*"))
         }
+        // 7.0: the store, like Vivaldi — browse it here, install without leaving.
+        binding.btnStore.setOnClickListener { StoreActivity.start(this) }
+        binding.btnInstallLink.setOnClickListener { promptStoreLink() }
     }
 
     override fun onResume() {
@@ -74,7 +78,8 @@ class ExtensionsActivity : BaseActivity() {
     private fun install(uri: Uri) {
         Ui.toast(this, "Importing extension…")
         worker.execute {
-            val result = ExtensionsRepository.installZip(this, uri)
+            // accepts .zip and .crx alike; the CRX header is stripped when present
+            val result = CrxInstaller.installFile(this, uri)
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 result.onSuccess { info ->
@@ -88,6 +93,41 @@ class ExtensionsActivity : BaseActivity() {
                     Ui.toast(this, "Installed ${info.name} ${info.version}$extra")
                 }.onFailure { error ->
                     Ui.toast(this, "Import failed: ${error.message ?: "unknown error"}")
+                }
+            }
+        }
+    }
+
+    /**
+     * "Install from link": paste a Chrome Web Store URL (or a bare extension id)
+     * and Omi downloads the official CRX and unpacks it.
+     */
+    private fun promptStoreLink() {
+        Ui.input(
+            this,
+            "Install from the Chrome Web Store",
+            "",
+            "Store link or 32-letter extension id"
+        ) { value ->
+            val id = CrxInstaller.extensionId(value)
+            if (id == null) {
+                Ui.toast(this, "That is not a Chrome Web Store link or extension id")
+                return@input
+            }
+            Ui.toast(this, "Downloading extension $id…")
+            worker.execute {
+                val result = CrxInstaller.installFromStore(this, id)
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    result.onSuccess { info ->
+                        ChangeBus.extensionsChanged()
+                        reload()
+                        val extra = if (info.unsupported.isEmpty()) "" else
+                            "\nNot supported here: " + info.unsupported.joinToString(", ")
+                        Ui.toast(this, "Installed ${info.name} ${info.version}$extra")
+                    }.onFailure { error ->
+                        Ui.toast(this, "Install failed: ${error.message ?: "unknown error"}")
+                    }
                 }
             }
         }

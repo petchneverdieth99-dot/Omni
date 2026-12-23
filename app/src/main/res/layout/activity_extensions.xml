@@ -37,7 +37,7 @@
         android:layout_weight="1"
         android:gravity="center"
         android:padding="32dp"
-        android:text="No extensions installed.\n\nImport an unpacked extension packaged as a .zip file."
+        android:text="No extensions installed.\n\nBrowse the Chrome Web Store, paste a store link, or import a .zip / .crx file."
         android:textSize="14sp"
         android:visibility="gone" />
 
@@ -46,11 +46,38 @@
         android:layout_height="1dp"
         android:background="@color/omni_divider" />
 
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/btnImport"
-        style="@style/Widget.Material3.Button.TonalButton"
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_margin="12dp"
-        android:text="Import extension (.zip)" />
+        android:orientation="horizontal"
+        android:padding="12dp">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnStore"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginEnd="4dp"
+            android:text="Chrome Web Store" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnInstallLink"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="4dp"
+            android:text="Install from link" />
+    </LinearLayout>
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnImport"
+        style="@style/Widget.Material3.Button.TextButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="12dp"
+        android:layout_marginBottom="12dp"
+        android:text="Import extension (.zip / .crx)" />
 </LinearLayout>

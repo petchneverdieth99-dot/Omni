@@ -1,93 +1,98 @@
-# Omni Browser 6.2 — the four bugs that were still there
+# Omni Browser 7.0 — extensions, pinned tabs, and the end of the ad tab
 
-6.2 is a fix release: the orange box in the corner, the jump back to the top, the
-bookmark row over a video, "Preview page" showing only its top bar — and a zoom
-that finally zooms the whole site. versionCode **10**, versionName **6.2**,
-package `com.omni.browser`, minSdk 26, target/compile 35, same committed key, so it
-installs over 6.1 without uninstalling.
+7.0 is the release where the browser starts behaving like a desktop one: the
+Chrome Web Store installs inside Omni, a pinned tab keeps working while you read
+something else, an ad can no longer take a tab away, and the last piece of the
+coloured frame is removed from the top of a page. versionCode **11**,
+versionName **7.0**, package `com.omni.browser`, minSdk 26, target/compile 35,
+same committed key — it installs straight over 6.2.
 
-Assets: `OmniBrowser-6.2-release.apk` (**1,764,352 B**) and
-`OmniBrowser-6.2-debug.apk` (6,185,746 B) on the `v6.2.0` release.
+## 1. The orange frame, for real this time
 
-## 1. The orange box is gone — deleted, not hidden
+6.2 deleted the element editor from the app. Two things could still paint a frame
+over a page, and both are handled now:
 
-The coloured frame with handles in the top-left corner came from the page-element
-editor: a native frame drawn over the WebView, plus a page script that marked the
-element it had picked. 6.0 removed the drawing inside the page but the machinery
-stayed, and on a page like nhentai the frame could be left hovering over the logo
-with a touch surface of its own — tapping or dragging it scrolled the page.
+- **Rules the old editor wrote are retired.** An "Edit <tag>" / "Remove <tag>" rule
+  saved by the editor was still being applied on every page load — with an accent
+  (`#FCEE0A`, i.e. orange-yellow) outline and, when it had a width/height, a box.
+  On first start 7.0 disables every such rule that carries an outline, a border or
+  a move/resize, and says so in a toast. They stay in *Element rules*, off, so you
+  can turn one back on deliberately.
+- **The page-side scrubber is stronger.** On every page load it removes the old
+  editor nodes (`__omni_editor_root`, `omni-picker-*`), the old marker attributes,
+  and any *inline* outline / border / box-shadow painted in the two colours the old
+  picker used (`#fcee0a`, `#00e5a0`). It also stops forcing `touch-action`, so a
+  page keeps its own scrolling.
 
-6.2 **deletes the whole subsystem**:
+The zoom moved from `<html>` to `<body>` as well (`PageZoom`). Zooming the root
+element replaces the scroll container on pages that scroll a custom element, which
+is a way to end up "unable to scroll down"; scaling the body cannot do that.
 
-- `ui/ElementEditor.kt`, `ui/ElementFrameOverlay.kt`, `browser/EditorScript.kt`
-  and `browser/PickerScript.kt` are removed from the APK;
-- the "Edit page elements" row is gone from the right drawer, the bridge no longer
-  answers `editor-select` / `editor-geometry`, and the "pick an element" entry in
-  Element rules is gone too (rules are added from the rule editor);
-- the page-hygiene pass still strips any node those old builds left behind
-  (`__omni_editor_root`, `omni-picker-*`), so a page loaded by an older version is
-  cleaned on the next load.
+## 2. Chrome Web Store, like Vivaldi
 
-If you still want to edit an element, use **Element rules** — same effect, and
-without anything drawn on top of the page.
+- **Extensions → Chrome Web Store** opens a real store browser
+  (`ui/StoreActivity.kt`): address bar, back, reload, and a desktop user agent so
+  the store actually renders. Whenever the page is an extension page
+  (`/detail/<name>/<id>`), an **Install** bar appears at the bottom; one tap
+  downloads the official CRX from Google, strips the CRX3 header and unpacks it.
+- **Install from link** takes any store URL, `chrome.google.com/webstore/...` URL,
+  `.crx` link or bare 32-letter id.
+- A store link opened in a *tab* now offers **Install / Open store / Just show the
+  page** instead of silently going nowhere.
+- The file picker accepts `.crx` as well as `.zip` now.
+- Honest limit, still stated on every installed extension: content scripts and
+  `chrome.storage` run; background service workers, `webRequest` /
+  `declarativeNetRequest` and most other `chrome.*` APIs cannot run inside Android
+  WebView. For ad blocking, the filter engine is the better tool.
 
-## 2. No more forced jump to the top
+## 3. Pinned tabs that keep working
 
-Three separate things could push a page back to the top, and all three are fixed:
+- Long-press a tab → **Pin tab**. It moves to the front of its group, wears a 📌,
+  loses its ✕, survives "close all", and is never put to sleep for memory.
+- A pinned tab is **never hidden**: its WebView stays attached and visible, drawn
+  behind the active tab, so Chromium does not treat it as a background page.
+- `browser/KeepAliveScript.kt` removes the remaining page-level "you are hidden"
+  signals: `document.hidden`/`visibilityState` always report visible, the
+  `visibilitychange` event is swallowed, and `requestAnimationFrame` falls back to
+  a 16 ms timer when the compositor stops. A 20-second heartbeat re-asserts it.
+- Pinned pages are loaded again when the app starts, so a pinned Arena/coding tab
+  is running before you switch to it.
+- Honest limit: nothing inside a WebView can force Chromium to *paint* an offscreen
+  page. Timer-driven work (requests, sockets, editors that save on a timer, loops
+  built on setTimeout/rAF) keeps running; a page that only advances while it is
+  being painted still needs to be looked at — but it no longer freezes the moment
+  you look away.
 
-1. the **bookmark bar sat in the toolbar column**: showing or hiding it resized
-   the WebView, and a WebView that changes height throws its scroll offset away;
-2. the **2 dp progress strip** was `GONE` most of the time, so every page start and
-   finish resized the WebView by 2 dp — same effect, on every single navigation.
-   It now keeps its space and only fades (`INVISIBLE`);
-3. saving a filter or a rule and coming back **reloaded the page**. 6.2 re-injects
-   the CSS and the rule script into the live page instead, which leaves the scroll
-   offset exactly where the reader left it.
+## 4. No more duplicate tab
 
-The zoom no longer relayouts the page either (see §4), and the old
-`scrollTo`-after-the-fact hack is gone.
+A popunder calls `window.open(location.href)` or re-opens the chapter you are
+reading; that is the "another tab appeared, identical to this one" bug (wtr-lab was
+the reported one). Omni now remembers which tab opened a popup: if the popup's
+first navigation repeats the page it came from — or any tab that is already open —
+the popup is closed again before it loads anything. The window itself is blocked,
+so there is not even a flash of a new tab.
 
-## 3. The bookmark row lives on the start page now
+## 5. Ad blocking that cannot trash a tab
 
-The row of bookmark chips used to be part of the browser chrome, under the toolbar
-— so it could appear over a website, and on YouTube it popped in and out while the
-toolbar updated. It is now drawn **inside the start page**, under the search box,
-next to the speed-dial folders: it scrolls with the page, it can never appear over
-a website, and it cannot resize anything.
+Three new layers on top of the filter lists:
 
-The same fix covers a second bug: a popup tab (`target=_blank`, "open in new tab")
-is born at `about:blank`, and `about:blank` counted as the home page — so the speed
-dial could be painted **on top of a playing video**. Only a tab that really is the
-start page draws it now.
+1. **Ad destinations are refused.** `Blocker.isAdDestination()` combines the known
+   networks, ad-only URL shapes (`/api/v1/direct/`, `/register?inviteCode=`,
+   `/offer/`, `/vignette`, …) and burn-domain TLDs (`.cyou`, `.cfd`, `.icu`, …).
+   The three reported hosts — `tsyndicate.com`, `routhskabaka.cyou`, `pm8club.com`
+   — are in the built-in list, together with the rest of the popunder trade.
+2. **Redirects are judged too.** A 302 chain into an ad network used to pass
+   because "the user tapped a link". A known ad host reached by redirect is now
+   blocked as well.
+3. **The tab is rescued.** Some ads navigate with a meta refresh or a history
+   trick that never reaches `shouldOverrideUrlLoading`. If a tab lands on an ad
+   destination anyway, `onPageStarted` puts the last good page back and says
+   "Rescued this tab from an ad page" — the tab keeps its history instead of
+   becoming an ad.
 
-## 4. Zoom is a whole-page zoom, like Chrome
-
-The toolbar zoom only set `WebSettings.textZoom`, which re-scales text and leaves
-images, buttons, the video player and fixed headers exactly where they were — on
-YouTube it looked like nothing happened. 6.2 applies the zoom to the document root
-with CSS `zoom`, which Chromium honours for layout:
-
-- text, images, buttons, cards and players all scale together;
-- the page reflows to `1 / zoom` CSS pixels, so zooming in gives a horizontally
-  scrollable page — the same behaviour as Chrome's desktop zoom;
-- it is stored per site (25 % … 500 %), it applies to the preview sheet as well,
-  and it keeps the reading position: the scroll offset is scaled with the factor
-  instead of snapping back to the top;
-- `A−` / `A+` and the percentage chips still work, and the toolbar shows the value.
-
-## 5. "Preview page" shows the whole page
-
-The preview sheet was measured with `wrap_content` by the bottom sheet, so the
-WebView below the header was handed a height of **zero** — that is why only the top
-bar was visible. The sheet now has an exact height (94 % of the screen), the page
-takes every pixel the header does not, and it scrolls inside the sheet with its own
-history, `⤢` to promote it to a tab and ✕ to close.
-
-## 6. Everything from 6.1 and 6.0 is still here
-
-The Chrome long-press sheet, the 4-column Chrome tab cards, the folder cards with a
-2×2 mosaic, home history + the clock with seconds, the video downloader, the ad
-blocker and the text-first zoom panel are unchanged.
+The built-in list grew to 289 hosts plus cosmetic rules for the ad slots that stay
+after the network filter (`.adsbygoogle`, `div-gpt-ad`, `data-ad-slot`,
+`taboola-*`, `outbrain_widget`, …).
 
 ## Appendix — what 6.1 and 6.0 added
 
@@ -238,35 +243,39 @@ committed key so it installs over 5.0.
 
 ## Verification
 
-- CI run 46 (`51360754026`) is **green**: `:app:testDebugUnitTest` (which now
-  includes `PageZoomTest`), `assembleDebug`, `assembleRelease` with R8, the R8
-  keep-check (`11/11 ok`), the APK inspection and the jsdom page-script suite.
-- The jsdom suite is now **42 checks**: the picker/editor tests are gone with the
-  code they tested, and four new checks cover the whole-page zoom (factor applied
-  to the document root, 100 % removes it, it clamps at 25 % and re-applies
-  without throwing).
-- Six new behaviours were also checked by review against the code paths that
-  caused the reported bugs: the preview sheet's height, the progress strip, the
-  bookmark row, popup tabs at `about:blank`, the filter re-injection and the zoom
-  script's scroll restoration.
+- `:app:testDebugUnitTest` (data model, rule logic, `PageZoomTest`, the new
+  `ExtensionInstallTest`), `assembleDebug`, `assembleRelease` with R8, the R8
+  keep-check, the APK inspection and the jsdom page-script suite all run in CI for
+  this commit; `BUILD_STATUS.md` records the run id and the APK sizes.
+- The jsdom suite is now **49 checks**: the pinned-tab keep-alive adds seven of
+  them (runs without throwing, hides itself from `document.hidden`,
+  `visibilityState` reports visible, the once-only flag, the `requestAnimationFrame`
+  fallback, animation ids, and the swallowed `visibilitychange`), and the zoom
+  checks moved to the body.
+- `ExtensionInstallTest` covers the store-link parser: modern
+  `chromewebstore.google.com/detail/...`, legacy `chrome.google.com/webstore/...`,
+  a `clients2.google.com` CRX link, a bare id, and the junk cases that must be
+  rejected.
 
 ## Honest limits
 
-- **No Android device here.** Everything is verified by the compiler, the unit
-  tests, the jsdom DOM suite and code review — not by a thumb on a phone. The three
-  things most worth a check on your device: dragging a tab inside a group, a handle
-  drag on a YouTube player, and Back after pressing Home.
-- **DRM video still cannot be downloaded**, and a page that hides its quality list
-  behind an authenticated API will show a single entry. The 144p…1080p ladder is
-  real only when the page exposes a master playlist; sizes are estimates from the
-  bitrate unless a `Content-Length` is available.
-- **YouTube itself serves DRM/segmented streams through signed URLs**; the
-  downloader will list what it can see and refuse the rest rather than save a
-  broken file. That is a limitation of a WebView, not a setting.
-- Classic MPEG-TS HLS is saved as `.mp4` because that is what was asked for; some
-  players only accept it as `.ts` (VLC/MX Player read both).
-- Ad networks that rotate domains daily can still slip a first hop through; the
-  lists and the three guards catch the known ones.
+- **No Android device here.** The compiler, the JVM unit tests, the jsdom suite
+  and code review are what prove this build, not a thumb on a phone. Worth checking
+  on your device: a pinned Arena tab still streaming while you read a novel, an
+  extension installed from the store, and nhentai scrolling with the old rules
+  retired.
+- **Extensions are not Chromium extensions.** Content scripts (js/css) and
+  `chrome.storage` work; background service workers, `webRequest`,
+  `declarativeNetRequest` and the rest of `chrome.*` do not exist inside a WebView.
+  Every installed extension lists exactly what it cannot use.
+- **A hidden WebView is never painted by Chromium.** The keep-alive keeps a pinned
+  page's timers, sockets and animation loops running; it cannot make an offscreen
+  page draw. That is an Android WebView limit, not a setting.
+- **Ad blocking is a filter, not a wall.** Networks that rotate a fresh domain per
+  visitor can still slip one hop; the rescue puts the tab back. Add a uBlock or
+  Adblock list under *Ad & tracker filters* for the widest coverage.
+- **DRM video still cannot be downloaded** — the downloader lists what the page
+  exposes and refuses the rest rather than saving a broken file.
 
 ---
 
@@ -380,7 +389,7 @@ straight over 4.1.
   promote it into a real tab **inside the group the preview came from**, ✕ or back
   to close it. The preview keeps its own history and its own cookies.
 
-## Verification
+### Verification (at that release)
 
 - CI run 35 (`51303981929`) is **green**: release APK
   `OmniBrowser-5.0-release.apk` **1,763,668 B**, debug 6,182,986 B, `keep-check.md`
@@ -393,7 +402,7 @@ straight over 4.1.
 - A Kotlin 2.x front-end pass over all 52 source files reports **no syntax
   errors**.
 
-## Honest limits
+### Honest limits (at that release)
 
 - There is **no Android device in this environment**. Everything above is verified
   by the compiler, the unit tests, the jsdom DOM suite and code review — not by a
@@ -480,14 +489,14 @@ is quicker.
 - Net effect: the release APK goes from ~5.4 MB to roughly **3.4 MB**, so the
   download (and the install) is about **35–40 % quicker** on the same connection.
 
-## Verification
+### Verification (at that release)
 
 - Page scripts: `cd tools/rules-test && npm test` → **53/53 checks**.
 - Unit tests: `:app:testDebugUnitTest`.
 - Release APK: `:app:assembleRelease` with R8, inspected (signature + badging) by
   the workflow; details land in `BUILD_INFO.md`.
 
-## Honest limits
+### Honest limits (at that release)
 
 - No Android device is available in the build environment: the theme and the R8
   release are verified by the compiler, the resource build and the jsdom suite,
@@ -592,14 +601,14 @@ and the left sidebar all got rebuilt.
   unpin. Cookies are shared with the browser, so a site you are signed in to in
   a tab is already signed in inside its panel.
 
-## Verification
+### Verification (at that release)
 
 - Page scripts: `cd tools/rules-test && npm test` → **53/53 checks** (14 new for
   the stealth shim and the ad guard).
 - Unit tests: `:app:testDebugUnitTest`.
 - APK and signature details are in `BUILD_INFO.md`, written by the successful run.
 
-## Honest limits
+### Honest limits (at that release)
 
 - There is no Android device in the build environment, so every 4.0 feature is
   verified by the CI build, the Kotlin compiler and the jsdom script suite - not

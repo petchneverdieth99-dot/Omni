@@ -41,7 +41,12 @@ data class BrowserTab(
     var groupId: String = "",
     var url: String = "",
     var title: String = "",
-    var updatedAt: Long = 0L
+    var updatedAt: Long = 0L,
+    /**
+     * 7.0: a pinned tab is never slept, its page keeps running while another tab
+     * is on screen, and it cannot be closed by "close all".
+     */
+    var pinned: Boolean = false
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -49,6 +54,7 @@ data class BrowserTab(
         put("url", url)
         put("title", title)
         put("updatedAt", updatedAt)
+        put("pinned", pinned)
     }
 
     companion object {
@@ -57,7 +63,8 @@ data class BrowserTab(
             groupId = o.optString("groupId"),
             url = o.optString("url"),
             title = o.optString("title"),
-            updatedAt = o.optLong("updatedAt", 0L)
+            updatedAt = o.optLong("updatedAt", 0L),
+            pinned = o.optBoolean("pinned", false)
         )
     }
 }

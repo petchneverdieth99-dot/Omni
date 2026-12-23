@@ -593,7 +593,8 @@ class TabsActivity : BaseActivity() {
                 if (active) ThemeManager.accentColor()
                 else ThemeManager.alpha(ThemeManager.accentColor(), 40)
             )
-            holder.title.text = title
+            // 7.0: a pinned tab is marked and cannot be closed from the grid.
+            holder.title.text = if (tab.pinned) "📌 " + title else title
             holder.title.setTypeface(ThemeManager.headingTypeface())
             holder.title.setTextColor(if (active) ThemeManager.text() else text())
             holder.dot.background = Ui.rounded(
@@ -601,7 +602,7 @@ class TabsActivity : BaseActivity() {
             )
             holder.count.text = ""
             holder.more.visibility = View.GONE
-            holder.close.visibility = View.VISIBLE
+            holder.close.visibility = if (tab.pinned) View.GONE else View.VISIBLE
             holder.close.setOnClickListener { closeTab(tab) }
 
             holder.icon.visibility = View.GONE

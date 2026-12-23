@@ -39,9 +39,10 @@ class PageZoomTest {
     }
 
     @Test
-    fun scriptZoomsTheDocumentRootAndKeepsTheScroll() {
+    fun scriptZoomsTheBodyAndKeepsTheScroll() {
         val script = PageZoom.script(125)
-        assertTrue(script.contains("document.documentElement"))
+        // the body is scaled, not <html>: the root stays the scroll container
+        assertTrue(script.contains("document.body || document.documentElement"))
         assertTrue(script.contains("root.style.zoom"))
         assertTrue(script.contains("window.scrollTo"))
         // no Kotlin interpolation survived and no template literal needs a `$`

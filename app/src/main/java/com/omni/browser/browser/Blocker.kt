@@ -249,6 +249,57 @@ object Blocker {
         return enabled && domains.isNotEmpty() && matchesDomain(host)
     }
 
+    /**
+     * 7.0: the networks that kept forcing whole tabs away, plus the burn-domain
+     * TLDs popunders are parked on. A main-frame navigation that lands on one of
+     * these without the reader asking for it is refused (see [isAdDestination]).
+     */
+    private val junkTlds = listOf(
+        // cheap throw-away TLDs popunders park on. They are only refused for
+        // *automatic* navigations — a link the reader taps is never judged by TLD.
+        "cyou", "cfd", "icu", "monster", "rest", "quest", "sbs", "autos",
+        "buzz", "surf", "zest", "boats", "beauty", "makeup", "hair", "skin"
+    )
+
+    /** Path shapes only ad networks use, e.g. tsyndicate's `/api/v1/direct/`. */
+    private val trackerPaths = listOf(
+        "/api/v1/direct/", "/api/v2/direct/", "/api/direct/", "/direct/",
+        "/register?invitecode=", "/invitecode=", "/offer/", "/click?", "/popunder",
+        "/click.php", "/redirect.php", "/ad.php?", "/promo?", "/vignette",
+        "/native/", "/push/", "/fp/", "/xhr/click", "/adserver/", "/delivery/"
+    )
+
+    fun isJunkHost(url: String): Boolean {
+        val host = hostOf(url) ?: return false
+        val tld = host.substringAfterLast('.', "")
+        if (tld.isNotEmpty() && junkTlds.contains(tld)) return true
+        // an all-digits host is a bare IP: popunders love those
+        val label = host.substringBefore('.')
+        return label.length >= 7 && label.all { it.isDigit() }
+    }
+
+    fun isTrackerUrl(url: String): Boolean {
+        val lower = url.lowercase()
+        if (trackerPaths.none { lower.contains(it) }) return false
+        val host = hostOf(url) ?: return false
+        // a real site's own path can contain "/offer/", so pair the path with a
+        // host that is either known-bad, on a junk TLD, or clearly an ad server
+        return isKnownAdHost(url) || isJunkHost(url) ||
+            host.contains("track") || host.contains("adserv") || host.contains("click") ||
+            host.contains("pop") || host.contains("syndic")
+    }
+
+    /**
+     * True when [url] is a destination no reader ever means to open: an ad
+     * network, a burn-domain popunder or an ad API path.
+     */
+    fun isAdDestination(url: String): Boolean {
+        if (!url.startsWith("http")) return false
+        if (isKnownAdHost(url)) return true
+        if (isJunkHost(url)) return true
+        return isTrackerUrl(url)
+    }
+
     private val knownAdHosts = listOf(
         "popads.net", "popcash.net", "popmyads.com", "propellerads.com", "propellerpops.com",
         "adsterra.com", "hilltopads.net", "clickadu.com", "exoclick.com", "juicyads.com",
@@ -257,7 +308,22 @@ object Blocker {
         "awempire.com", "ero-advertising.com", "adxpansion.com", "clickaine.com",
         "adnium.com", "trafficfactory.biz", "traffichaus.com", "adf.ly", "shorte.st",
         "ouo.io", "linkvertise.com", "safelinkconverter.com", "ad-maven.com",
-        "go.pub2srv.com", "pemsrv.com", "dtscout.com", "srvtrck.com"
+        "go.pub2srv.com", "pemsrv.com", "dtscout.com", "srvtrck.com",
+        // 7.0: reported by a reader whose tabs were being taken away
+        "routhskabaka.cyou", "pm8club.com", "tsyndicate.com", "tsyndicate.net",
+        "pm8.club", "adsterra.org", "profitablecpmgate.com", "profitablegatecpm.com",
+        "clickadilla.com", "trafficstars.com", "adskeeper.com", "moonclk.com",
+        "onclickalgo.com", "clksite.com", "pushnami.com", "push-mania.com",
+        "connectad.io", "adservetools.com", "nativo.com", "teads.tv", "smaato.net",
+        "inmobi.com", "startapp.com", "applovin.com", "unityads.unity3d.com",
+        "vungle.com", "chartboost.com", "ironsrc.com", "adsrvr.org",
+        "googleadservices.com", "doubleclick.net", "googlesyndication.com",
+        "google-analytics.com", "googletagmanager.com", "scorecardresearch.com",
+        "quantserve.com", "criteo.com", "taboola.com", "outbrain.com",
+        "zedo.com", "adroll.com", "rubiconproject.com", "pubmatic.com",
+        "openx.net", "smartadserver.com", "casalemedia.com", "33across.com",
+        "sharethrough.com", "triplelift.com", "adnxs.com", "moatads.com",
+        "serving-sys.com", "media.net", "yieldmo.com", "amazon-adsystem.com"
     )
 
     private fun matchesDomain(host: String): Boolean {

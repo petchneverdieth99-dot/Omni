@@ -35,6 +35,44 @@ object RulesRepository {
         }
     }
 
+    /**
+     * 7.0: neutralises the rules the deleted element editor left behind.
+     *
+     * 6.0/6.1 shipped an in-page editor that wrote "Edit <tag>" / "Remove <tag>"
+     * rules with an accent-coloured outline. The editor is gone, but those rules
+     * were still applied on every page load — which is what kept drawing a
+     * coloured frame over a site's logo (nhentai was the one that got reported)
+     * and, when the rule also moved or resized the element, could swallow the
+     * page's scrolling.
+     *
+     * The rules are not deleted: they are disabled once, so the reader can still
+     * see them in Element rules and turn one back on deliberately.
+     *
+     * @return how many rules were disabled.
+     */
+    fun retireEditorRules(): Int {
+        load()
+        var changed = 0
+        rules.forEach { rule ->
+            if (!rule.enabled) return@forEach
+            val label = rule.label
+            val fromEditor = label.startsWith("Edit <") || label.startsWith("Remove <")
+            if (!fromEditor) return@forEach
+            val looksLikeFrame = rule.cssText.isBlank() ||
+                rule.cssText.contains("outline", true) ||
+                rule.cssText.contains("border", true) ||
+                rule.dx != 0 || rule.dy != 0 || rule.width > 0 || rule.height > 0
+            if (!looksLikeFrame) return@forEach
+            rule.enabled = false
+            changed++
+        }
+        if (changed > 0) {
+            save()
+            ChangeBus.rulesChanged()
+        }
+        return changed
+    }
+
     fun reload() {
         synchronized(lock) {
             rules.clear()
