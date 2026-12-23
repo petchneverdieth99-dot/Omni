@@ -18,6 +18,7 @@ import com.omni.browser.data.SiteRule
 import com.omni.browser.util.ThemeManager
 import com.omni.browser.util.Ui
 import org.json.JSONObject
+import org.json.JSONTokener
 
 /**
  * Photo-editor style element editor.
@@ -45,12 +46,108 @@ class ElementEditor(
     private var width = 0
     private var height = 0
     private var sourceUrl = ""
+    private var rectW = 0f          // last measured element size, in CSS pixels
+    private var rectH = 0f
     private var info: TextView? = null
     private var opened = false
 
+    /** 6.0: the frame and its handles are real Android views on top of the WebView. */
+    private var overlay: ElementFrameOverlay? = null
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val pollRect = object : Runnable {
+        override fun run() {
+            if (!opened) return
+            queryRect()
+            handler.postDelayed(this, 180L)
+        }
+    }
+
     fun start() {
         opened = true
+        attachOverlay()
         webView.evaluateJavascript(EditorScript.SCRIPT, null)
+        handler.postDelayed(pollRect, 120L)
+    }
+
+    private fun attachOverlay() {
+        try {
+            val parent = webView.parent as? ViewGroup ?: return
+            if (overlay?.parent === parent) return
+            val view = ElementFrameOverlay(activity)
+            view.onApply = { dx, dy, w, h ->
+                evaluate("window.__omniEditorApply && window.__omniEditorApply($dx,$dy,$w,$h);")
+            }
+            view.onFinished = { dx, dy, w, h ->
+                tx = dx
+                ty = dy
+                width = w
+                height = h
+                evaluate("window.__omniEditorFinish && window.__omniEditorFinish($dx,$dy,$w,$h);")
+                updateInfo()
+            }
+            parent.addView(
+                view,
+                ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            )
+            overlay = view
+        } catch (t: Throwable) {
+            // the editor still works through the panel buttons
+        }
+    }
+
+    /** Asks the page where the selected element is right now. */
+    private fun queryRect() {
+        try {
+            webView.evaluateJavascript("(window.__omniEditorRect ? window.__omniEditorRect() : '');") { raw ->
+                val decoded = try {
+                    JSONTokener(raw ?: "").nextValue() as? String ?: ""
+                } catch (t: Throwable) {
+                    ""
+                }
+                if (decoded.isBlank() || decoded == "null") {
+                    overlay?.clear()
+                    return@evaluateJavascript
+                }
+                val json = try {
+                    JSONObject(decoded)
+                } catch (t: Throwable) {
+                    return@evaluateJavascript
+                }
+                val left = json.optDouble("l", 0.0).toFloat()
+                val top = json.optDouble("t", 0.0).toFloat()
+                val w = json.optDouble("w", 0.0).toFloat()
+                val h = json.optDouble("h", 0.0).toFloat()
+                val vw = json.optDouble("vw", 0.0).toFloat()
+                if (w <= 0f || h <= 0f) {
+                    overlay?.clear()
+                    return@evaluateJavascript
+                }
+                rectW = w
+                rectH = h
+                val incoming = json.optString("selector")
+                if (incoming.isNotBlank() && incoming != selector) {
+                    selector = incoming
+                    tag = json.optString("tag", tag)
+                    sourceUrl = json.optString("pageUrl", sourceUrl)
+                    text = ""
+                    cssText = ""
+                    hidden = false
+                    removed = false
+                    showPanel()
+                }
+                overlay?.show(
+                    android.graphics.RectF(left, top, left + w, top + h),
+                    vw,
+                    json.optInt("tx", tx),
+                    json.optInt("ty", ty)
+                )
+            }
+        } catch (t: Throwable) {
+            // ignore
+        }
     }
 
     fun isOpen(): Boolean = opened
@@ -87,6 +184,20 @@ class ElementEditor(
 
     fun stop() {
         opened = false
+        try {
+            handler.removeCallbacks(pollRect)
+        } catch (t: Throwable) {
+            // ignore
+        }
+        overlay?.let { view ->
+            try {
+                view.clear()
+                (view.parent as? ViewGroup)?.removeView(view)
+            } catch (t: Throwable) {
+                // ignore
+            }
+        }
+        overlay = null
         try {
             webView.evaluateJavascript(
                 "(function(){try{if(window.__omniEditorStop){window.__omniEditorStop();}}catch(e){}})();",
@@ -176,10 +287,28 @@ class ElementEditor(
                 "Cancel" to { stop() }
             )
         ))
+        // 6.0: text controls that always work, even if a page fights the drag.
+        box.addView(actionRow(
+            listOf(
+                "◀ 10" to { nudge(-10, 0) },
+                "▲ 10" to { nudge(0, -10) },
+                "▼ 10" to { nudge(0, 10) },
+                "10 ▶" to { nudge(10, 0) }
+            )
+        ))
+        box.addView(actionRow(
+            listOf(
+                "Narrower" to { resize(-20, 0) },
+                "Wider" to { resize(20, 0) },
+                "Shorter" to { resize(0, -20) },
+                "Taller" to { resize(0, 20) }
+            )
+        ))
 
         val hint = TextView(activity)
-        hint.text = "Drag one of the eight square handles to resize, or drag anywhere inside " +
-            "the selection to move it. Changes are saved as rules for $host and survive a reload."
+        hint.text = "The white squares on the picture are real handles: drag one to resize, drag " +
+            "inside the frame to move. If a page fights the squeeze, use ◀ ▲ ▼ ▶ and " +
+            "Narrower/Wider/Shorter/Taller below. Changes are saved as rules for $host."
         hint.textSize = 11f
         hint.setTextColor(0xFF8A93A6.toInt())
         hint.setPadding(0, dp(10), 0, 0)
@@ -298,6 +427,43 @@ class ElementEditor(
         } catch (t: Throwable) {
             // ignore
         }
+    }
+
+    /** Moves the element by [dx]/[dy] CSS pixels from the panel. */
+    private fun nudge(dx: Int, dy: Int) {
+        if (selector.isBlank()) {
+            Ui.toast(activity, "Tap an element first")
+            return
+        }
+        tx += dx
+        ty += dy
+        evaluate("window.__omniEditorFinish && window.__omniEditorFinish($tx,$ty,$width,$height);")
+        updateInfo()
+    }
+
+    /** Grows or shrinks the element by [dw]/[dh] CSS pixels from the panel. */
+    private fun resize(dw: Int, dh: Int) {
+        if (selector.isBlank()) {
+            Ui.toast(activity, "Tap an element first")
+            return
+        }
+        val w = if (width <= 0) overlayWidth() else width
+        val h = if (height <= 0) overlayHeight() else height
+        width = (w + dw).coerceAtLeast(24)
+        height = (h + dh).coerceAtLeast(16)
+        evaluate("window.__omniEditorFinish && window.__omniEditorFinish($tx,$ty,$width,$height);")
+        updateInfo()
+    }
+
+    /** The element's current width, in CSS pixels (measured when it was selected). */
+    private fun overlayWidth(): Int = when {
+        rectW > 0f -> rectW.toInt()
+        else -> 240
+    }
+
+    private fun overlayHeight(): Int = when {
+        rectH > 0f -> rectH.toInt()
+        else -> 160
     }
 
     private fun evaluate(js: String) {

@@ -89,32 +89,44 @@ object MediaSaver {
     private fun saveHls(context: Context, url: String, fileName: String, onProgress: (Int) -> Unit): Result {
         val playlist = VideoProbe.fetchText(url)
             ?: return Result.Failed("Could not read the stream playlist")
-        val segments = ArrayList<String>()
-        var base = url
-        playlist.lines().forEach { line ->
-            val trimmed = line.trim()
-            if (trimmed.isEmpty() || trimmed.startsWith("#")) {
-                if (trimmed.startsWith("#EXT-X-KEY") && trimmed.contains("URI=")) {
-                    return Result.Failed("This stream is encrypted and cannot be saved by the browser")
-                }
-                return@forEach
-            }
-            segments.add(resolve(url, trimmed))
+        if (playlist.contains("#EXT-X-KEY") && playlist.contains("URI=")) {
+            return Result.Failed("This stream is encrypted (DRM) and cannot be saved")
         }
         if (playlist.contains("#EXT-X-STREAM-INF")) {
-            // A master playlist: pick its first variant and save that one.
+            // A master playlist: follow its first variant, which is the smallest one
+            // the site offers and therefore the quickest to fetch.
             val firstVariant = playlist.lines()
                 .map { it.trim() }
                 .firstOrNull { it.isNotEmpty() && !it.startsWith("#") }
                 ?: return Result.Failed("The stream has no playable variant")
             return saveHls(context, resolve(url, firstVariant), fileName, onProgress)
         }
+
+        // fMP4 playlists carry an init segment; without it the saved file is useless.
+        var mapUrl = ""
+        val segments = ArrayList<String>()
+        playlist.lines().forEach { line ->
+            val trimmed = line.trim()
+            if (trimmed.startsWith("#EXT-X-MAP") && trimmed.contains("URI=")) {
+                val raw = trimmed.substringAfter("URI=\"", "").substringBefore("\"")
+                if (raw.isNotEmpty()) mapUrl = resolve(url, raw)
+                return@forEach
+            }
+            if (trimmed.isEmpty() || trimmed.startsWith("#")) return@forEach
+            segments.add(resolve(url, trimmed))
+        }
         if (segments.isEmpty()) return Result.Failed("The stream playlist is empty")
 
-        val name = safeName(fileName).let { if (it.contains('.')) it else "$it.ts" }
-        return openTarget(context, name, "video/mp2t") { output ->
+        // 6.0: always hand back a .mp4, as asked. An fMP4 playlist plus its init
+        // segment is a real MP4; a classic .ts playlist is MPEG-TS that most players
+        // read anyway (VLC/MX always do).
+        val name = safeName(fileName).let { if (it.contains('.')) it else "$it.mp4" }
+        return openTarget(context, name, "video/mp4") { output ->
+            if (mapUrl.isNotEmpty()) {
+                downloadSegment(mapUrl, url, output)
+            }
             segments.forEachIndexed { index, segment ->
-                downloadSegment(segment, base, output)
+                downloadSegment(segment, url, output)
                 onProgress((((index + 1) * 100) / segments.size).coerceIn(0, 99))
             }
             onProgress(100)

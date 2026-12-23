@@ -163,10 +163,15 @@ object VideoProbe {
     }
 
     /** "12.4 MB", "840 KB" - what the panel shows next to each quality. */
+    /** KB / MB / GB / TB, as the download list shows it. */
     fun humanSize(bytes: Long): String = when {
         bytes <= 0 -> "size unknown"
-        bytes >= 1024L * 1024L * 1024L -> String.format(java.util.Locale.US, "%.2f GB", bytes / 1073741824.0)
-        bytes >= 1024L * 1024L -> String.format(java.util.Locale.US, "%.1f MB", bytes / 1048576.0)
-        else -> (bytes / 1024) .toString() + " KB"
+        bytes >= 1024L * 1024L * 1024L * 1024L ->
+            String.format(java.util.Locale.US, "%.2f TB", bytes / 1099511627776.0)
+        bytes >= 1024L * 1024L * 1024L ->
+            String.format(java.util.Locale.US, "%.2f GB", bytes / 1073741824.0)
+        bytes >= 1024L * 1024L ->
+            String.format(java.util.Locale.US, "%.1f MB", bytes / 1048576.0)
+        else -> String.format(java.util.Locale.US, "%.0f KB", bytes / 1024.0)
     }
 }

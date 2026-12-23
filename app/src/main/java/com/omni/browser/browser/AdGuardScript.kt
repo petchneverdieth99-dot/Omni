@@ -29,7 +29,11 @@ object AdGuardScript {
     var bad = ["popads", "popcash", "popmyads", "onclick", "onclck", "adsterra", "hilltop",
       "clickadu", "exoclick", "juicyads", "tsyndicate", "realsrv", "propeller",
       "adcash", "bidvertiser", "clicksor", "mgid", "revcontent", "zergnet",
-      "trafficjunky", "awempire", "ero-advertising", "illicitspot", "adxpansion"];
+      "trafficjunky", "awempire", "ero-advertising", "illicitspot", "adxpansion",
+      // 6.0: the networks that kept forcing whole tabs away
+      "clickaine", "adnium", "trafficfactory", "traffichaus", "adf.ly", "shorte.st",
+      "ouo.io", "linkvertise", "safelinkconverter", "ad-maven", "pemsrv", "srvtrck",
+      "pub2srv", "dtscout", "adnxs", "taboola", "outbrain", "popunder", "pushnami"];
 
     function isBad(url) {
       if (!url) return false;
@@ -59,6 +63,23 @@ object AdGuardScript {
         }
       } catch (e) { }
     }
+
+    // 6.0: a tap on a link must not be able to leave the site through an ad
+    // network — that is what "an ad trashed my tab" looked like.
+    try {
+      document.addEventListener('click', function (e) {
+        try {
+          var node = e.target;
+          while (node && node.tagName !== 'A') { node = node.parentElement; }
+          if (!node) return;
+          var href = node.href || '';
+          if (isBad(href)) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        } catch (err) { }
+      }, true);
+    } catch (err) { }
 
     sweep(document);
     try {

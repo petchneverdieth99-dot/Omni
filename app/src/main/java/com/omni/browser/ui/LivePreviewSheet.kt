@@ -68,6 +68,13 @@ class LivePreviewSheet(
         root.setBackgroundColor(ThemeManager.panel())
 
         // ---- header: favicon · title · domain · expand · close
+        val handle = android.view.View(activity)
+        handle.setBackgroundColor(ThemeManager.alpha(ThemeManager.muted(), 55))
+        val handleParams = LinearLayout.LayoutParams(dp(38), dp(4))
+        handleParams.gravity = Gravity.CENTER_HORIZONTAL
+        handleParams.topMargin = dp(8)
+        root.addView(handle, handleParams)
+
         val header = LinearLayout(activity)
         header.orientation = LinearLayout.HORIZONTAL
         header.gravity = Gravity.CENTER_VERTICAL
@@ -85,7 +92,7 @@ class LivePreviewSheet(
         titleView.setTextColor(ThemeManager.text())
         titleView.ellipsize = android.text.TextUtils.TruncateAt.END
         texts.addView(titleView)
-        domainView.text = "preview"
+        domainView.text = Ui.hostOf(url)
         domainView.textSize = 10.5f
         domainView.setTextColor(ThemeManager.accentColor())
         domainView.typeface = ThemeManager.headingTypeface()
@@ -94,6 +101,7 @@ class LivePreviewSheet(
 
         val expand = TextView(activity)
         expand.text = "⤢"
+        expand.contentDescription = "Open this preview as a full tab"
         expand.textSize = 17f
         expand.gravity = Gravity.CENTER
         expand.setPadding(dp(10), dp(4), dp(10), dp(4))
@@ -107,6 +115,7 @@ class LivePreviewSheet(
 
         val closeView = TextView(activity)
         closeView.text = "✕"
+        closeView.contentDescription = "Close the preview"
         closeView.textSize = 15f
         closeView.gravity = Gravity.CENTER
         closeView.setPadding(dp(10), dp(4), dp(10), dp(4))
@@ -174,8 +183,15 @@ class LivePreviewSheet(
         )
 
         sheet.setContentView(root)
-        sheet.behavior.peekHeight = (activity.resources.displayMetrics.heightPixels * 0.72f).toInt()
-        sheet.behavior.isDraggable = true
+        // 6.0: a tall sheet that does not fight the page for vertical drags. The page
+        // inside scrolls like a page; ✕ (or Back) closes it.
+        sheet.behavior.peekHeight = (activity.resources.displayMetrics.heightPixels * 0.9f).toInt()
+        sheet.behavior.isDraggable = false
+        try {
+            sheet.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+        } catch (t: Throwable) {
+            // older material versions
+        }
         sheet.setOnDismissListener {
             try {
                 view.stopLoading()

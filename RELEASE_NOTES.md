@@ -1,3 +1,126 @@
+# Omni Browser 6.0 — the "stop fighting me" release
+
+6.0 is driven by six things that still went wrong on a real phone after 5.0, plus
+two features that were asked for twice. versionCode **8**, versionName **6.0**,
+package `com.omni.browser`, minSdk 26, target/compile 35, signed with the same
+committed key so it installs over 5.0.
+
+## 1. Scroll jumps and the box in the corner
+
+- **The element editor no longer draws anything inside the page.** That is the
+  whole story of the coloured frame in the top-left corner: 5.0 put a bordered
+  box, eight handles and a hint pill into the page as fixed-position nodes. On a
+  page that never finished loading, that box could stay behind and sit over the
+  logo — and because it had a touch surface, taps there went to the box instead of
+  the site. 6.0 keeps only a click listener and a geometry reporter in the page;
+  the frame, handles and size badge are **real Android views** on top of the
+  WebView (`ui/ElementFrameOverlay.kt`), removed the moment the editor closes or
+  the tab changes.
+- **Pages are not thrown back to the top any more.** The remaining causes were the
+  bookmark bar appearing/disappearing under the toolbar (which resized the WebView
+  mid-scroll) and the 5.0 "scroll anchor" rescue firing after the fact. The bar is
+  now a start-page-only decoration, and the rescue script is gone.
+- **No speed dial or bookmark strip over a website.** The bookmark bar only exists
+  on the start page; while a site is open nothing is drawn between the toolbar and
+  the page.
+
+## 2. Homepage
+
+- **Home keeps your history.** The Home button (and the speed-dial "home") used to
+  destroy the WebView, so Back had nothing to go to. Now it loads a blank page into
+  the same WebView and paints the start page on top, so **Back returns to the page
+  you left and Forward brings you back**. The tab keeps its place in the strip, and
+  the start page closes its keyboard when a real page takes over.
+- **The clock shows seconds**: `17:39:16`, ticking once a second on a monospaced
+  face so the digits do not dance.
+
+## 3. Zoom
+
+- The zoom panel is **text, not a slider**: a grid of percentages (25, 33, 40, 50,
+  67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300) plus `A−` / `A+`. Tap
+  `80%` and the page is at 80 % — the toolbar button always shows the current
+  value.
+- The smallest step is now **25 %** (was 50 %), so a desktop-sized page can be
+  shrunk far enough to fit.
+
+## 4. Tabs & groups
+
+- **Dragging a tab inside its group really moves it.** The card now travels with
+  the finger in the five-column grid (`notifyItemMoved`), and the drop persists
+  exactly the order you see — so "cell 10 → cell 1" lands on cell 1 instead of
+  being re-numbered behind the scenes.
+
+## 5. Tab switcher, file-explorer style
+
+- Groups read as **folders** (📁 + group colour + tab count) and tabs as **files**
+  (page preview, favicon, title), five to a row. Opening a group shows a
+  `📁 NAME` breadcrumb with "N tabs · drag a tab to another cell".
+- The visible tab's preview is captured the moment you tap the tab counter, so the
+  card you are about to leave is not a grey placeholder.
+
+## 6. Right sidebar
+
+- **Ad blocking, harder.** Three new layers on top of the filter lists:
+  1. `window.open` is refused when it is not tied to a fresh tap, and refused when
+     the gesture is stale (>1.5 s old);
+  2. a `shouldOverrideUrlLoading` guard refuses **main-frame** navigations to known
+     ad networks (`Blocker.isKnownAdHost`) unless you actually tapped a link;
+  3. the page-side list grew to ~45 networks and a capture-phase click handler now
+     swallows taps that point straight at one of them.
+  Cosmetic and network list blocking is unchanged, and the whole thing still
+  respects the ad-block switch.
+- **Edit page elements, for real.** The eight handles are native 34 dp targets (the
+  old ones were 14 px dots inside a zero-sized page box, which is why a finger
+  could not catch them), the whole selection is a move surface, resize keeps the
+  element's own `transform`, flex/grid children get the extra properties they need
+  to hold a size, and the panel gained `◀ ▲ ▼ ▶` + `Narrower/Wider/Shorter/Taller`
+  for pages that fight the drag. A live `width × height · dx,dy` badge follows the
+  frame. The rule format is unchanged.
+- **Video downloader, rebuilt around what people asked for.** The list now shows
+  thumbnail, title, resolution, duration and a **measured file size** (KB / MB /
+  GB / TB) per video, with the **Download button on the right edge** of each card.
+  Tapping it lists the qualities the page exposes (144p … 1080p) each with its own
+  estimated size, and every download is saved as a **.mp4** in `Movies/Omni`.
+  HLS is followed through its master playlist, fMP4 playlists (`#EXT-X-MAP`) are
+  stitched into a real MP4, and the scanner also lists media requests a player made
+  visible to the page (MSE players).
+
+## 7. Preview Page
+
+- Long-press a link → **Preview Page** opens a **tall bottom sheet (90 % of the
+  screen)** with a live, interactive WebView: it scrolls and reads normally, with
+  its own history and cookies. The top bar carries the favicon, the page title and
+  the domain, **⤢** promotes the preview into a full tab **inside the group of the
+  tab you came from**, and **✕** (or Back) closes it. The sheet no longer drags
+  while you scroll — that fight was why it felt stuck.
+
+## Verification
+
+- `:app:testDebugUnitTest`, the jsdom page-script suite (**53/53 checks**),
+  `:app:assembleDebug`/`assembleRelease` with R8, the R8 keep-check and the APK
+  inspection run in CI; `keep-check.md` records the result.
+- A Kotlin 2.x front-end pass over all 53 source files reports **no syntax errors**.
+
+## Honest limits
+
+- **No Android device here.** Everything is verified by the compiler, the unit
+  tests, the jsdom DOM suite and code review — not by a thumb on a phone. The three
+  things most worth a check on your device: dragging a tab inside a group, a handle
+  drag on a YouTube player, and Back after pressing Home.
+- **DRM video still cannot be downloaded**, and a page that hides its quality list
+  behind an authenticated API will show a single entry. The 144p…1080p ladder is
+  real only when the page exposes a master playlist; sizes are estimates from the
+  bitrate unless a `Content-Length` is available.
+- **YouTube itself serves DRM/segmented streams through signed URLs**; the
+  downloader will list what it can see and refuse the rest rather than save a
+  broken file. That is a limitation of a WebView, not a setting.
+- Classic MPEG-TS HLS is saved as `.mp4` because that is what was asked for; some
+  players only accept it as `.ts` (VLC/MX Player read both).
+- Ad networks that rotate domains daily can still slip a first hop through; the
+  lists and the three guards catch the known ones.
+
+---
+
 # Omni Browser 5.0 — the "it just works" pass
 
 5.0 is a fix-and-polish release: nothing was rewritten for the sake of it, every

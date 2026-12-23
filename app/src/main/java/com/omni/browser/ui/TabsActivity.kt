@@ -153,9 +153,9 @@ class TabsActivity : BaseActivity() {
         } else {
             val group = TabsRepository.group(insideGroupId)
             TabsRepository.tabsIn(insideGroupId).forEach { tab -> rows.add(Row(TYPE_TAB, group, tab)) }
-            toolbar.title = (group?.name ?: "Group").uppercase()
+            toolbar.title = "📁 " + (group?.name ?: "Group").uppercase()
             toolbar.subtitle = TabsRepository.tabsIn(insideGroupId).size.toString() +
-                " tabs · drag to rearrange"
+                " tabs · drag a tab to another cell"
             newTabButton.visibility = View.GONE
         }
         adapter.rows = rows
@@ -180,12 +180,27 @@ class TabsActivity : BaseActivity() {
                 viewHolder: RecyclerView.ViewHolder,
                 target: RecyclerView.ViewHolder
             ): Boolean {
-                val from = adapter.rows.getOrNull(viewHolder.bindingAdapterPosition) ?: return false
-                val to = adapter.rows.getOrNull(target.bindingAdapterPosition) ?: return false
-                if (from == to) return false
+                val fromPos = viewHolder.bindingAdapterPosition
+                val toPos = target.bindingAdapterPosition
+                val from = adapter.rows.getOrNull(fromPos) ?: return false
+                val to = adapter.rows.getOrNull(toPos) ?: return false
+                if (from === to || fromPos == toPos) return false
                 dragFrom = from
                 dragTo = to
-                return true
+                // 6.0: inside a group the card really travels with the finger, so the
+                // grid is re-ordered live instead of only being re-numbered on drop.
+                val reorderingInsideGroup = from.type == TYPE_TAB && to.type == TYPE_TAB &&
+                    insideGroupId.isNotEmpty() &&
+                    from.group?.id == to.group?.id
+                if (reorderingInsideGroup) {
+                    val mutable = adapter.rows.toMutableList()
+                    val moved = mutable.removeAt(fromPos)
+                    mutable.add(toPos, moved)
+                    adapter.rows = mutable
+                    adapter.notifyItemMoved(fromPos, toPos)
+                    return true
+                }
+                return false
             }
 
             override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {}
@@ -224,20 +239,19 @@ class TabsActivity : BaseActivity() {
             // tab dropped on a loose tab: create a group with both
             tab != null && targetTab != null && tab.id != targetTab.id -> {
                 if (from.group?.id == to.group?.id && insideGroupId.isNotEmpty()) {
-                    // 5.0: reorder inside the group by the group's real order, not by
-                    // the adapter index (the grid keeps the old order until we reload,
-                    // which made "grid 10 → grid 1" land on the wrong cell).
-                    val siblings = TabsRepository.tabsIn(insideGroupId).map { it.id }
-                    val fromIndex = siblings.indexOf(tab.id)
-                    val targetIndex = siblings.indexOf(targetTab.id)
-                    if (fromIndex >= 0 && targetIndex >= 0 && fromIndex != targetIndex) {
-                        TabsRepository.moveTabInGroup(tab.id, targetIndex)
-                        Ui.toast(
-                            this,
-                            "Moved to position ${targetIndex + 1} in “" +
-                                (from.group?.name ?: "this group") + "”"
-                        )
+                    // 6.0: the adapter already holds the dragged order, so persist
+                    // exactly that: each tab is placed at its new index in turn.
+                    val desired = adapter.rows.filter { it.type == TYPE_TAB }
+                        .mapNotNull { it.tab?.id }
+                    desired.forEachIndexed { index, id ->
+                        TabsRepository.moveTabInGroup(id, index)
                     }
+                    val position = desired.indexOf(tab.id) + 1
+                    Ui.toast(
+                        this,
+                        "Moved to position " + position + " in “" +
+                            (from.group?.name ?: "this group") + "”"
+                    )
                 } else {
                     val created = TabsRepository.createGroup(
                         Avatars.hostLabel(tab.url).ifBlank { "Group" } + " + " +
@@ -417,11 +431,13 @@ class TabsActivity : BaseActivity() {
                     Ui.dp(this@TabsActivity, 12f).toFloat()
                 )
                 holder.icon.text = "📁"
+                holder.icon.textSize = 26f
                 holder.icon.setTextColor(group.color)
                 holder.title.text = group.name
                 holder.title.typeface = ThemeManager.headingTypeface()
                 val count = TabsRepository.tabsIn(group.id).size
                 holder.count.text = "$count tab" + (if (count == 1) "" else "s")
+                holder.tile.contentDescription = "Folder " + group.name + ", " + count + " tabs"
                 holder.more.text = "⋮"
                 holder.thumb.visibility = View.GONE
                 holder.card.setOnClickListener {
@@ -457,6 +473,7 @@ class TabsActivity : BaseActivity() {
                 }
                 holder.icon.text = ""
                 holder.icon.visibility = View.GONE
+                holder.tile.contentDescription = "Tab " + title
                 holder.iconView.visibility = View.VISIBLE
                 holder.iconView.setImageDrawable(Favicons.drawable(this@TabsActivity, tab.url, 12))
                 holder.count.text = if (tab.groupId.isEmpty()) "no group" else ""

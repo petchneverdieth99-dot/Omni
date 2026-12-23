@@ -36,8 +36,8 @@ object VideoScanner {
     }
     function nearestPoster(video) {
       try {
-        if (video.poster) return abs(video.poster);
-        var scope = video.closest ? video.closest('figure,article,section,li,div') : null;
+        if (video && video.poster) return abs(video.poster);
+        var scope = video && video.closest ? video.closest('figure,article,section,li,div') : null;
         if (scope) {
           var img = scope.querySelector && scope.querySelector('img');
           if (img) return abs(img.currentSrc || img.src || '');
@@ -91,6 +91,28 @@ object VideoScanner {
         sources: [href]
       });
     }
+    // 6.0: players that feed a MediaSource never attach a URL to <video>, but the
+    // media requests are still visible to the page — list those too.
+    try {
+      var entries = performance.getEntriesByType('resource') || [];
+      for (var r = 0; r < entries.length && out.length < 12; r++) {
+        var name = entries[r].name || '';
+        var lower = name.toLowerCase();
+        if (lower.indexOf('.mp4') < 0 && lower.indexOf('.webm') < 0 &&
+            lower.indexOf('.m3u8') < 0 && lower.indexOf('.mpd') < 0) continue;
+        if (seen[name]) continue;
+        seen[name] = true;
+        out.push({
+          title: ((document.title || 'Video') + ' · ' + (name.split('?')[0].split('/').pop() || '')).slice(0, 140),
+          poster: nearestPoster(null),
+          duration: 0,
+          width: 0,
+          height: 0,
+          pageUrl: location.href,
+          sources: [name]
+        });
+      }
+    } catch (e) { }
     return JSON.stringify(out);
   } catch (e) {
     return '[]';

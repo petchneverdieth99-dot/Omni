@@ -55,6 +55,18 @@ class HomePageView @JvmOverloads constructor(
     private var activeFolder = BookmarksRepository.FOLDER_SPEED_DIAL
     private var editMode = false
 
+    // 6.0: the clock shows seconds, so it needs a one second ticker
+    private var clockText: TextView? = null
+    private val clockTick = object : Runnable {
+        override fun run() {
+            val view = clockText ?: return
+            if (!isAttachedToWindow) return
+            view.text = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
+                .format(java.util.Date())
+            postDelayed(this, 1000L - (System.currentTimeMillis() % 1000L))
+        }
+    }
+
     init {
         background.scaleType = ImageView.ScaleType.CENTER_CROP
         addView(background, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
@@ -75,6 +87,27 @@ class HomePageView @JvmOverloads constructor(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         if (childCount > 0) refresh()
+        startClock()
+    }
+
+    override fun onDetachedFromWindow() {
+        stopClock()
+        super.onDetachedFromWindow()
+    }
+
+    private fun startClock() {
+        stopClock()
+        clockText?.text = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
+            .format(java.util.Date())
+        postDelayed(clockTick, 1000L - (System.currentTimeMillis() % 1000L))
+    }
+
+    private fun stopClock() {
+        try {
+            removeCallbacks(clockTick)
+        } catch (t: Throwable) {
+            // ignore
+        }
     }
 
     fun refresh() {
@@ -151,9 +184,9 @@ class HomePageView @JvmOverloads constructor(
         column.orientation = LinearLayout.VERTICAL
         column.gravity = Gravity.CENTER_HORIZONTAL
         val hour = TextView(context)
-        hour.text = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+        hour.text = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
             .format(java.util.Date())
-        hour.textSize = 46f
+        hour.textSize = 40f
         hour.setTextColor(ThemeManager.accentColor())
         hour.setTypeface(ThemeManager.headingTypeface(), android.graphics.Typeface.BOLD)
         try {
@@ -162,7 +195,11 @@ class HomePageView @JvmOverloads constructor(
             // cosmetic only
         }
         hour.setShadowLayer(18f, 0f, 0f, ThemeManager.alpha(ThemeManager.accentColor(), 45))
+        // a monospaced face keeps the digits from dancing while the seconds tick
+        hour.setTypeface(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)
         column.addView(hour)
+        clockText = hour
+        startClock()
 
         val divider = View(context)
         divider.background = Ui.rounded(

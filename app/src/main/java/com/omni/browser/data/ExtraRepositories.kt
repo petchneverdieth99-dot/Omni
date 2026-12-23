@@ -396,7 +396,8 @@ object ZoomRepository {
 
     fun set(host: String, percent: Int) {
         load()
-        val clamped = percent.coerceIn(50, 500)
+        // 6.0: the floor drops to 25 % so a huge desktop page can be shrunk again
+        val clamped = percent.coerceIn(25, 500)
         if (clamped == 100) levels.remove(host.lowercase()) else levels[host.lowercase()] = clamped
         save()
     }

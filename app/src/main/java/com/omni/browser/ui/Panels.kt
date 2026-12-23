@@ -718,7 +718,8 @@ object Panels {
         val duration: Int,
         val width: Int,
         val height: Int,
-        val sources: List<String>
+        val sources: List<String>,
+        val bytes: Long = 0L
     )
 
     /**
@@ -785,6 +786,12 @@ object Panels {
                     }
                 }
                 if (sources.isEmpty()) continue
+                // 6.0: a file size the panel can actually show, measured with HEAD
+                var bytes = 0L
+                for (source in sources.take(2)) {
+                    val measured = com.omni.browser.util.VideoProbe.contentLength(source)
+                    if (measured > bytes) bytes = measured
+                }
                 list.add(
                     VideoEntry(
                         title = o.optString("title", "Video"),
@@ -792,7 +799,8 @@ object Panels {
                         duration = o.optInt("duration", 0),
                         width = o.optInt("width", 0),
                         height = o.optInt("height", 0),
-                        sources = sources
+                        sources = sources,
+                        bytes = bytes
                     )
                 )
             }
@@ -854,25 +862,28 @@ object Panels {
             if (entry.height > 0) facts.add(entry.height.toString() + "p")
             if (entry.width > 0) facts.add(entry.width.toString() + "×" + entry.height)
             if (entry.duration > 0) facts.add(formatDuration(entry.duration))
-            facts.add(if (entry.sources.first().contains(".m3u8")) "HLS" else "file")
+            if (entry.bytes > 0) facts.add(com.omni.browser.util.VideoProbe.humanSize(entry.bytes))
+            facts.add(if (entry.sources.first().contains(".m3u8")) "HLS" else "MP4")
             column.addView(Ui.label(activity, facts.joinToString(" · "), 11f, mutedColor()))
 
+            card.addView(column, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+            // the download button lives on the right edge of the card
             val downloadButton = TextView(activity)
             downloadButton.text = "Download"
-            downloadButton.textSize = 12f
+            downloadButton.textSize = 11.5f
             downloadButton.gravity = Gravity.CENTER
-            downloadButton.setPadding(dp(activity, 14), dp(activity, 8), dp(activity, 14), dp(activity, 8))
+            downloadButton.setPadding(dp(activity, 12), dp(activity, 9), dp(activity, 12), dp(activity, 9))
             downloadButton.setTextColor(ThemeManager.INK)
             downloadButton.background = Ui.rounded(ThemeManager.accentColor(), dp(activity, 14).toFloat())
             downloadButton.setOnClickListener {
                 showQualities(activity, sheet, entry, onDownload)
             }
-            column.addView(downloadButton, LinearLayout.LayoutParams(
+            card.addView(downloadButton, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(activity, 8) })
+            ).apply { marginStart = dp(activity, 8); gravity = Gravity.CENTER_VERTICAL })
 
-            card.addView(column, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             sheet.content.addView(card)
         }
         sheet.content.addView(
@@ -956,8 +967,8 @@ object Panels {
                             onClick = {
                                 sheet.dialog.dismiss()
                                 val base = entry.title.ifBlank { "video" }
-                                val suffix = if (variant.url.contains(".m3u8")) ".ts" else
-                                    "." + variant.url.substringAfterLast('.').substringBefore('?').take(4).ifBlank { "mp4" }
+                                // 6.0: one format for everything the panel saves
+                                val suffix = ".mp4"
                                 onDownload(variant.url, base + " " + variant.label + suffix)
                             }
                         )
@@ -1649,60 +1660,121 @@ object Panels {
 
     // ------------------------------------------------------------------ zoom
 
+    /**
+     * 6.0 zoom panel.
+     *
+     * It used to be a slider you had to drag into place; now it is a grid of
+     * percentages you tap — "80 %" is a button, not a position on a track. The
+     * smallest step is 25 % (down from 50 %) for pages that are simply too big.
+     */
     fun zoom(activity: Activity, host: String, initial: Int, onChange: (Int) -> Unit) {
+        val levels = intArrayOf(25, 33, 40, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300)
         val sheet = createSheet(
             activity,
             "Zoom",
-            host.ifBlank { "This page" } + " · " + initial + " %"
+            (host.ifBlank { "This page" }) + " · " + initial + " % now"
         )
-        val label = Ui.label(activity, "$initial %", 28f, onColor(), bold = true)
+        val label = Ui.label(activity, "$initial %", 30f, onColor(), bold = true)
         label.gravity = Gravity.CENTER_HORIZONTAL
-        label.setPadding(0, dp(activity, 10), 0, dp(activity, 6))
+        label.setPadding(0, dp(activity, 8), 0, dp(activity, 2))
+        label.typeface = ThemeManager.headingTypeface()
         sheet.content.addView(label)
 
-        val seek = android.widget.SeekBar(activity)
-        seek.max = 450
-        seek.progress = (initial.coerceIn(50, 500) - 50)
-        seek.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(bar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
-                val percent = progress + 50
-                label.text = "$percent %"
-                ZoomRepository.set(host, percent)
-                onChange(percent)
-            }
+        var currentZoom = initial
+        var render: () -> Unit = {}
 
-            override fun onStartTrackingTouch(bar: android.widget.SeekBar?) {}
-            override fun onStopTrackingTouch(bar: android.widget.SeekBar?) {
-                ZoomRepository.save()
-            }
-        })
-        sheet.content.addView(seek, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { leftMargin = dp(activity, 8); rightMargin = dp(activity, 8) })
+        fun apply(percent: Int) {
+            val clamped = percent.coerceIn(25, 500)
+            currentZoom = clamped
+            ZoomRepository.set(host, clamped)
+            ZoomRepository.save()
+            onChange(clamped)
+            render()
+        }
 
-        sheet.content.addView(
-            buttonRow(
-                activity,
-                listOf(
-                    "100 %" to {
-                        ZoomRepository.set(host, 100)
-                        ZoomRepository.save()
-                        onChange(100)
-                        label.text = "100 %"
-                        seek.progress = 50
-                    },
-                    "Reset all" to {
-                        ZoomRepository.clear()
-                        onChange(100)
-                        label.text = "100 %"
-                        seek.progress = 50
-                    }
-                )
+        // A− / A+ nudge the value by 5 % without any dragging.
+        val steps = LinearLayout(activity)
+        steps.orientation = LinearLayout.HORIZONTAL
+        steps.gravity = Gravity.CENTER_HORIZONTAL
+        listOf("A−" to -5, "A+" to 5).forEach { (text, delta) ->
+            val button = TextView(activity)
+            button.text = text
+            button.textSize = 15f
+            button.gravity = Gravity.CENTER
+            button.setPadding(dp(activity, 18), dp(activity, 8), dp(activity, 18), dp(activity, 8))
+            button.setTextColor(onColor())
+            button.background = Ui.roundedStroke(
+                chipColor(), ThemeManager.alpha(ThemeManager.accentColor(), 45),
+                dp(activity, 1).toFloat(), dp(activity, 12).toFloat()
             )
-        )
+            button.setOnClickListener { apply(currentZoom + delta) }
+            steps.addView(button, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(activity, 8) })
+        }
+        sheet.content.addView(steps)
+
+        sheet.content.addView(section(activity, "Tap a size"))
+        val grid = LinearLayout(activity)
+        grid.orientation = LinearLayout.VERTICAL
+        sheet.content.addView(grid)
+
+        render = {
+            label.text = "$currentZoom %"
+            grid.removeAllViews()
+            var row = LinearLayout(activity)
+            row.orientation = LinearLayout.HORIZONTAL
+            levels.forEachIndexed { index, level ->
+                if (index > 0 && index % 4 == 0) {
+                    grid.addView(row, LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = dp(activity, 6) })
+                    row = LinearLayout(activity)
+                    row.orientation = LinearLayout.HORIZONTAL
+                }
+                val active = level == currentZoom
+                val chip = TextView(activity)
+                chip.text = "$level%"
+                chip.textSize = 12.5f
+                chip.gravity = Gravity.CENTER
+                chip.setPadding(0, dp(activity, 10), 0, dp(activity, 10))
+                chip.setTextColor(if (active) ThemeManager.INK else onColor())
+                chip.background = if (active) {
+                    Ui.rounded(ThemeManager.accentColor(), dp(activity, 12).toFloat())
+                } else {
+                    Ui.roundedStroke(
+                        chipColor(), ThemeManager.alpha(ThemeManager.accentColor(), 45),
+                        dp(activity, 1).toFloat(), dp(activity, 12).toFloat()
+                    )
+                }
+                chip.setOnClickListener { apply(level) }
+                row.addView(chip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = dp(activity, 6)
+                })
+            }
+            grid.addView(row, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(activity, 6) })
+        }
+        render()
+
+        sheet.content.addView(buttonRow(
+            activity,
+            listOf(
+                "100 %" to { apply(100) },
+                "Reset this site" to {
+                    ZoomRepository.clear()
+                    currentZoom = 100
+                    onChange(100)
+                    render()
+                }
+            )
+        ))
         sheet.content.addView(
-            empty(activity, "Zoom is remembered per website (50 % – 500 %).")
+            empty(activity, "Zoom is remembered per website: 25 % (smallest) to 500 %.")
         )
         sheet.dialog.show()
     }

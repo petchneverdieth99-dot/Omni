@@ -1,4 +1,4 @@
-# Omni Browser 5.0
+# Omni Browser 6.0
 
 A small, private Android browser built around three ideas:
 
@@ -13,7 +13,23 @@ Package `com.omni.browser` · minSdk 26 · targetSdk 35 · Kotlin + WebView.
 
 ---
 
-## 0. What is new in 5.0
+## 0. What is new in 6.0
+
+- **No more stray box in the page corner, no more forced scroll to the top**: the
+  element editor's frame and handles are native views now, and the bookmark strip
+  only exists on the start page.
+- **Home keeps history** (Back/Forward work after pressing Home) and the **clock
+  shows seconds**.
+- **Zoom is text** (tap 25 %…300 %) with A−/A+ and a 25 % floor.
+- **Tabs & groups**: a tab really travels when you drag it to another cell inside
+  its group; the switcher reads like a file explorer (folders + previews).
+- **Harder ad blocking** (stale-gesture popups, main-frame ad hosts, click hijacks),
+  **native 8-handle element editing**, and a **video downloader** with measured
+  sizes, a right-side Download button and a 144p…1080p ladder that saves `.mp4`.
+- **Preview Page** opens as a tall, scrollable sheet with favicon/title/domain,
+  expand-into-the-originating-group and ✕.
+
+## 0.1 What is new in 5.0
 
 - **Fixes that matter on a phone**: long pages no longer jump back to the top, the
   stray blue square in the page corner is gone, and the start page no longer pops

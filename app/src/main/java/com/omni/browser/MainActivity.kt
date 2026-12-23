@@ -101,6 +101,9 @@ class MainActivity : BaseActivity() {
     companion object {
         const val EXTRA_PREVIEW_RULE = "preview_rule"
         const val EXTRA_ARM_PICK = "arm_pick"
+
+        /** 6.0: an empty WebView page, so "go home" still leaves a Back entry. */
+        const val BLANK_PAGE = "about:blank"
         private const val REQUEST_STORAGE_PERMISSION = 4401
         private const val REQUEST_MEDIA_PERMISSION = 4402
         private const val DESKTOP_UA =
@@ -153,6 +156,8 @@ class MainActivity : BaseActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var desktopMode = false
+
+
     private var isLoading = false
     private var findActive = false
     private var pendingFileCallback: ValueCallback<Array<Uri>>? = null
@@ -496,7 +501,18 @@ class MainActivity : BaseActivity() {
         btnZoom.setOnClickListener { showZoom() }
         findViewById<TextView>(R.id.btnTextSize).setOnClickListener { showZoom() }
         findViewById<TextView>(R.id.btnPinPanel).setOnClickListener { pinCurrentToPanel() }
-        btnTabs.setOnClickListener { startActivity(Intent(this, TabsActivity::class.java)) }
+        btnTabs.setOnClickListener {
+            // 6.0: the switcher shows a real preview, so grab the visible tab first
+            val id = TabsRepository.activeTabId
+            if (id.isNotEmpty()) {
+                try {
+                    com.omni.browser.util.Thumbnails.capture(id, currentWebView())
+                } catch (t: Throwable) {
+                    // a preview is cosmetic
+                }
+            }
+            startActivity(Intent(this, TabsActivity::class.java))
+        }
         urlInput.setOnEditorActionListener { _, _, _ ->
             navigateToInput()
             true
@@ -702,7 +718,9 @@ class MainActivity : BaseActivity() {
     private fun activeUrl(): String {
         val view = currentWebView()
         val live = view?.url
-        if (view != null && view.visibility == View.VISIBLE && !live.isNullOrBlank() && !SearchEngine.isHomeUrl(live)) {
+        if (view != null && view.visibility == View.VISIBLE && !live.isNullOrBlank() &&
+            live != BLANK_PAGE && !SearchEngine.isHomeUrl(live)
+        ) {
             return live
         }
         return TabsRepository.activeTab()?.url ?: ""
@@ -755,13 +773,19 @@ class MainActivity : BaseActivity() {
 
     private fun refreshBookmarkBar() {
         if (!::bookmarkBar.isInitialized) return
+        // 6.0: the bar is a start-page decoration. Showing it over a website resized
+        // the WebView mid-scroll (which also threw long pages back to the top) and
+        // it sat under the toolbar over every video.
+        val onStartPage = homePage.visibility == View.VISIBLE ||
+            SearchEngine.isHomeUrl(activeUrl()) || activeUrl() == BLANK_PAGE
         val items = BookmarksRepository.bookmarksIn(BookmarksRepository.FOLDER_BAR)
         val signature = SettingsRepository.bookmarkBarVisible.toString() + "|" +
+            onStartPage.toString() + "|" +
             items.joinToString("|") { it.id + it.title + it.url }
         if (signature == bookmarkBarSignature) return
         bookmarkBarSignature = signature
         bookmarkBarRow.removeAllViews()
-        if (!SettingsRepository.bookmarkBarVisible || items.isEmpty()) {
+        if (!SettingsRepository.bookmarkBarVisible || !onStartPage || items.isEmpty()) {
             bookmarkBar.visibility = View.GONE
             return
         }
@@ -1091,6 +1115,20 @@ class MainActivity : BaseActivity() {
         }
     }
 
+    /** Shows the start page on top of the current WebView without losing it. */
+    private fun showHomeOverlay() {
+        try {
+            webViews.values.forEach { it.visibility = View.GONE }
+            homePage.visibility = View.VISIBLE
+            homePage.refresh()
+            isLoading = false
+            progress.visibility = View.GONE
+            updateChrome()
+        } catch (t: Throwable) {
+            android.util.Log.e("OmniHome", "could not show the start page", t)
+        }
+    }
+
     private fun openHomeTab() {
         openNewTab(SettingsRepository.homepage.ifBlank { SearchEngine.START_PAGE })
     }
@@ -1152,6 +1190,12 @@ class MainActivity : BaseActivity() {
             }
         }
         TabsRepository.selectTab(tabId)
+        // 6.0: the element editor's frame lives above the WebView, so switching tabs
+        // must close it — otherwise its handles hover over the new page.
+        if (editor?.isOpen() == true) {
+            editor?.stop()
+            editor = null
+        }
         if (SearchEngine.isHomeUrl(tab.url)) {
             webViews.values.forEach { it.visibility = View.GONE }
             homePage.visibility = View.VISIBLE
@@ -1334,18 +1378,22 @@ class MainActivity : BaseActivity() {
             return
         }
         if (SearchEngine.isHomeUrl(url)) {
+            // 6.0: going home no longer destroys the WebView. It loads about:blank,
+            // which pushes one history entry, and the start page is drawn on top —
+            // so the Back arrow returns to the page you left and Forward comes back.
             TabsRepository.updateTab(tabId, url = url, touch = true)
-            webViews[tabId]?.let { view ->
-                webContainer.removeView(view)
+            val live = webViews[tabId]
+            if (live != null) {
                 try {
-                    view.stopLoading()
-                    view.destroy()
+                    live.stopLoading()
+                    if (live.url != BLANK_PAGE) {
+                        live.loadUrl(BLANK_PAGE)
+                    }
                 } catch (t: Throwable) {
                     // ignore
                 }
-                webViews.remove(tabId)
             }
-            showTab(tabId)
+            showHomeOverlay()
             return
         }
         TabsRepository.updateTab(tabId, url = url, touch = true)
@@ -1620,7 +1668,7 @@ class MainActivity : BaseActivity() {
 
     private fun showAbout() {
         val version = try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "5.0"
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "6.0"
         } catch (t: Throwable) {
             "2.0"
         }
@@ -1883,6 +1931,14 @@ class MainActivity : BaseActivity() {
 
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val target = request.url.toString()
+            // 6.0: an ad network in the address bar is never what the user wanted,
+            // whether it arrived as a redirect, a script or a hijacked tap.
+            if (request.isForMainFrame && Blocker.isKnownAdHost(target) &&
+                !lastTouchWasAnchor
+            ) {
+                Ui.toast(this@MainActivity, "Blocked an ad page: " + Ui.hostOf(target))
+                return true
+            }
             if (isClickHijack(view, target, request.isRedirect)) {
                 Ui.toast(this@MainActivity, "Blocked a forced redirect to " + Ui.hostOf(target))
                 return true
@@ -1915,8 +1971,18 @@ class MainActivity : BaseActivity() {
             }
             val tabId = view.tag as? String ?: return
             val clean = normalizeUrl(url)
-            TabsRepository.updateTab(tabId, url = clean, touch = true)
+            // the blank "go home" page belongs to the start page, not to the tab url
+            val storedStart = if (clean == BLANK_PAGE) SearchEngine.START_PAGE else clean
+            TabsRepository.updateTab(tabId, url = storedStart, touch = true)
             if (TabsRepository.activeTabId == tabId) {
+                if (!SearchEngine.isHomeUrl(clean) && clean != BLANK_PAGE &&
+                    homePage.visibility == View.VISIBLE
+                ) {
+                    // a real page is taking over: hide the start page overlay
+                    homePage.visibility = View.GONE
+                    homePage.closeKeyboard()
+                    view.visibility = View.VISIBLE
+                }
                 isLoading = true
                 progress.visibility = View.VISIBLE
                 progress.progress = 0
@@ -1933,7 +1999,13 @@ class MainActivity : BaseActivity() {
             super.onPageFinished(view, url)
             val tabId = view.tag as? String ?: return
             val clean = normalizeUrl(url)
-            TabsRepository.updateTab(tabId, url = clean)
+            // 6.0: the blank page used by "go home" belongs to the start page
+            val stored = if (clean == BLANK_PAGE) SearchEngine.START_PAGE else clean
+            TabsRepository.updateTab(tabId, url = stored)
+            if (clean == BLANK_PAGE) {
+                if (TabsRepository.activeTabId == tabId) showHomeOverlay()
+                return
+            }
             applyZoom(view, clean)
             injectForPage(view, clean, "end")
             recordHistory(tabId, clean, view.title ?: "")
@@ -1944,13 +2016,14 @@ class MainActivity : BaseActivity() {
                 maybeHighlight(view)
             }
             maybeAutoTranslate(view, tabId, clean)
-            keepScrollAnchor(view)
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
             super.doUpdateVisitedHistory(view, url, isReload)
             val tabId = view.tag as? String ?: return
-            if (!url.startsWith("about:")) {
+            if (url == BLANK_PAGE) {
+                TabsRepository.updateTab(tabId, url = SearchEngine.START_PAGE, touch = false)
+            } else if (!url.startsWith("about:")) {
                 TabsRepository.updateTab(tabId, url = url, touch = false)
             }
             if (TabsRepository.activeTabId == tabId) {
@@ -2071,8 +2144,13 @@ class MainActivity : BaseActivity() {
             resultMsg: Message
         ): Boolean {
             // Popunders and ad popups open a window without a tap. Real popups
-            // (window.open from a click) are still shown.
+            // (window.open from a click) are still shown, unless they point at an ad
+            // network — those were the tabs that "trashed" the session in 5.0.
             if (SettingsRepository.blockPopups && !isUserGesture && !isDialog) {
+                return true
+            }
+            if (isUserGesture && System.currentTimeMillis() - lastTouchAt > 1500) {
+                // a stale gesture: the page waited and then opened a window
                 return true
             }
             val groupId = TabsRepository.activeGroupId.ifBlank {
@@ -2178,35 +2256,6 @@ class MainActivity : BaseActivity() {
             }
         } catch (t: Throwable) {
             // ignore
-        }
-    }
-
-    /**
-     * 5.0: long pages (galleries, feeds) used to jump back to the top when a
-     * rule, the blocker CSS or an extension re-touched the DOM after load. This
-     * remembers the offset for a moment and puts it back if the page moved by
-     * itself — a real user scroll cancels the guard.
-     */
-    private fun keepScrollAnchor(view: WebView) {
-        try {
-            view.evaluateJavascript(
-                "(function(){try{" +
-                    "var y = window.scrollY || document.documentElement.scrollTop || 0;" +
-                    "if (y < 80) { return 0; }" +
-                    "window.__omniAnchor = y;" +
-                    "if (window.__omniAnchorTimer) { clearTimeout(window.__omniAnchorTimer); }" +
-                    "window.__omniAnchorTimer = setTimeout(function(){" +
-                    "  try {" +
-                    "    var now = window.scrollY || document.documentElement.scrollTop || 0;" +
-                    "    if (now < 40 && window.__omniAnchor > 80) { window.scrollTo(0, window.__omniAnchor); }" +
-                    "  } catch (e) {}" +
-                    "}, 420);" +
-                    "return 1;" +
-                    "}catch(e){return -1;}})();",
-                null
-            )
-        } catch (t: Throwable) {
-            // purely defensive
         }
     }
 

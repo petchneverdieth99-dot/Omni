@@ -235,6 +235,31 @@ object Blocker {
         return matchesDomain(host)
     }
 
+    /**
+     * 6.0: known ad / popunder networks by name.
+     *
+     * `isBlocked` only looks at the filter lists; a main-frame navigation to a
+     * network that is famous for hijacking taps should be refused even when the
+     * user has no list imported.
+     */
+    fun isKnownAdHost(url: String): Boolean {
+        val host = hostOf(url) ?: return false
+        if (!host.contains('.')) return false
+        if (knownAdHosts.any { host == it || host.endsWith("." + it) }) return true
+        return enabled && domains.isNotEmpty() && matchesDomain(host)
+    }
+
+    private val knownAdHosts = listOf(
+        "popads.net", "popcash.net", "popmyads.com", "propellerads.com", "propellerpops.com",
+        "adsterra.com", "hilltopads.net", "clickadu.com", "exoclick.com", "juicyads.com",
+        "tsyndicate.com", "realsrv.com", "adcash.com", "bidvertiser.com", "onclickads.net",
+        "onclckds.com", "mgid.com", "revcontent.com", "zergnet.com", "trafficjunky.net",
+        "awempire.com", "ero-advertising.com", "adxpansion.com", "clickaine.com",
+        "adnium.com", "trafficfactory.biz", "traffichaus.com", "adf.ly", "shorte.st",
+        "ouo.io", "linkvertise.com", "safelinkconverter.com", "ad-maven.com",
+        "go.pub2srv.com", "pemsrv.com", "dtscout.com", "srvtrck.com"
+    )
+
     private fun matchesDomain(host: String): Boolean {
         if (domains.contains(host)) return true
         var index = host.indexOf('.')

@@ -230,7 +230,8 @@ new Promise((resolve) => {
     w.OmniBridge = { postMessage: (text) => { posted.push(JSON.parse(text)); } };
     w.eval(rawString(EDITOR_KT, 'val SCRIPT ='));
 
-    check('editor installed its overlay', !!w.document.getElementById('__omni_editor_root'));
+    // 6.0: the frame and handles are native views; the page must stay untouched
+    check('editor draws nothing inside the page', w.document.getElementById('__omni_editor_root') === null);
     check('editor announced it is ready', posted.some((m) => m.type === 'editor-ready'));
 
     const title = w.document.getElementById('title');
@@ -254,8 +255,25 @@ new Promise((resolve) => {
     w.__omniEditorHide();
     check('editor can hide the element', title.style.getPropertyValue('display') === 'none');
 
+    // 6.0 reporting API used by the native frame
+    const rect = JSON.parse(w.__omniEditorRect());
+    // jsdom has no layout, so width/height are 0 here; the shape is what matters
+    check('editor reports the element rectangle',
+      !!rect && rect.tag === 'h2' && rect.selector === '#title' && typeof rect.l === 'number',
+      JSON.stringify(rect));
+    w.__omniEditorApply(12, 34, 0, 0);
+    check('editor applies a native move',
+      title.style.getPropertyValue('transform').replace(/\s+/g, '').indexOf('translate(12px,34px)') >= 0,
+      title.style.getPropertyValue('transform'));
+    w.__omniEditorFinish(12, 34, 220, 90);
+    const geometry = posted.filter((m) => m.type === 'editor-geometry').pop();
+    check('editor reported the geometry to Kotlin', !!geometry && geometry.payload.tx === 12,
+      JSON.stringify(geometry && geometry.payload));
+    check('editor kept the resized width', title.style.getPropertyValue('width') === '220px',
+      title.style.getPropertyValue('width'));
+
     w.__omniEditorStop();
-    check('editor removed its overlay', w.document.getElementById('__omni_editor_root') === null);
+    check('editor leaves no node behind', w.document.getElementById('__omni_editor_root') === null);
     check('editor cleared its active flag', w.__omniEditorActive === false);
   }
 
