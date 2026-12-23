@@ -52,9 +52,15 @@ committed key so it installs over 5.0.
 
 ## 5. Tab switcher, file-explorer style
 
-- Groups read as **folders** (📁 + group colour + tab count) and tabs as **files**
-  (page preview, favicon, title), five to a row. Opening a group shows a
-  `📁 NAME` breadcrumb with "N tabs · drag a tab to another cell".
+- The first cell of the grid is a **"＋ Add new tab"** tile: one tap opens a fresh
+  tab in the folder you are looking at (or in the current group when you are at the
+  root).
+- Groups read as **folders**: a **2 × 2 mosaic of the previews of the tabs inside**
+  the group, a **＋N** badge when the group holds more than four, the group colour
+  dot, its name and the ⋮ menu.
+- Tabs read as **files**: the page preview, the favicon and the title, five to a
+  row. Opening a group shows a `📁 NAME` breadcrumb with
+  "N tabs · drag a tab to another cell".
 - The visible tab's preview is captured the moment you tap the tab counter, so the
   card you are about to leave is not a grey placeholder.
 
