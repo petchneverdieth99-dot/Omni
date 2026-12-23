@@ -5,6 +5,9 @@ least like Google Chrome now look like Google Chrome. versionCode **9**,
 versionName **6.1**, package `com.omni.browser`, minSdk 26, target/compile 35,
 signed with the same committed key so it installs over 6.0.
 
+Assets: `OmniBrowser-6.1-release.apk` (1,773,524 B) and
+`OmniBrowser-6.1-debug.apk` (6,206,890 B), both on the `v6.1.0` release.
+
 ## 1. The long-press menu is Chrome's bottom sheet
 
 The old `setTitle` + `setItems` dialog is gone. Long-pressing a link, image, video

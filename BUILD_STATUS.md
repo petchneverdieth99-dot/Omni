@@ -112,3 +112,10 @@ The re-run of run 42 (`51337843814`, attempt 2) hit the same 429 wall, so the
 build now retries artifacts: `gradle.properties` sets
 `org.gradle.internal.repository.max.retries=10` and `initial.backoff=3000`. That is
 the only change made for it — no dependency or code was touched.
+
+Green run 43 (`51339450989`, commit `bc0500c`): *Run page-script tests*, *Inspect
+the release APK*, *Check R8 kept the entry points* (11 entries, all `ok`), and
+*Publish GitHub release* all succeeded — release `v6.1.0`,
+`OmniBrowser-6.1-release.apk` **1,773,524 B**, `OmniBrowser-6.1-debug.apk`
+**6,206,890 B**, `versionCode 9` / `versionName 6.1`.
+
