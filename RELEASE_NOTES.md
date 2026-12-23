@@ -3,6 +3,16 @@
 7.2 answers five things you could see (and one you could not drag). versionCode
 **13**, versionName **7.2**, same key, installs over 7.1.
 
+## Verification
+
+CI run **51391317105** is green end to end: page-script suite **63/63** (four new
+checks for the focus guard — it runs, a tapped logo link does not keep focus, a text
+field keeps its own, a focused skip link is hidden outright), `:app:testDebugUnitTest`
+(the new clickadu + `adv.` subdomain cases, and `advocate.com` / `adidas.com` /
+`example.com/ads/` asserted as allowed), `assembleDebug`, `assembleRelease` with R8,
+the R8 keep-check, the APK inspection and the published `v7.2.0` release.
+`OmniBrowser-7.2-release.apk` is **1,779,676 B**, debug **6,213,886 B**.
+
 ## 1. The square that appeared on the site's logo after a tap
 
 It was a **focus ring**, not an overlay: the WebView keeps the link it just

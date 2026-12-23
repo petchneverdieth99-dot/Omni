@@ -186,3 +186,11 @@ hosts and clickadu moved into the known-network list and the built-in filter lis
 switcher writes a folder's new order in one call (`TabsRepository.reorderGroup` /
 `reorderLooseTabs`) from a ⠿ handle, a long-press drag, or *Move earlier/later*.
 versionCode 13 / 7.2, tag `v7.2.0`. Page-script suite: **63 checks**.
+
+CI run **51391317105** is green end to end: page-script suite 63/63 (four new ones
+for the focus guard: it runs, a tapped logo link does not keep focus, a text field
+does, a focused skip link is hidden outright), `:app:testDebugUnitTest` (including
+the new clickadu and `adv.`-subdomain cases in `BlockerRulesTest`), `assembleDebug`,
+`assembleRelease` with R8, the R8 keep-check, the APK inspection and the published
+release. Assets: `OmniBrowser-7.2-release.apk` **1,779,676 B**,
+`OmniBrowser-7.2-debug.apk` **6,213,886 B**.
