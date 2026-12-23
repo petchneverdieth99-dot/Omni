@@ -69,8 +69,10 @@ A popunder calls `window.open(location.href)` or re-opens the chapter you are
 reading; that is the "another tab appeared, identical to this one" bug (wtr-lab was
 the reported one). Omni now remembers which tab opened a popup: if the popup's
 first navigation repeats the page it came from — or any tab that is already open —
-the popup is closed again before it loads anything. The window itself is blocked,
-so there is not even a flash of a new tab.
+the popup is closed again before it loads anything, and Omni switches to the tab
+that already had that page. So a `target=_blank` link to the page you are reading
+simply selects the tab you are reading; the window itself is blocked, so there is
+not even a flash of a new tab.
 
 ## 5. Ad blocking that cannot trash a tab
 

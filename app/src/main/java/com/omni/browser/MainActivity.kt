@@ -2895,17 +2895,21 @@ class MainActivity : BaseActivity() {
      * again instead of being loaded.
      */
     private fun isDuplicatePopup(view: WebView, target: String): Boolean {
+        if (!target.startsWith("http")) return false
         val tabId = view.tag as? String ?: return false
         val owner = popupOwner[tabId] ?: return false
         val born = popupBornAt[tabId] ?: 0L
         if (System.currentTimeMillis() - born > 8000L) return false
-        val ownerUrl = TabsRepository.tab(owner)?.url.orEmpty()
-        val sameAsOwner = ownerUrl.isNotBlank() && sameDocument(ownerUrl, target)
-        val sameAsAnother = TabsRepository.tabs.any { it.id != tabId && sameDocument(it.url, target) }
-        if (!sameAsOwner && !sameAsAnother) return false
+        // the very page the popup came from already has a tab — use it instead of
+        // opening a second copy of it (the wtr-lab "another identical tab" bug)
+        val existing = TabsRepository.tabs.firstOrNull { it.id != tabId && sameDocument(it.url, target) }
+        if (existing == null) return false
         popupOwner.remove(tabId)
         popupBornAt.remove(tabId)
-        mainHandler.post { discardPopupTab(tabId) }
+        mainHandler.post {
+            discardPopupTab(tabId)
+            TabsRepository.tab(existing.id)?.let { showTab(it.id) }
+        }
         return true
     }
 
