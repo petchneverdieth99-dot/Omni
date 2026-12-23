@@ -243,10 +243,11 @@ committed key so it installs over 5.0.
 
 ## Verification
 
-- `:app:testDebugUnitTest` (data model, rule logic, `PageZoomTest`, the new
+- CI run **51370642739** is green: page-script suite 49/49, `:app:testDebugUnitTest`
+  (data model, rule logic, `PageZoomTest`, the new
   `ExtensionInstallTest`), `assembleDebug`, `assembleRelease` with R8, the R8
-  keep-check, the APK inspection and the jsdom page-script suite all run in CI for
-  this commit; `BUILD_STATUS.md` records the run id and the APK sizes.
+  keep-check, the APK inspection and the published release. Release APK
+  `OmniBrowser-7.0-release.apk` is **1,775,032 B**, debug **6,205,318 B**.
 - The jsdom suite is now **49 checks**: the pinned-tab keep-alive adds seven of
   them (runs without throwing, hides itself from `document.hidden`,
   `visibilityState` reports visible, the once-only flag, the `requestAnimationFrame`

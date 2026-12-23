@@ -145,5 +145,11 @@ New: `ui/StoreActivity.kt` (in-app Chrome Web Store), `browser/KeepAliveScript.k
 `TabsRepository.setPinned`, `Blocker.isAdDestination/isJunkHost/isTrackerUrl`,
 `RulesRepository.retireEditorRules`, a stronger page scrubber. The zoom now scales
 `<body>` instead of `<html>`. Built-in filter list: 289 hosts + 14 cosmetic rules.
-versionCode 11 / 7.0, tag `v7.0.0`. Tests: 49 jsdom checks, `ExtensionInstallTest`.
+versionCode 11 / 7.0, tag `v7.0.0`.
+
+CI run **51370642739** is green end to end: page-script suite (49/49), `Build APKs`
+(debug + release with R8, including `:app:testDebugUnitTest` → `RuleLogicTest`,
+`PageZoomTest`, `ExtensionInstallTest`), APK inspection, R8 keep-check, artifact
+upload, GitHub release. Assets: `OmniBrowser-7.0-release.apk` **1,775,032 B**,
+`OmniBrowser-7.0-debug.apk` **6,205,318 B**.
 
