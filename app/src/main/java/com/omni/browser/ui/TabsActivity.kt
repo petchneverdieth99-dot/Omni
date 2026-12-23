@@ -536,8 +536,6 @@ class TabsActivity : BaseActivity() {
                 }
                 holder.icon.text = ""
                 holder.icon.visibility = View.GONE
-                holder.mosaic.visibility = View.GONE
-                holder.overflow.visibility = View.GONE
                 holder.tile.contentDescription = "Tab " + title
                 holder.iconView.visibility = View.VISIBLE
                 holder.iconView.setImageDrawable(Favicons.drawable(this@TabsActivity, tab.url, 12))
