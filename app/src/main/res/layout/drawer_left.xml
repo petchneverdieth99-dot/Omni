@@ -40,7 +40,7 @@
         android:paddingStart="16dp"
         android:paddingEnd="16dp"
         android:paddingBottom="8dp"
-        android:text="Bookmarks · history · notes"
+        android:text="Bookmarks · history · downloads"
         android:textSize="11sp"
         android:textColor="@color/omni_muted" />
 
@@ -70,11 +70,6 @@
                 style="@style/DrawerRow"
                 android:id="@+id/btnLeftDownloads"
                 android:text="⬇   Downloads" />
-
-            <TextView
-                style="@style/DrawerRow"
-                android:id="@+id/btnLeftNotes"
-                android:text="📝   Notes" />
 
             <TextView
                 style="@style/DrawerRow"
@@ -121,7 +116,7 @@
             <TextView
                 style="@style/DrawerRow"
                 android:id="@+id/btnLeftAbout"
-                android:text="ⓘ   About Omni 7.1" />
+                android:text="ⓘ   About Omni 7.2" />
         </LinearLayout>
     </ScrollView>
 </LinearLayout>

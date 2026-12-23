@@ -4,6 +4,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -53,6 +54,7 @@ class TabsActivity : BaseActivity() {
 
     private var dragFrom: Row? = null
     private var dragTo: Row? = null
+    private var dragHelper: ItemTouchHelper? = null
 
     private data class Row(
         val type: Int,
@@ -194,22 +196,20 @@ class TabsActivity : BaseActivity() {
                 val from = adapter.rows.getOrNull(fromPos) ?: return false
                 val to = adapter.rows.getOrNull(toPos) ?: return false
                 if (from === to || fromPos == toPos) return false
+                // 7.2: a card really travels with the finger inside a folder (and in
+                // the row of "no folder" tabs at the root), so the grid is re-ordered
+                // live and the drop only has to persist it.
+                val sameFolder = from.type == TYPE_TAB && to.type == TYPE_TAB &&
+                    (from.group?.id ?: "") == (to.group?.id ?: "")
+                if (!sameFolder) return false
                 dragFrom = from
                 dragTo = to
-                // 6.0: inside a group the card really travels with the finger, so the
-                // grid is re-ordered live instead of only being re-numbered on drop.
-                val reorderingInsideGroup = from.type == TYPE_TAB && to.type == TYPE_TAB &&
-                    insideGroupId.isNotEmpty() &&
-                    from.group?.id == to.group?.id
-                if (reorderingInsideGroup) {
-                    val mutable = adapter.rows.toMutableList()
-                    val moved = mutable.removeAt(fromPos)
-                    mutable.add(toPos, moved)
-                    adapter.rows = mutable
-                    adapter.notifyItemMoved(fromPos, toPos)
-                    return true
-                }
-                return false
+                val mutable = adapter.rows.toMutableList()
+                val moved = mutable.removeAt(fromPos)
+                mutable.add(toPos, moved)
+                adapter.rows = mutable
+                adapter.notifyItemMoved(fromPos, toPos)
+                return true
             }
 
             override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {}
@@ -225,6 +225,7 @@ class TabsActivity : BaseActivity() {
             }
         })
         helper.attachToRecyclerView(list)
+        dragHelper = helper
     }
 
     private fun applyDrop() {
@@ -247,15 +248,23 @@ class TabsActivity : BaseActivity() {
             }
             // tab dropped on a loose tab: create a group with both
             tab != null && targetTab != null && tab.id != targetTab.id -> {
-                if (from.group?.id == to.group?.id && insideGroupId.isNotEmpty()) {
-                    // 6.0: the adapter already holds the dragged order, so persist
-                    // exactly that: each tab is placed at its new index in turn.
+                if ((from.group?.id ?: "") == (to.group?.id ?: "")) {
+                    // 7.2: the adapter already holds the dragged order; hand the whole
+                    // order over in a single write so a half-applied drag is impossible
                     val desired = adapter.rows.filter { it.type == TYPE_TAB }
                         .mapNotNull { it.tab?.id }
-                    desired.forEachIndexed { index, id ->
-                        TabsRepository.moveTabInGroup(id, index)
+                    val groupId = from.group?.id ?: ""
+                    val movedOk = if (groupId.isEmpty()) {
+                        TabsRepository.reorderLooseTabs(desired)
+                    } else {
+                        TabsRepository.reorderGroup(groupId, desired)
                     }
+                    ChangeBus.tabsChanged()
+                    list.post { reload() }
                     val position = desired.indexOf(tab.id) + 1
+                    if (!movedOk) {
+                        return
+                    }
                     Ui.toast(
                         this,
                         "Moved to position " + position + " in “" +
@@ -395,7 +404,9 @@ class TabsActivity : BaseActivity() {
         val groups = TabsRepository.groups
         val options = arrayListOf(
             "Open",
-            "Pin this tab",
+            if (tab.pinned) "Unpin this tab" else "Pin this tab",
+            "Move earlier",
+            "Move later",
             "Move out of every folder",
             "Close tab"
         )
@@ -405,15 +416,18 @@ class TabsActivity : BaseActivity() {
                 when (which) {
                     0 -> openTab(tab)
                     1 -> {
-                        TabsRepository.setPinned(tab.id, !tab.pinned)
+                        val willPin = !tab.pinned
+                        TabsRepository.setPinned(tab.id, willPin)
                         ChangeBus.tabsChanged()
                         reload()
                         Ui.toast(
                             this,
-                            if (tab.pinned) "Unpinned" else "Pinned — keeps running in the background"
+                            if (willPin) "Pinned — keeps running in the background" else "Unpinned"
                         )
                     }
-                    2 -> {
+                    2 -> moveTabStep(tab, -1)
+                    3 -> moveTabStep(tab, 1)
+                    4 -> {
                         tab.groupId = ""
                         TabsRepository.save()
                         ChangeBus.tabsChanged()
@@ -439,6 +453,33 @@ class TabsActivity : BaseActivity() {
                 }
             }
             .show()
+    }
+
+    /**
+     * 7.2: dragging is the fast way to move a tab; this is the certain way.
+     *
+     * The tab's whole folder is re-ordered in one write, so the tab strip and this
+     * grid always agree afterwards.
+     */
+    private fun moveTabStep(tab: BrowserTab, delta: Int) {
+        val siblings = TabsRepository.tabsIn(tab.groupId)
+        val index = siblings.indexOfFirst { it.id == tab.id }
+        val target = index + delta
+        if (index < 0 || target < 0 || target >= siblings.size) {
+            Ui.toast(this, if (delta < 0) "Already first in this folder" else "Already last in this folder")
+            return
+        }
+        val ids = siblings.map { it.id }.toMutableList()
+        ids.removeAt(index)
+        ids.add(target, tab.id)
+        val ok = if (tab.groupId.isEmpty()) {
+            TabsRepository.reorderLooseTabs(ids)
+        } else {
+            TabsRepository.reorderGroup(tab.groupId, ids)
+        }
+        ChangeBus.tabsChanged()
+        reload()
+        if (ok) Ui.toast(this, "Moved to position " + (target + 1))
     }
 
     // ----------------------------------------------------------------- views
@@ -576,6 +617,17 @@ class TabsActivity : BaseActivity() {
         title.ellipsize = android.text.TextUtils.TruncateAt.END
         title.setTextColor(text())
         topBar.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        val handle = TextView(this)
+        handle.id = R.id.tabHandle
+        handle.text = "⠿"
+        handle.textSize = 10f
+        handle.gravity = Gravity.CENTER
+        handle.setTextColor(muted())
+        handle.setPadding(Ui.dp(this, 2f), 0, Ui.dp(this, 2f), 0)
+        handle.contentDescription = "Drag to move this tab"
+        handle.visibility = View.GONE
+        topBar.addView(handle)
 
         val close = TextView(this)
         close.tag = "close"
@@ -834,6 +886,18 @@ class TabsActivity : BaseActivity() {
             holder.count.setTextColor(if (active) ThemeManager.accentColor() else muted())
             holder.close.visibility = if (tab.pinned) View.GONE else View.VISIBLE
             holder.close.setOnClickListener { closeTab(tab) }
+            // 7.2: the ⠿ is the drag handle — hold it and the card travels with the
+            // finger, inside a folder or among the loose tabs, and the new order is
+            // written on drop. (Long-pressing the card itself does the same.)
+            holder.handle.visibility = if (tab.pinned) View.GONE else View.VISIBLE
+            holder.handle.setOnTouchListener { _, event ->
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                    dragHelper?.startDrag(holder)
+                    true
+                } else {
+                    false
+                }
+            }
 
             holder.icon.visibility = View.GONE
             holder.preview.visibility = View.VISIBLE
@@ -878,6 +942,7 @@ class TabsActivity : BaseActivity() {
     }
 
     private inner class TabHolder(val card: View) : RecyclerView.ViewHolder(card) {
+        val handle: TextView = card.findViewById(R.id.tabHandle)
         val frame: FrameLayout = card.findViewWithTag("frame")
         val accent: View = card.findViewWithTag("accent")
         val preview: ImageView = card.findViewById(R.id.tabPreview)

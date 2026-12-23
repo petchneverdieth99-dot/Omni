@@ -353,7 +353,48 @@ new Promise((resolve) => {
     check('ad guard blocks a popunder without a tap', w.open('https://popads.net/x') === null);
   }
 
+  return new Promise((resolve) => {
+    console.log('7.2: focus guard (the square on the logo)');
+    const GUARD_KT = path.join(ROOT, 'app/src/main/java/com/omni/browser/browser/PageGuard.kt');
+    const dom = new JSDOM(
+      '<!doctype html><html><body>' +
+        '<a id="logo" href="/"><img alt="home"></a>' +
+        '<input id="field" type="text">' +
+        '<a class="skip-link" href="#main">Skip to content</a>' +
+        '</body></html>',
+      { url: 'https://example.com/', runScripts: 'outside-only', pretendToBeVisual: true }
+    );
+    const w = dom.window;
+    let threw = null;
+    try { w.eval(rawString(GUARD_KT, 'val SCRIPT: String =')); } catch (e) { threw = e; }
+    check('focus guard runs without throwing', threw === null, threw && threw.message);
+
+    const logo = w.document.getElementById('logo');
+    logo.focus();
+    logo.dispatchEvent(new w.Event('click', { bubbles: true }));
+    setTimeout(() => {
+      check('a tapped logo link does not keep focus',
+        w.document.activeElement !== logo, w.document.activeElement && w.document.activeElement.id);
+
+      const field = w.document.getElementById('field');
+      field.focus();
+      field.dispatchEvent(new w.Event('click', { bubbles: true }));
+      setTimeout(() => {
+        check('a text field keeps its focus', w.document.activeElement === field,
+          w.document.activeElement && w.document.activeElement.id);
+        const skip = w.document.querySelector('.skip-link');
+        skip.focus();
+        setTimeout(() => {
+          check('a focused skip link is hidden outright',
+            skip.style.display === 'none' && w.document.activeElement !== skip,
+            skip.style.display + ' / ' + (w.document.activeElement && w.document.activeElement.tagName));
+          resolve();
+        }, 90);
+      }, 90);
+    }, 90);
+  }).then(() => {
   console.log('');
   console.log((failures === 0 ? 'ALL ' + checks + ' CHECKS PASSED' : failures + ' of ' + checks + ' CHECKS FAILED'));
   process.exit(failures === 0 ? 0 : 1);
+});
 });

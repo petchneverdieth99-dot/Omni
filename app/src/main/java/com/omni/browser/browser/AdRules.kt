@@ -61,7 +61,9 @@ object AdRules {
         "inmobi.com", "startapp.com", "applovin.com", "unityads.unity3d.com",
         "vungle.com", "chartboost.com", "ironsrc.com", "adsrvr.org",
         "googleadservices.com", "doubleclick.net", "googlesyndication.com",
-        "googleadsserving.cn", "adservice.google.com", "pagead2.googlesyndication.com",
+        "clickadu.com", "clickadu.net", "clickadu.org", "adv.clickadu.net",
+        "sklnk.clickadu.net", "googleadsserving.cn", "adservice.google.com",
+        "pagead2.googlesyndication.com",
         "partner.googleadservices.com", "securepubads.g.doubleclick.net",
         "stats.g.doubleclick.net", "cm.g.doubleclick.net", "amazon-adsystem.com",
         "taboola.com", "outbrain.com", "criteo.com", "rubiconproject.com",
@@ -80,9 +82,19 @@ object AdRules {
         "boats", "monster", "rest", "quest", "autos", "buzz", "surf"
     )
 
+    /**
+     * 7.2: the first label of a host, when it is the word ad servers always put
+     * there. `adv.clickadu.net` (the trash tab that was still opening) is caught by
+     * "adv." alone, which is why it is here as a rule and not as one more list entry.
+     */
+    val adSubdomainPrefixes = listOf(
+        "adv.", "ads.", "adx.", "adserv", "adserver.", "trk.",
+        "click.", "clicks.", "popunder.", "popads.", "adclick.", "ad-delivery."
+    )
+
     /** Path shapes only ad networks use, e.g. tsyndicate's `/api/v1/direct/`. */
     val trackerPaths = listOf(
-        "/api/v1/direct/", "/api/v2/direct/", "/api/direct/", "/direct/",
+        "/sklnk/", "/sklnk", "/api/v1/direct/", "/api/v2/direct/", "/api/direct/", "/direct/",
         "/register?invitecode=", "/invitecode=", "/offer/", "/click?", "/popunder",
         "/click.php", "/redirect.php", "/ad.php?", "/promo?", "/vignette",
         "/native/", "/push/", "/fp/", "/xhr/click", "/adserver/", "/delivery/"
@@ -151,9 +163,16 @@ object AdRules {
         return tapAllowedHosts.any { host == it || host.endsWith("." + it) }
     }
 
+    /** True when the host *starts* with one of the words only ad servers use. */
+    fun isAdSubdomain(url: String): Boolean {
+        val host = hostOf(url) ?: return false
+        if (!host.contains('.')) return false
+        return adSubdomainPrefixes.any { host.startsWith(it) }
+    }
+
     /** True when [url] is a destination no reader ever means to open. */
     fun isAdDestination(url: String): Boolean {
         if (!url.startsWith("http")) return false
-        return isKnownAdHost(url) || isJunkHost(url) || isTrackerUrl(url)
+        return isKnownAdHost(url) || isJunkHost(url) || isTrackerUrl(url) || isAdSubdomain(url)
     }
 }

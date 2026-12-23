@@ -28,8 +28,6 @@ import com.omni.browser.data.ChangeBus
 import com.omni.browser.data.ClosedTabsRepository
 import com.omni.browser.data.DownloadsRepository
 import com.omni.browser.data.HistoryRepository
-import com.omni.browser.data.NoteEntry
-import com.omni.browser.data.NotesRepository
 import com.omni.browser.data.SearchEngine
 import com.omni.browser.data.SettingsRepository
 import com.omni.browser.data.SiteAppsRepository
@@ -305,7 +303,7 @@ object Panels {
             activity,
             "Bookmarks",
             "${BookmarksRepository.bookmarks.size} saved · ${BookmarksRepository.allFolders().size} folders",
-            searchHint = "Search title, URL, nickname or notes",
+            searchHint = "Search title, URL or nickname",
             onSearch = { value ->
                 query = value
                 render()
@@ -593,122 +591,10 @@ object Panels {
 
     data class DownloadOpen(val fileName: String, val mimeType: String, val uri: Uri)
 
-    // ----------------------------------------------------------------- notes
-
-    fun notes(activity: Activity, pageUrl: String?, pickImage: ((Uri) -> Unit) -> Unit) {
-        NotesRepository.load()
-        var render: () -> Unit = {}
-        val sheet = createSheet(activity, "Notes", "${NotesRepository.notes.size} notes")
-
-        fun editNote(existing: NoteEntry?) {
-            val note = existing ?: NoteEntry()
-            val wrapper = LinearLayout(activity)
-            wrapper.orientation = LinearLayout.VERTICAL
-            wrapper.setPadding(dp(activity, 20), dp(activity, 6), dp(activity, 20), 0)
-            val titleField = EditText(activity)
-            titleField.hint = "Title"
-            titleField.setText(note.title)
-            wrapper.addView(titleField)
-            val bodyField = EditText(activity)
-            bodyField.hint = "Note"
-            bodyField.setText(note.body)
-            bodyField.minLines = 2
-            wrapper.addView(bodyField)
-            MaterialAlertDialogBuilder(activity)
-                .setTitle(if (existing == null) "New note" else "Edit note")
-                .setView(wrapper)
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Save") { _, _ ->
-                    note.title = titleField.text.toString().trim()
-                    note.body = bodyField.text.toString().trim()
-                    if (note.linkUrl.isBlank() && pageUrl != null && pageUrl.startsWith("http")) {
-                        note.linkUrl = pageUrl
-                    }
-                    NotesRepository.upsert(note)
-                    render()
-                }
-                .show()
-        }
-
-        render = {
-            sheet.content.removeAllViews()
-            if (NotesRepository.notes.isEmpty()) {
-                sheet.content.addView(empty(activity, "No notes yet — add text, a link or an image"))
-            }
-            NotesRepository.notes.forEach { note ->
-                val subtitle = buildString {
-                    if (note.body.isNotBlank()) append(note.body)
-                    if (note.linkUrl.isNotBlank()) {
-                        if (isNotEmpty()) append(" · ")
-                        append(Ui.shortUrl(note.linkUrl))
-                    }
-                    if (note.imagePath.isNotBlank()) {
-                        if (isNotEmpty()) append(" · ")
-                        append("image")
-                    }
-                }
-                sheet.content.addView(
-                    item(
-                        activity,
-                        note.title.ifBlank { "Note" },
-                        subtitle,
-                        onClick = { editNote(note) },
-                        onLongClick = {
-                            Ui.confirm(activity, "Delete note?", note.title.ifBlank { "This note" }, "Delete") {
-                                NotesRepository.delete(note.id)
-                                render()
-                            }
-                        }
-                    )
-                )
-            }
-            sheet.content.addView(
-                buttonRow(
-                    activity,
-                    listOf(
-                        "Text" to { editNote(null) },
-                        "Link" to {
-                            if (pageUrl == null || !pageUrl.startsWith("http")) {
-                                Ui.toast(activity, "Open a website first")
-                            } else {
-                                NotesRepository.upsert(
-                                    NoteEntry(
-                                        title = Avatars.hostLabel(pageUrl),
-                                        linkUrl = pageUrl,
-                                        body = ""
-                                    )
-                                )
-                                render()
-                            }
-                        },
-                        "Image" to {
-                            pickImage { uri ->
-                                try {
-                                    val file = File(NotesRepository.imagesDir(), "note-${System.currentTimeMillis()}.jpg")
-                                    activity.contentResolver.openInputStream(uri)?.use { input ->
-                                        file.outputStream().use { output -> input.copyTo(output) }
-                                    }
-                                    NotesRepository.upsert(
-                                        NoteEntry(
-                                            title = "Image note",
-                                            imagePath = file.absolutePath,
-                                            linkUrl = pageUrl ?: ""
-                                        )
-                                    )
-                                    render()
-                                    Ui.toast(activity, "Image note saved")
-                                } catch (t: Throwable) {
-                                    Ui.toast(activity, "Could not read that image")
-                                }
-                            }
-                        }
-                    )
-                )
-            )
-        }
-        render()
-        sheet.dialog.show()
-    }
+    // --------------------------------------------------------------- (notes gone)
+    // 7.2: the Notes panel was removed with its sidebar row. The repository and the
+    // backup entry stay, so notes a reader already saved are still in their backup
+    // and are restored — there is simply no UI for them any more.
 
     // ------------------------------------------------------ 5.0: video downloader
 

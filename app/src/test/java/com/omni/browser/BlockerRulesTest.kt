@@ -23,11 +23,25 @@ class BlockerRulesTest {
 
     private val pm8club = "https://pm8club.com/register?inviteCode=ADNReachef"
 
+    private val clickadu =
+        "https://adv.clickadu.net/sklnk/2126121?var=2126121&rv=1&bavar=0&pt=7722543196180871372"
+
     @Test
     fun theReportedAdTabsAreRefused() {
         assertTrue(Rules.isAdDestination(tsyndicate))
         assertTrue(Rules.isAdDestination(routhskabaka))
         assertTrue(Rules.isAdDestination(pm8club))
+        assertTrue(Rules.isAdDestination(clickadu))
+    }
+
+    @Test
+    fun adServersAreRecognisedByTheirSubdomainToo() {
+        assertTrue(Rules.isAdSubdomain("https://adv.clickadu.net/x"))
+        assertTrue(Rules.isAdSubdomain("https://ads.example.com/x"))
+        assertTrue(Rules.isAdSubdomain("https://adserver.example.com/x"))
+        assertFalse(Rules.isAdSubdomain("https://advocate.com/x"))
+        assertFalse(Rules.isAdSubdomain("https://adidas.com/shoes"))
+        assertFalse(Rules.isAdSubdomain("https://example.com/ads/"))
     }
 
     @Test
@@ -49,6 +63,8 @@ class BlockerRulesTest {
         assertFalse(Rules.isAdDestination("https://github.com/petchneverdieth99-dot/Omni"))
         assertFalse(Rules.isAdDestination("https://forum.example.com/register?inviteCode=abc"))
         assertFalse(Rules.isAdDestination("about:blank"))
+        assertFalse(Rules.isAdDestination("https://advocate.com/article/1"))
+        assertFalse(Rules.isAdDestination("https://adidas.com/shoes"))
     }
 
     @Test

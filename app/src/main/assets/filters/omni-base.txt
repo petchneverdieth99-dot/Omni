@@ -305,3 +305,26 @@
 ##[id^="ads-banner"]
 ##[class*="advert-banner"]
 ##[id*="banner-ad"]
+0.0.0.0 clickadu.net
+0.0.0.0 clickadu.org
+0.0.0.0 adv.clickadu.net
+0.0.0.0 sklnk.clickadu.net
+0.0.0.0 highperformanceformat.com
+0.0.0.0 profitableratecpm.com
+0.0.0.0 popunderjs.com
+0.0.0.0 adsterra.io
+0.0.0.0 tsyndicate.io
+0.0.0.0 tsyndicate.co
+0.0.0.0 clickadu.io
+0.0.0.0 moonclix.com
+0.0.0.0 admaven.com
+0.0.0.0 adskeeper.co.uk
+0.0.0.0 adskeeper.io
+0.0.0.0 clickadilla.net
+0.0.0.0 zeropark.com
+0.0.0.0 voluum.com
+0.0.0.0 binomo.com
+0.0.0.0 1win.com
+0.0.0.0 mostbet.com
+0.0.0.0 betwinner.com
+0.0.0.0 melbet.com

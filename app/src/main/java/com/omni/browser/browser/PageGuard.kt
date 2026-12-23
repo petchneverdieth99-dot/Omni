@@ -47,8 +47,19 @@ object PageGuard {
         '{display:none !important;visibility:hidden !important;pointer-events:none !important}' +
         '[class*="skip-link" i],[id*="skip-link" i],[class*="skip-to-content" i]' +
         '{display:none !important;pointer-events:none !important}' +
-        // the blue ring around a programmatically focused element
-        '*:focus:not(:focus-visible){outline:none !important}';
+        // 7.2: the blue square that appeared *on the site's logo* after every tap
+        // was the focus ring the WebView paints on the link it just activated.
+        // Links, buttons and tabindex targets never draw one now; text fields keep
+        // theirs, because there you need to see where you are typing.
+        '*:focus:not(:focus-visible){outline:none !important}' +
+        'a:focus,a:focus-visible,button:focus,button:focus-visible,' +
+        '[role="button"]:focus,[role="button"]:focus-visible,' +
+        '[tabindex]:focus,[tabindex]:focus-visible,' +
+        'summary:focus,label:focus,img:focus,' +
+        '[role="link"]:focus,[role="link"]:focus-visible' +
+        '{outline:none !important;box-shadow:none !important;' +
+        '-webkit-focus-ring-color:transparent !important}' +
+        'a:focus::-moz-focus-inner{border:0 !important}';
       (doc.head || root).appendChild(style);
     }
 
@@ -143,6 +154,56 @@ object PageGuard {
       stripAccentFrame(doc.body);
       var styled = doc.querySelectorAll('[style]');
       for (var s = 0; s < styled.length; s++) { stripAccentFrame(styled[s]); }
+    }
+
+    // ------------------------------------------------------- focus left behind
+    //
+    // Tapping the site's logo (or any link) used to leave it focused, and the
+    // WebView then drew a blue/grey rectangle around it — the "square that appears
+    // on the logo". Links are blurred after the tap that opened them, and a focused
+    // skip/reader-only node is hidden outright. Text fields are left alone.
+    function isTextField(el) {
+      if (!el) { return false; }
+      var tag = (el.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') { return true; }
+      return !!(el.isContentEditable);
+    }
+
+    function dropFocus() {
+      try {
+        var el = doc.activeElement;
+        if (!el || el === doc.body || el === doc.documentElement) { return; }
+        if (isTextField(el)) { return; }
+        var tag = (el.tagName || '').toLowerCase();
+        if (tag === 'a' || tag === 'button' || tag === 'summary' || tag === 'label' ||
+            el.hasAttribute('tabindex') || el.getAttribute('role') === 'link' ||
+            el.getAttribute('role') === 'button') {
+          if (looksLikeSkipLink(el)) {
+            el.style.setProperty('display', 'none', 'important');
+            el.style.setProperty('visibility', 'hidden', 'important');
+          }
+          if (el.blur) { el.blur(); }
+        }
+      } catch (e) { }
+    }
+
+    if (!window.__omniFocusGuard) {
+      window.__omniFocusGuard = true;
+      var pointerEvents = ['click', 'touchend', 'pointerup', 'mouseup'];
+      for (var p = 0; p < pointerEvents.length; p++) {
+        window.addEventListener(pointerEvents[p], function () {
+          setTimeout(dropFocus, 60);
+        }, { passive: true, capture: true });
+      }
+      doc.addEventListener('focusin', function (event) {
+        var el = event && event.target;
+        if (!el || !looksLikeSkipLink(el)) { return; }
+        try {
+          el.style.setProperty('display', 'none', 'important');
+          el.style.setProperty('visibility', 'hidden', 'important');
+          if (el.blur) { el.blur(); }
+        } catch (e) { }
+      }, true);
     }
 
     // ------------------------------------------------------------- scroll guard

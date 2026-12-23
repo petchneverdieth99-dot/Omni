@@ -309,6 +309,37 @@ object TabsRepository {
         return true
     }
 
+    /**
+     * 7.2: sets the order of one group in one go.
+     *
+     * The tab switcher drags a card and, on drop, hands the whole new order here —
+     * one write, no chance of a half-applied move. Ids that are not in the group
+     * are ignored, tabs missing from [orderedIds] keep their relative place at the
+     * end, and nothing outside the group is touched.
+     */
+    fun reorderGroup(groupId: String, orderedIds: List<String>): Boolean {
+        load()
+        val siblings = tabs.filter { it.groupId == groupId }
+        if (siblings.size < 2) return false
+        val byId = siblings.associateBy { it.id }
+        val reordered = ArrayList<BrowserTab>(siblings.size)
+        orderedIds.forEach { id -> byId[id]?.let { tab -> if (!reordered.contains(tab)) reordered.add(tab) } }
+        siblings.forEach { tab -> if (!reordered.contains(tab)) reordered.add(tab) }
+        if (reordered.map { it.id } == siblings.map { it.id }) return false
+        var cursor = 0
+        for (index in tabs.indices) {
+            if (tabs[index].groupId == groupId) {
+                tabs[index] = reordered[cursor]
+                cursor++
+            }
+        }
+        save()
+        return true
+    }
+
+    /** 7.2: the same one-write reorder for the tabs that live outside every group. */
+    fun reorderLooseTabs(orderedIds: List<String>): Boolean = reorderGroup("", orderedIds)
+
     /** Moves a tab next to another tab, switching groups when needed. */
     fun moveTabNextTo(tabId: String, targetId: String): String? {
         load()

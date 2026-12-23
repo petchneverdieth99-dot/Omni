@@ -14,4 +14,5 @@
     <item name="groupMeta" type="id" />
     <item name="btnGroupMore" type="id" />
     <item name="tabTitle" type="id" />
+    <item name="tabHandle" type="id" />
 </resources>

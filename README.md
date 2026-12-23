@@ -1,4 +1,4 @@
-# Omni Browser 7.1
+# Omni Browser 7.2
 
 A small, private Android browser built around three ideas:
 
@@ -13,7 +13,21 @@ Package `com.omni.browser` · minSdk 26 · targetSdk 35 · Kotlin + WebView.
 
 ---
 
-## 0. What is new in 7.1 — a quiet page, a pin in the sidebar, a file-explorer grid
+## 0. What is new in 7.2 — no square on the logo, home stays home, clickadu closed
+
+- **The square on the site logo is gone.** It was the WebView's focus ring on the
+  link you just activated; links and buttons no longer draw one, and a tapped link
+  is blurred instead of staying focused.
+- **The start page can no longer be covered by a pinned tab's page** — the home
+  overlay is pushed back to the front whenever it shows.
+- **Ads:** `adv.` / `ads.` / `adserv` / `trk.` / `clickadu` and friends are ad
+  destinations by rule, so `adv.clickadu.net/sklnk/…` cannot open or keep a tab.
+- **Notes is gone** from the left sidebar (and its panel); saved notes stay in
+  backups.
+- **Dragging inside a folder works:** ⠿ handle, whole-order write on drop, and
+  *Move earlier* / *Move later* in the tab menu.
+
+## 0.1 What is new in 7.1 — a quiet page, a pin in the sidebar, a file-explorer grid
 
 - **The blue "Skip to content" square, the coloured frames and the jump to the top
   are gone.** `browser/PageGuard.kt` hides every site skip link, keeps the blue focus

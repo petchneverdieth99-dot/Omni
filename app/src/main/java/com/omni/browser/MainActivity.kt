@@ -177,7 +177,6 @@ class MainActivity : BaseActivity() {
     private var pendingDownloadUrl: String? = null
     private var pendingMediaRequest: PermissionRequest? = null
     private var pendingHighlightRuleId: String? = null
-    private var noteImageCallback: ((Uri) -> Unit)? = null
     private var homeImageCallback: ((Uri) -> Unit)? = null
     private var displayedTabId: String? = null
     private var seenRulesVersion = ChangeBus.rulesVersion
@@ -192,13 +191,6 @@ class MainActivity : BaseActivity() {
                 val uris = WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
                 callback.onReceiveValue(uris)
             }
-        }
-
-    private val noteImageLauncher =
-        registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-            val callback = noteImageCallback
-            noteImageCallback = null
-            if (callback != null && uri != null) callback(uri)
         }
 
     private val homeImageLauncher =
@@ -582,14 +574,6 @@ class MainActivity : BaseActivity() {
             drawerLayout.closeDrawers()
             Panels.downloads(this, { open -> openDownload(open) })
         }
-        findViewById<TextView>(R.id.btnLeftNotes).setOnClickListener {
-            drawerLayout.closeDrawers()
-            Panels.notes(this, activeUrl(), { callback ->
-                noteImageCallback = callback
-                noteImageLauncher.launch("image/*")
-            })
-        }
-
         findViewById<TextView>(R.id.btnLeftExtensions).setOnClickListener {
             drawerLayout.closeDrawers()
             Panels.extensions(this)
@@ -1100,6 +1084,21 @@ class MainActivity : BaseActivity() {
         }
     }
 
+    /**
+     * 7.2: the start page lives *inside* webContainer, as the first child, so a
+     * pinned tab's WebView — which is created later and kept visible so it can keep
+     * running — is drawn over it. That is why the home screen showed the pinned
+     * page. Every path that shows the start page calls this, and every path that
+     * pushes a tab view forward calls it too.
+     */
+    private fun keepHomeOnTop() {
+        try {
+            if (homePage.visibility == View.VISIBLE) homePage.bringToFront()
+        } catch (t: Throwable) {
+            // ignore
+        }
+    }
+
     /** Shows the start page on top of the current WebView without losing it. */
     private fun showHomeOverlay() {
         try {
@@ -1109,6 +1108,7 @@ class MainActivity : BaseActivity() {
             }
             homePage.visibility = View.VISIBLE
             homePage.refresh()
+            keepHomeOnTop()
             isLoading = false
             progress.visibility = View.INVISIBLE
             updateChrome()
@@ -1187,6 +1187,7 @@ class MainActivity : BaseActivity() {
             }
             homePage.visibility = View.VISIBLE
             homePage.refresh()
+            keepHomeOnTop()
             displayedTabId = tabId
             isLoading = false
             progress.visibility = View.INVISIBLE
@@ -1210,6 +1211,7 @@ class MainActivity : BaseActivity() {
         }
         view.visibility = View.VISIBLE
         view.bringToFront()
+        keepHomeOnTop()
         view.requestFocus()
         pinnedIds.forEach { id ->
             webViews[id]?.let { pinnedView ->
@@ -1395,6 +1397,7 @@ class MainActivity : BaseActivity() {
                 view.visibility = View.VISIBLE
                 if (tabId != TabsRepository.activeTabId) view.bringToFront()
                 webViews[TabsRepository.activeTabId]?.bringToFront()
+                keepHomeOnTop()
             }
             webViews[tabId]?.let { view ->
                 try {
@@ -1740,7 +1743,7 @@ class MainActivity : BaseActivity() {
 
     private fun showAbout() {
         val version = try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "7.1"
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "7.2"
         } catch (t: Throwable) {
             "2.0"
         }
@@ -3104,6 +3107,7 @@ class MainActivity : BaseActivity() {
         }
         // the active tab must stay on top after the pinned ones were restored
         webViews[TabsRepository.activeTabId]?.bringToFront()
+        keepHomeOnTop()
     }
 
     private fun isClickHijack(view: WebView, target: String, isRedirect: Boolean): Boolean {

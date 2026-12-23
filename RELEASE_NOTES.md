@@ -1,3 +1,68 @@
+# Omni Browser 7.2 — no square on the logo, no pinned page on the start screen, clickadu closed, drag inside a folder
+
+7.2 answers five things you could see (and one you could not drag). versionCode
+**13**, versionName **7.2**, same key, installs over 7.1.
+
+## 1. The square that appeared on the site's logo after a tap
+
+It was a **focus ring**, not an overlay: the WebView keeps the link it just
+activated focused (very often the site's logo, which is the link home), and paints
+its default focus rectangle around it. `PageGuard` now:
+
+- removes the focus ring from links, buttons, `[tabindex]` targets, labels and
+  `[role=link]`/`[role=button]` elements in CSS, for both `:focus` and
+  `:focus-visible` (text fields keep theirs — there you need to see where you type);
+- blurs an activated link/button a moment after the tap (never a text field);
+- hides a skip/reader-only node the instant it takes focus, instead of letting it
+  paint itself as a blue box in the corner.
+
+## 2. The start page showing a pinned tab's page
+
+The start page is the first child of the WebView container. A pinned tab's WebView
+is created later and kept visible so its page keeps running, so it is drawn *on
+top of* the start page — that is why the home screen showed the pinned page.
+Every path that shows the start page (Home button, a start-page tab, session
+restore) and every path that pushes a tab view forward now calls `keepHomeOnTop()`,
+so the start page is always the top-most child while it is showing. The pinned
+WebView stays attached and visible behind it, so the keep-alive is unaffected.
+
+## 3. Ads: `adv.clickadu.net` and its family
+
+- **Subdomain rule.** Any host that starts with `adv.`, `ads.`, `adx.`, `adserv`,
+  `adserver.`, `trk.`, `click.`, `clicks.`, `popunder.`, `popads.`, `adclick.` or
+  `ad-delivery.` is an ad destination — `adv.clickadu.net` (the tab that was still
+  trashing the session) is caught by the rule, not by one hard-coded name.
+- **clickadu itself** is in the known-network list (`.com`, `.net`, `.org`, the
+  `sklnk.` host) and in the built-in filter list, together with `/sklnk/`,
+  adsterra's real ad domains, `zeropark`, `voluum` and the gambling networks that
+  buy those popunders.
+- **Nothing is left on screen.** A popup that goes to an ad is closed where it
+  stands; the page you are reading is never emptied; a refused ad never leaves an
+  empty tab behind (this is the 7.1 behaviour, still covered by the tests).
+- **Tests** pin the exact URL you reported as blocked, and pin `advocate.com`,
+  `adidas.com` and `example.com/ads/` as *allowed*, so the rule cannot grow into a
+  site blocker.
+
+## 4. Notes removed from the sidebar
+
+The **Notes** row is gone from the left sidebar, with its panel and its image
+picker. The repository stays so notes already saved are still carried by a backup
+and restored; there is simply no UI for them any more. The sidebar's subtitle now
+reads *Bookmarks · history · downloads*.
+
+## 5. Dragging a tab inside a folder, for real
+
+Inside a folder the card now travels with your finger and the **whole new order is
+written in one go** (`TabsRepository.reorderGroup` / `reorderLooseTabs`), so a drop
+can no longer be half-applied:
+
+- a **⠿ drag handle** on every card starts the drag with one touch (long-press on
+  the card works too);
+- the same live reorder works for the tabs that live outside every folder;
+- the tab's ⋮ menu gained **Move earlier** and **Move later** as a certain, one-tap
+  alternative that writes the same order;
+- the toast tells you the new position, and the tab strip follows immediately.
+
 # Omni Browser 7.1 — the page stops moving, and the tab grid looks like a file explorer
 
 7.1 is a "what is still on my screen" release: the blue "Skip to content" square in

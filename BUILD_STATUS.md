@@ -175,3 +175,14 @@ fix). Both passed page-script tests (59/59), `Build APKs` — which runs
 `BlockerRulesTest`) — APK inspection, the R8 keep-check, artifact upload and the
 GitHub release. Assets: `OmniBrowser-7.1-release.apk` **1,779,520 B**,
 `OmniBrowser-7.1-debug.apk` **6,213,458 B**.
+
+## 7.2 — focus ring, home overlay order, clickadu, notes removal, folder drag
+
+`PageGuard` gained the focus-ring rules and the blur-after-tap handler (text fields
+excepted); `MainActivity.keepHomeOnTop()` fixes the start page being covered by a
+pinned WebView; `AdRules.adSubdomainPrefixes`/`isAdSubdomain` catch `adv.`-style ad
+hosts and clickadu moved into the known-network list and the built-in filter list
+(330 hosts); the Notes row, panel and image picker are deleted; and the tab
+switcher writes a folder's new order in one call (`TabsRepository.reorderGroup` /
+`reorderLooseTabs`) from a ⠿ handle, a long-press drag, or *Move earlier/later*.
+versionCode 13 / 7.2, tag `v7.2.0`. Page-script suite: **63 checks**.
