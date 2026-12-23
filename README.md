@@ -1,4 +1,4 @@
-# Omni Browser 7.5
+# Omni Browser 7.6
 
 A small, private Android browser built around three ideas:
 
@@ -13,7 +13,14 @@ Package `com.omni.browser` · minSdk 26 · targetSdk 35 · Kotlin + WebView.
 
 ---
 
-## 0. What is new in 7.5 — the scroll loop is gone
+## 0. What is new in 7.6 — a scroll jump log
+
+- **Scroll jump log** (right sidebar, 🧭): every upward jump that no finger caused is
+  recorded with the DOM changes, focus moves and viewport resizes of the two seconds
+  before it. Reproduce the jump, open the log, tap **Copy**. Kept in memory only.
+- The recorder only observes; it never scrolls or changes the page.
+
+## 0.1 What is new in 7.5 — the scroll loop is gone
 
 - **The page keeps its own scroll position.** Since 7.1 a "scroll guard" pulled the
   page back whenever it moved up without a finger on it. On nhentai and hentaiforce
@@ -26,7 +33,7 @@ Package `com.omni.browser` · minSdk 26 · targetSdk 35 · Kotlin + WebView.
 - **Lighter page guard.** Its rescans run at most once per 700 ms while a page is
   busy, and never read the full text of big containers.
 
-## 0.1 What is new in 7.4 — round panels, YouTube that forgets, Chrome zoom
+## 0.2 What is new in 7.4 — round panels, YouTube that forgets, Chrome zoom
 
 - **Round corners everywhere**: both sidebars are inset cards, the find bar floats,
   and every sheet, dialog and bottom sheet uses the same 22 dp radius.
@@ -42,7 +49,7 @@ Package `com.omni.browser` · minSdk 26 · targetSdk 35 · Kotlin + WebView.
   card's top bar with exactly four actions (add tab, colour, name, lock); the ⋮ in
   front of a card is gone.
 
-## 0.2 What is new in 7.3 — a page that stays where you put it
+## 0.3 What is new in 7.3 — a page that stays where you put it
 
 - **No more bounce while reading** (nhentai, hentaiforce): the reading-position
   guard now undoes an upward teleport anywhere in the page, the root no longer
@@ -55,7 +62,7 @@ Package `com.omni.browser` · minSdk 26 · targetSdk 35 · Kotlin + WebView.
 - **Dragging inside a folder** re-orders in all eight directions and never says
   "already in that group" again.
 
-## 0.3 What is new in 7.2 — no square on the logo, home stays home, clickadu closed
+## 0.4 What is new in 7.2 — no square on the logo, home stays home, clickadu closed
 
 - **The square on the site logo is gone.** It was the WebView's focus ring on the
   link you just activated; links and buttons no longer draw one, and a tapped link

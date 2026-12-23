@@ -581,6 +581,48 @@ new Promise((resolve) => {
       check('the new ok card is kept', ok.style.display !== 'none');
       resolve();
     }, 160);
+  })).then(() => new Promise((resolve) => {
+    // 7.6: the recorder reports a jump that no finger caused, names the DOM change
+    // made just before it, and stays silent for a jump the reader made with a touch.
+    console.log('7.6: scroll jump recorder');
+    const JUMP_KT = path.join(ROOT, 'app/src/main/java/com/omni/browser/browser/PageGuard.kt');
+    const dom = new JSDOM(
+      '<!doctype html><html><body><div id="top"><div class="img" id="a">x</div></div><div id="rest"></div></body></html>',
+      { url: 'https://nhentai.example/g/1/', runScripts: 'outside-only', pretendToBeVisual: true }
+    );
+    const w = dom.window;
+    const sent = [];
+    w.OmniBridge = { postMessage: (text) => sent.push(text) };
+    const scrolled = [];
+    w.scrollTo = () => scrolled.push(1);
+    let y = 0;
+    Object.defineProperty(w, 'pageYOffset', { configurable: true, get: () => y });
+    Object.defineProperty(w, 'scrollY', { configurable: true, get: () => y });
+    w.eval(rawString(JUMP_KT, 'val SCRIPT: String ='));
+    const fire = () => w.dispatchEvent(new w.Event('scroll'));
+    y = 2400; fire();                                   // the reader moves down
+    setTimeout(() => {
+      w.document.getElementById('a').remove();          // the page changes above the reader
+      setTimeout(() => {
+        y = 1400; fire();                               // the page moves up with no finger
+        setTimeout(() => {
+          check('a jump with no finger is reported to the app', sent.length === 1, sent.length);
+          const msg = sent.length ? JSON.parse(sent[0]) : {};
+          check('the report is a scroll-jump', msg.type === 'scroll-jump', msg.type);
+          check('the report names the DOM change just before the jump',
+            (msg.notes || []).some((n) => n.k === 'nodes' && n.d.indexOf('div#top') === 0 && n.d.indexOf('-1') >= 0),
+            JSON.stringify(msg.notes));
+          check('the recorder never scrolls the page', scrolled.length === 0, scrolled.length);
+          y = 2000; fire();                               // the reader moves down again
+          w.dispatchEvent(new w.Event('touchstart'));     // and a finger is on the screen
+          y = 1200; fire();
+          setTimeout(() => {
+            check('a jump made with a finger on the screen is not reported', sent.length === 1, sent.length);
+            resolve();
+          }, 30);
+        }, 30);
+      }, 30);
+    }, 30);
   })).then(() => {
   console.log('');
   console.log((failures === 0 ? 'ALL ' + checks + ' CHECKS PASSED' : failures + ' of ' + checks + ' CHECKS FAILED'));

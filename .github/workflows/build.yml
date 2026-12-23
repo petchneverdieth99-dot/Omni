@@ -171,8 +171,8 @@ jobs:
       - name: Collect APKs
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/release/*.apk dist/OmniBrowser-7.5-release.apk
-          cp app/build/outputs/apk/debug/*.apk dist/OmniBrowser-7.5-debug.apk
+          cp app/build/outputs/apk/release/*.apk dist/OmniBrowser-7.6-release.apk
+          cp app/build/outputs/apk/debug/*.apk dist/OmniBrowser-7.6-debug.apk
           ls -lh dist
 
       - name: Upload build artifact
@@ -186,13 +186,13 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v7.5.0"
+          TAG="v7.6.0"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/*.apk --clobber
-            gh release edit "$TAG" --title "Omni Browser 7.5" --notes-file RELEASE_NOTES.md
+            gh release edit "$TAG" --title "Omni Browser 7.6" --notes-file RELEASE_NOTES.md
           else
             gh release create "$TAG" dist/*.apk \
-              --title "Omni Browser 7.5" \
+              --title "Omni Browser 7.6" \
               --notes-file RELEASE_NOTES.md \
               --target "$GITHUB_SHA"
           fi

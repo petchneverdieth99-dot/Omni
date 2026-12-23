@@ -90,6 +90,11 @@
 
             <TextView
                 style="@style/DrawerRow"
+                android:id="@+id/btnScrollLog"
+                android:text="🧭   Scroll jump log" />
+
+            <TextView
+                style="@style/DrawerRow"
                 android:id="@+id/btnVideo"
                 android:text="🎬   Video downloader" />
 

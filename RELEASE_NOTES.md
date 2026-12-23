@@ -1,3 +1,45 @@
+# Omni Browser 7.6 — a scroll jump log, to find the upward jump on the device
+
+versionCode **17**, versionName **7.6**, same key, installs over 7.5.
+
+## 1. Why this release exists
+
+7.5 removed the scroll guard, but the page still moves up on its own on nhentai
+and hentaiforce: an instant jump, with no reload and no navigation, on the reader
+and on the listing pages, in a normal tab. The code paths that scroll, reload or
+navigate were checked one by one and none of them makes that move, so the cause
+sits in what changes the page's layout just before the jump. Guessing a fourth
+time would not be honest. This release records it instead.
+
+## 2. The Scroll jump log
+
+- A recorder in every page **only observes**. When the page moves up by at least
+  150 px with no finger on it, right after it was moving down, it sends a report
+  to the app: how far it moved, how long ago the last touch was, what has focus,
+  the page height and viewport, and the DOM changes of the 1.5 seconds before
+  (nodes added or removed, and style, class or hidden attributes changed).
+- The reports are kept **in memory only**: the last 60, never written to disk and
+  never sent anywhere. They are cleared when the app is closed.
+- Open it from the **right sidebar → 🧭 Scroll jump log**. **Copy** puts the whole
+  log on the clipboard; **Clear** empties it.
+
+## 3. What to do
+
+Open the nhentai or hentaiforce page, scroll until it jumps, open the log, tap
+**Copy**, and send the text. The entry shows which element changed right before the
+jump, and that is the piece that will be fixed.
+
+## Tests
+
+Page-script suite: **98 checks**, all passing. Three new checks cover the recorder:
+a jump with no finger is reported and names the DOM change, the recorder never
+scrolls, and a jump made with a finger on the screen is not reported.
+
+## Honest limits
+
+The recorder runs on the page, so it adds passive listeners and a mutation observer
+to every page. Its cost is small, but it is still work. It is removed again once the
+cause is fixed.
 # Omni Browser 7.5 — the scroll loop on nhentai and hentaiforce is gone
 
 versionCode **16**, versionName **7.5**, same key, installs over 7.4.

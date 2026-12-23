@@ -223,6 +223,98 @@ object PageGuard {
     // correction, and the page went down, up, down, up on every scroll. The page
     // keeps its own scroll position, exactly as in Chrome.
 
+    // ----------------------------------------------------- scroll jump recorder
+    //
+    // 7.6: this only observes. When the page moves up by itself (a large upward
+    // scroll that no finger caused, right after a downward one), the DOM changes
+    // of the last two seconds are sent to the app's "Scroll jump log". Nothing on
+    // the page is changed here.
+    if (!window.__omniJumpRec) {
+      window.__omniJumpRec = true;
+      var jumpRecent = [];
+      var jumpTouch = 0;
+      var jumpY = window.pageYOffset || 0;
+      var jumpDy = 0;
+      var jumpSent = [];
+      function jumpDescribe(node) {
+        try {
+          if (!node) { return '-'; }
+          if (node.nodeType !== 1) { return '#' + node.nodeName; }
+          var s = String(node.tagName || '').toLowerCase();
+          if (node.id) { s += '#' + String(node.id).slice(0, 40); }
+          var cls = typeof node.className === 'string' ? node.className : '';
+          if (cls) { s += '.' + cls.trim().split(' ').slice(0, 3).join('.').slice(0, 60); }
+          return s;
+        } catch (e) { return '?'; }
+      }
+      function jumpNote(kind, text) {
+        var now = Date.now();
+        jumpRecent.push({ t: now, k: kind, d: String(text).slice(0, 160) });
+        var cut = now - 2000;
+        while (jumpRecent.length && jumpRecent[0].t < cut) { jumpRecent.shift(); }
+        if (jumpRecent.length > 150) { jumpRecent.splice(0, jumpRecent.length - 150); }
+      }
+      function jumpTouched() { jumpTouch = Date.now(); }
+      var jumpTouchEvents = ['touchstart', 'touchmove', 'touchend', 'wheel', 'mousedown', 'keydown'];
+      for (var jt = 0; jt < jumpTouchEvents.length; jt++) {
+        window.addEventListener(jumpTouchEvents[jt], jumpTouched, { passive: true, capture: true });
+      }
+      window.addEventListener('resize', function () {
+        jumpNote('resize', 'viewport ' + window.innerWidth + 'x' + window.innerHeight);
+      }, { passive: true });
+      window.addEventListener('focusin', function (event) {
+        jumpNote('focus', jumpDescribe(event.target));
+      }, true);
+      try {
+        var jumpObserver = new MutationObserver(function (records) {
+          var limit = Math.min(records.length, 60);
+          for (var m = 0; m < limit; m++) {
+            var rec = records[m];
+            if (rec.type === 'attributes') {
+              var value = rec.target.getAttribute ? rec.target.getAttribute(rec.attributeName) : '';
+              jumpNote('attr', jumpDescribe(rec.target) + ' ' + rec.attributeName + '=' + String(value).slice(0, 80));
+            } else if (rec.addedNodes.length || rec.removedNodes.length) {
+              jumpNote('nodes', jumpDescribe(rec.target) + ' +' + rec.addedNodes.length + ' -' + rec.removedNodes.length);
+            }
+          }
+        });
+        jumpObserver.observe(document, {
+          childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class', 'hidden']
+        });
+      } catch (e) { }
+      window.addEventListener('scroll', function () {
+        try {
+          var now = Date.now();
+          var y = window.pageYOffset || 0;
+          var before = jumpY;
+          var dy = y - jumpY;
+          var prevDy = jumpDy;
+          jumpY = y;
+          jumpDy = dy;
+          // a jump: a big upward step, right after the page was moving down, with no finger
+          if (dy > -150 || prevDy < -10) { return; }
+          if (now - jumpTouch < 700) { return; }
+          jumpSent = jumpSent.filter(function (t) { return now - t < 60000; });
+          if (jumpSent.length >= 30) { return; }
+          jumpSent.push(now);
+          var bridge = window.OmniBridge;
+          if (!bridge || typeof bridge.postMessage !== 'function') { return; }
+          var notes = jumpRecent.filter(function (n) { return now - n.t <= 1500; }).slice(-30);
+          bridge.postMessage(JSON.stringify({
+            type: 'scroll-jump',
+            from: before,
+            to: y,
+            dy: dy,
+            touchAgoMs: now - jumpTouch,
+            activeEl: jumpDescribe(document.activeElement),
+            docHeight: document.documentElement ? document.documentElement.scrollHeight : 0,
+            viewport: window.innerHeight,
+            notes: notes
+          }));
+        } catch (err) { }
+      }, { passive: true });
+    }
+
     // ---------------------------------------------------------------- run + keep
     function cleanup() {
       try { killSkipLinks(); } catch (e) { }

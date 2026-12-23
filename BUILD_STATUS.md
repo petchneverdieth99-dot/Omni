@@ -250,3 +250,10 @@ short nodes. versionCode 16 / 7.5, tag `v7.5.0`. Page-script suite: **93 checks*
 Verified by reading the code and the jsdom suite; not on the live sites (no outbound
 access from the sandbox).
 
+## 7.6 — scroll jump log
+
+A page-side recorder (observe only) reports upward jumps that no finger caused, with
+the DOM changes of the two seconds before them. The right sidebar's "Scroll jump log"
+shows, copies and clears the in-memory reports. versionCode 17 / 7.6, tag `v7.6.0`.
+Page-script suite: **98 checks**.
+

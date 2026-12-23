@@ -51,6 +51,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import com.omni.browser.browser.AdGuardScript
 import com.omni.browser.browser.Blocker
+import com.omni.browser.browser.ScrollDiagnostics
 import com.omni.browser.browser.CrxInstaller
 import com.omni.browser.browser.KeepAliveScript
 import com.omni.browser.browser.PageGuard
@@ -671,6 +672,11 @@ class MainActivity : BaseActivity() {
             }
         }
         findViewById<TextView>(R.id.btnRightClose).setOnClickListener { drawerLayout.closeDrawers() }
+        // 7.6: the scroll jump log — what the page changed just before it moved up.
+        findViewById<TextView>(R.id.btnScrollLog).setOnClickListener {
+            drawerLayout.closeDrawers()
+            showScrollLog()
+        }
         // 7.4: the YouTube blocklist, one tap from the right sidebar.
         findViewById<TextView>(R.id.btnYouTubeBlocked).setOnClickListener {
             drawerLayout.closeDrawers()
@@ -825,6 +831,31 @@ class MainActivity : BaseActivity() {
         } catch (t: Throwable) {
             // cosmetic only
         }
+    }
+
+    /** 7.6: shows the recorded upward jumps, with copy and clear. Memory only. */
+    private fun showScrollLog() {
+        val count = ScrollDiagnostics.count()
+        val body = if (count == 0) {
+            "Nothing recorded yet.\n\nReproduce the jump on the page, then open this again. " +
+                "Each entry shows the page, how far it moved, and the page changes made just before."
+        } else {
+            ScrollDiagnostics.text()
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Scroll jump log ($count)")
+            .setMessage(body)
+            .setPositiveButton("Copy") { _, _ ->
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Omni scroll log", ScrollDiagnostics.text()))
+                Ui.toast(this, "Copied the scroll log")
+            }
+            .setNeutralButton("Clear") { _, _ ->
+                ScrollDiagnostics.clear()
+                Ui.toast(this, "Scroll log cleared")
+            }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     private fun reloadOrStop() {
@@ -1862,7 +1893,7 @@ class MainActivity : BaseActivity() {
 
     private fun showAbout() {
         val version = try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "7.5"
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "7.6"
         } catch (t: Throwable) {
             "2.0"
         }
@@ -2723,6 +2754,8 @@ class MainActivity : BaseActivity() {
             return
         }
         when (json.optString("type")) {
+            // 7.6: the page-side recorder reports an upward jump nobody caused
+            "scroll-jump" -> ScrollDiagnostics.record(json, Ui.hostOf(currentUrl))
             "context" -> {
                 val payload = json.optJSONObject("payload") ?: return
                 mainHandler.post { showContextMenu(payload) }
