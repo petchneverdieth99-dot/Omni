@@ -196,12 +196,11 @@ class TabsActivity : BaseActivity() {
                 val from = adapter.rows.getOrNull(fromPos) ?: return false
                 val to = adapter.rows.getOrNull(toPos) ?: return false
                 if (from === to || fromPos == toPos) return false
-                // 7.2: a card really travels with the finger inside a folder (and in
-                // the row of "no folder" tabs at the root), so the grid is re-ordered
-                // live and the drop only has to persist it.
-                val sameFolder = from.type == TYPE_TAB && to.type == TYPE_TAB &&
-                    (from.group?.id ?: "") == (to.group?.id ?: "")
-                if (!sameFolder) return false
+                if (from.type == TYPE_ADD || to.type == TYPE_ADD) return false
+                // 7.3: a card travels in every direction (the grid gives eight of
+                // them) and re-orders live, like dragging a tab in the tab strip.
+                // What the drop *means* — a new position, a folder, a new folder — is
+                // decided in applyDrop, so a tab can be dragged onto a folder again.
                 dragFrom = from
                 dragTo = to
                 val mutable = adapter.rows.toMutableList()
@@ -240,17 +239,13 @@ class TabsActivity : BaseActivity() {
         val targetGroup = to.group
 
         when {
-            // tab dropped on a group card: join that group
-            tab != null && targetGroup != null -> {
-                val error = TabsRepository.moveTab(tab.id, targetGroup.id)
-                if (error != null) Ui.toast(this, error)
-                else Ui.toast(this, "Moved to “${targetGroup.name}”")
-            }
-            // tab dropped on a loose tab: create a group with both
+            // 7.3: tab dropped on another tab FIRST. Inside a folder every row carries
+            // the folder, so this used to fall through to "join that group" and answer
+            // "Tab is already in that group" — that was the notification you saw.
             tab != null && targetTab != null && tab.id != targetTab.id -> {
                 if ((from.group?.id ?: "") == (to.group?.id ?: "")) {
-                    // 7.2: the adapter already holds the dragged order; hand the whole
-                    // order over in a single write so a half-applied drag is impossible
+                    // same folder: the adapter already holds the dragged order, so the
+                    // whole order is written in one go
                     val desired = adapter.rows.filter { it.type == TYPE_TAB }
                         .mapNotNull { it.tab?.id }
                     val groupId = from.group?.id ?: ""
@@ -259,31 +254,41 @@ class TabsActivity : BaseActivity() {
                     } else {
                         TabsRepository.reorderGroup(groupId, desired)
                     }
-                    ChangeBus.tabsChanged()
-                    list.post { reload() }
                     val position = desired.indexOf(tab.id) + 1
-                    if (!movedOk) {
-                        return
+                    if (movedOk) {
+                        Ui.toast(
+                            this,
+                            "Moved to position " + position + " in “" +
+                                (from.group?.name ?: "this folder") + "”"
+                        )
                     }
-                    Ui.toast(
-                        this,
-                        "Moved to position " + position + " in “" +
-                            (from.group?.name ?: "this group") + "”"
-                    )
                 } else {
+                    // different folder (or a loose tab): a new folder with both
                     val created = TabsRepository.createGroup(
-                        Avatars.hostLabel(tab.url).ifBlank { "Group" } + " + " +
+                        Avatars.hostLabel(tab.url).ifBlank { "Folder" } + " + " +
                             Avatars.hostLabel(targetTab.url).ifBlank { "tab" },
                         Ui.GROUP_COLORS[TabsRepository.groups.size % Ui.GROUP_COLORS.size]
                     )
                     TabsRepository.moveTab(tab.id, created.id)
                     TabsRepository.moveTab(targetTab.id, created.id)
                     TabsRepository.selectTab(tab.id)
-                    Ui.toast(this, "Created group “${created.name}”")
+                    Ui.toast(this, "Created folder “${created.name}”")
                 }
             }
-            // group dropped on a group: merge
-            from.group != null && targetGroup != null && from.group.id != targetGroup.id -> {
+            // tab dropped on a folder *card*: join that folder
+            tab != null && to.type == TYPE_GROUP && targetGroup != null -> {
+                if (tab.groupId == targetGroup.id) {
+                    // already inside: nothing to say, and definitely not an error
+                } else {
+                    val error = TabsRepository.moveTab(tab.id, targetGroup.id)
+                    if (error != null) Ui.toast(this, error)
+                    else Ui.toast(this, "Moved to “${targetGroup.name}”")
+                }
+            }
+            // folder dropped on a folder: merge
+            from.type == TYPE_GROUP && to.type == TYPE_GROUP &&
+                from.group != null && targetGroup != null &&
+                from.group.id != targetGroup.id -> {
                 val error = TabsRepository.mergeGroups(from.group.id, targetGroup.id)
                 if (error != null) Ui.toast(this, error)
                 else Ui.toast(this, "Merged into “${targetGroup.name}”")
@@ -491,10 +496,10 @@ class TabsActivity : BaseActivity() {
     // picture, and folder cards that show the group colour, the group name and a
     // mosaic of what is inside. 6.1 puts four of those in a row instead of five.
 
-    private fun cardHeight(): Int = Ui.dp(this, 158f)
-    private fun tabTopRadius(): Float = Ui.dp(this, 9f).toFloat()
-    private fun tabBottomRadius(): Float = Ui.dp(this, 2.5f).toFloat()
-    private fun folderRadius(): Float = Ui.dp(this, 8f).toFloat()
+    private fun cardHeight(): Int = Ui.dp(this, 192f)
+    private fun tabTopRadius(): Float = Ui.dp(this, 12f).toFloat()
+    private fun tabBottomRadius(): Float = Ui.dp(this, 12f).toFloat()
+    private fun folderRadius(): Float = Ui.dp(this, 12f).toFloat()
 
     private fun cardSlot(card: View, height: Int) {
         card.layoutParams = RecyclerView.LayoutParams(
@@ -582,6 +587,7 @@ class TabsActivity : BaseActivity() {
 
         // the tab bar: dot · favicon · title · ✕  (Chrome's own tab, one card wide)
         val topBar = LinearLayout(this)
+        topBar.tag = "topbar"
         topBar.orientation = LinearLayout.HORIZONTAL
         topBar.gravity = Gravity.CENTER_VERTICAL
         topBar.setPadding(
@@ -617,6 +623,15 @@ class TabsActivity : BaseActivity() {
         title.ellipsize = android.text.TextUtils.TruncateAt.END
         title.setTextColor(text())
         topBar.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        val meta = TextView(this)
+        meta.id = R.id.groupMeta
+        meta.textSize = 8f
+        meta.maxLines = 1
+        meta.ellipsize = android.text.TextUtils.TruncateAt.END
+        meta.setTextColor(muted())
+        meta.setPadding(Ui.dp(this, 3f), 0, Ui.dp(this, 2f), 0)
+        topBar.addView(meta)
 
         val handle = TextView(this)
         handle.id = R.id.tabHandle
@@ -720,26 +735,6 @@ class TabsActivity : BaseActivity() {
             }
         )
 
-        // footer: the folder a tab lives in, or the contents of a folder
-        val footer = LinearLayout(this)
-        footer.orientation = LinearLayout.HORIZONTAL
-        footer.gravity = Gravity.CENTER_VERTICAL
-        footer.setPadding(
-            Ui.dp(this, 5f), 0, Ui.dp(this, 5f), Ui.dp(this, 2f)
-        )
-        column.addView(
-            footer,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 17f))
-        )
-
-        val meta = TextView(this)
-        meta.id = R.id.groupMeta
-        meta.textSize = 8f
-        meta.maxLines = 1
-        meta.ellipsize = android.text.TextUtils.TruncateAt.END
-        meta.setTextColor(muted())
-        footer.addView(meta, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-
         frame.id = if (folder) R.id.groupTile else R.id.tabCard
         return card
     }
@@ -780,17 +775,19 @@ class TabsActivity : BaseActivity() {
             }
             holder.title.text = group.name
             holder.title.setTypeface(ThemeManager.headingTypeface(), android.graphics.Typeface.BOLD)
-            holder.title.setTextColor(text())
-            holder.dot.background = Ui.rounded(group.color, Ui.dp(this@TabsActivity, 3f).toFloat())
+            holder.title.setTextColor(Color.WHITE)
+            holder.dot.visibility = View.GONE
             val members = TabsRepository.tabsIn(group.id)
-            holder.count.text = if (members.size == 1) "1 tab" else members.size.toString() + " tabs"
-            holder.count.setTextColor(group.color)
-
-            // the flap is the folder's tab: the group colour, rounded at the top
-            holder.accent.background = Ui.shaped(
-                ThemeManager.alpha(group.color, 150), 0, 0f,
+            // Chrome paints the bar of a group card with the group colour
+            holder.bar.background = Ui.shaped(
+                ThemeManager.alpha(group.color, 225), 0, 0f,
                 folderRadius(), folderRadius(), 0f, 0f
             )
+            holder.count.text = members.size.toString()
+            holder.count.setTextColor(Color.WHITE)
+
+            // the flap is the folder's tab: the group colour, rounded at the top
+            holder.accent.background = Ui.rounded(group.color, 0f)
 
             holder.frame.background = Ui.shaped(
                 panel(), ThemeManager.alpha(group.color, 150),
@@ -866,8 +863,10 @@ class TabsActivity : BaseActivity() {
             )
             holder.accent.setBackgroundColor(
                 if (active) ThemeManager.accentColor()
-                else ThemeManager.alpha(ThemeManager.accentColor(), 45)
+                else ThemeManager.alpha(ThemeManager.accentColor(), 30)
             )
+            holder.bar.background = null
+            holder.dot.visibility = View.VISIBLE
             holder.title.text = if (tab.pinned) "📌 " + title else title
             holder.title.setTypeface(ThemeManager.headingTypeface())
             holder.title.setTextColor(if (active) ThemeManager.text() else text())
@@ -876,14 +875,9 @@ class TabsActivity : BaseActivity() {
                 else ThemeManager.alpha(ThemeManager.accentColor(), 90),
                 Ui.dp(this@TabsActivity, 3f).toFloat()
             )
-            // the path line, like a file explorer shows where a file lives
-            val folder = TabsRepository.group(tab.groupId)
-            holder.count.text = when {
-                tab.pinned -> "📌 pinned"
-                folder != null -> "📁 " + folder.name
-                else -> "📄 no folder"
-            }
-            holder.count.setTextColor(if (active) ThemeManager.accentColor() else muted())
+            // Chrome's card carries the favicon, the title and the ✕ — no path line
+            holder.count.text = ""
+            holder.count.visibility = View.GONE
             holder.close.visibility = if (tab.pinned) View.GONE else View.VISIBLE
             holder.close.setOnClickListener { closeTab(tab) }
             // 7.2: the ⠿ is the drag handle — hold it and the card travels with the
@@ -927,6 +921,7 @@ class TabsActivity : BaseActivity() {
     // ------------------------------------------------------------- card holders
 
     private inner class GroupHolder(val card: View) : RecyclerView.ViewHolder(card) {
+        val bar: View = card.findViewWithTag("topbar")
         val frame: FrameLayout = card.findViewWithTag("frame")
         val accent: View = card.findViewWithTag("accent")
         val preview: ImageView = card.findViewById(R.id.tabPreview)
@@ -942,6 +937,7 @@ class TabsActivity : BaseActivity() {
     }
 
     private inner class TabHolder(val card: View) : RecyclerView.ViewHolder(card) {
+        val bar: View = card.findViewWithTag("topbar")
         val handle: TextView = card.findViewById(R.id.tabHandle)
         val frame: FrameLayout = card.findViewWithTag("frame")
         val accent: View = card.findViewWithTag("accent")

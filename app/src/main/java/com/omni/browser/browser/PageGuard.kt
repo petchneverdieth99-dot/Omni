@@ -38,8 +38,10 @@ object PageGuard {
       style.textContent =
         // the site tap highlight used to paint over leftover nodes
         '*{-webkit-tap-highlight-color:transparent !important}' +
-        // the page keeps its own scrolling; nothing here may freeze it
-        'html,body{touch-action:auto;overscroll-behavior-y:contain}' +
+        // the page keeps its own scrolling; nothing here may freeze it.
+        // 7.3: no overscroll-behavior on the root — on Android WebView it can make a
+        // gallery's own scroll snap back, which looked like "scrolling bounces".
+        'html,body{touch-action:auto}' +
         // skip-navigation links are for keyboards only; in a WebView they are a
         // blue square in the corner that steals the first tap
         'a[href^="#"]:is([class*="skip" i],[id*="skip" i],[class*="screen-reader" i],' +
@@ -213,6 +215,8 @@ object PageGuard {
       var lastAt = Date.now();
       var lastGesture = 0;
       var restoreUntil = 0;
+      var restores = 0;
+      var windowStart = Date.now();
       function gesture() { lastGesture = Date.now(); }
       var events = ['touchstart', 'touchmove', 'touchend', 'pointerdown', 'pointermove',
                     'wheel', 'keydown', 'mousedown'];
@@ -225,17 +229,22 @@ object PageGuard {
           var now = Date.now();
           var wentUp = lastY - y;
           var since = now - lastAt;
+          if (now - windowStart > 10000) { windowStart = now; restores = 0; }
           if (now < restoreUntil) {
             lastY = y;
             lastAt = now;
             return;
           }
-          // A *teleport* to the top, not a scroll: a large jump in one event with
-          // nothing under the finger. A fling up the page moves gradually, so it
-          // never trips this.
-          if (lastY > 250 && y < 40 && wentUp > 150 && since < 120 &&
-              now - lastGesture > 700) {
-            restoreUntil = now + 400;
+          // 7.3: an *upward teleport* with nothing under the finger is the page (or
+          // an ad being removed above the reading position), not the reader — the
+          // offset goes back. This used to fire only near the very top, which is why
+          // a gallery could still jump half a screen up in the middle of a chapter.
+          // A fling moves in small steps, a swipe always counts as a gesture, and the
+          // guard stands down after three restores in ten seconds.
+          var noGesture = now - lastGesture > 700;
+          if (wentUp > 150 && since < 120 && noGesture && lastY > 200 && restores < 3) {
+            restores++;
+            restoreUntil = now + 450;
             var target = lastY;
             lastY = y;
             lastAt = now;
@@ -246,6 +255,10 @@ object PageGuard {
           lastAt = now;
         } catch (err) { }
       }, { passive: true });
+
+      // any touch cancels a pending restore: the reader is in charge
+      window.addEventListener('touchstart', function () { restoreUntil = 0; },
+        { passive: true, capture: true });
     }
 
     // ---------------------------------------------------------------- run + keep

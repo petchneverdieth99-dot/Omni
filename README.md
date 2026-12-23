@@ -1,4 +1,4 @@
-# Omni Browser 7.2
+# Omni Browser 7.3
 
 A small, private Android browser built around three ideas:
 
@@ -13,7 +13,20 @@ Package `com.omni.browser` · minSdk 26 · targetSdk 35 · Kotlin + WebView.
 
 ---
 
-## 0. What is new in 7.2 — no square on the logo, home stays home, clickadu closed
+## 0. What is new in 7.3 — a page that stays where you put it
+
+- **No more bounce while reading** (nhentai, hentaiforce): the reading-position
+  guard now undoes an upward teleport anywhere in the page, the root no longer
+  carries `overscroll-behavior`, and the zoom re-assertion keeps the offset.
+- **A pinned page can no longer appear in another tab** — it keeps running 100 000 px
+  outside the container instead of sharing the paint stack.
+- **Tabs & groups look like Chrome**: vertical cards with a tab bar (favicon, title,
+  ✕), a group card whose bar is the group colour with its name and count.
+- **Open in new tab** puts the page in a background tab that belongs to no folder.
+- **Dragging inside a folder** re-orders in all eight directions and never says
+  "already in that group" again.
+
+## 0.1 What is new in 7.2 — no square on the logo, home stays home, clickadu closed
 
 - **The square on the site logo is gone.** It was the WebView's focus ring on the
   link you just activated; links and buttons no longer draw one, and a tapped link

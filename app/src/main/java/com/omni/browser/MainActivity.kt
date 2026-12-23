@@ -980,23 +980,19 @@ class MainActivity : BaseActivity() {
     }
 
     /**
-     * 5.0: a background tab that does *not* join the group of the current tab.
-     * Home is preferred when it is not the current group, otherwise any other
-     * normal group; a new one is created when the browser only has the current one.
+     * 7.3: "Open in new tab" from the context menu loads the link in the
+     * background, **outside** the current group, as a single tab that belongs to no
+     * group at all — the reader stays exactly where they are, and the new tab shows
+     * up in the strip with a 📄 of its own.
      */
-    private fun openInBackgroundOutsideGroup(url: String) {
+    private fun openInBackgroundLooseTab(url: String) {
         if (url.isBlank()) return
-        val currentGroupId = TabsRepository.activeGroupId
-        val target = TabsRepository.groups.firstOrNull {
-            it.id != currentGroupId && !it.incognito && !it.locked && it.name == "Home"
-        } ?: TabsRepository.groups.firstOrNull {
-            it.id != currentGroupId && !it.incognito && !it.locked
-        } ?: TabsRepository.createGroup("Home", Ui.GROUP_COLORS[0])
-        TabsRepository.insertTab(target.id, TabsRepository.activeTabId, url, "New tab")
+        val tab = TabsRepository.addUngroupedTab(url, "New tab")
+        TabsRepository.updateTab(tab.id, title = Ui.shortUrl(url))
         ChangeBus.tabsChanged()
         tabStrip.refresh()
         updateChrome()
-        Ui.toast(this, "Opened in the background · ${target.name}")
+        Ui.toast(this, "Opened in the background, outside every folder")
     }
 
     /** 5.0: a background tab that stays in the group of the current tab. */
@@ -1091,6 +1087,43 @@ class MainActivity : BaseActivity() {
      * page. Every path that shows the start page calls this, and every path that
      * pushes a tab view forward calls it too.
      */
+    /**
+     * 7.3: layer order.
+     *
+     * A pinned tab must keep running, so its WebView stays attached and VISIBLE — but
+     * it used to sit in the same stack as the tab being read, which is how a pinned
+     * page showed up in another tab (and, on pages with a transparent background,
+     * showed *through* it). A pinned page that is not the active one is now parked
+     * far outside the container: attached, visible to Chromium, invisible to you.
+     */
+    private fun applyLayerOrder(activeId: String?) {
+        val pinnedIds = TabsRepository.pinnedTabs().map { it.id }.toHashSet()
+        webViews.forEach { (id, view) ->
+            val active = id == activeId
+            val pinned = pinnedIds.contains(id)
+            when {
+                active -> {
+                    view.visibility = View.VISIBLE
+                    view.translationX = 0f
+                    view.translationY = 0f
+                }
+                pinned -> {
+                    // still "shown" for the WebView, parked off the visible area
+                    view.visibility = View.VISIBLE
+                    view.translationX = -100000f
+                    view.translationY = -100000f
+                }
+                else -> {
+                    view.visibility = View.GONE
+                    view.translationX = 0f
+                    view.translationY = 0f
+                }
+            }
+        }
+        webViews[activeId]?.bringToFront()
+        keepHomeOnTop()
+    }
+
     private fun keepHomeOnTop() {
         try {
             if (homePage.visibility == View.VISIBLE) homePage.bringToFront()
@@ -1102,10 +1135,7 @@ class MainActivity : BaseActivity() {
     /** Shows the start page on top of the current WebView without losing it. */
     private fun showHomeOverlay() {
         try {
-            val keep = TabsRepository.pinnedTabs().map { it.id }.toHashSet()
-            webViews.entries.forEach { (id, other) ->
-                other.visibility = if (keep.contains(id)) View.VISIBLE else View.GONE
-            }
+            applyLayerOrder(null)
             homePage.visibility = View.VISIBLE
             homePage.refresh()
             keepHomeOnTop()
@@ -1180,11 +1210,8 @@ class MainActivity : BaseActivity() {
         }
         TabsRepository.selectTab(tabId)
         if (SearchEngine.isStartPage(tab.url)) {
-            // pinned tabs keep running behind the start page
-            val keep = TabsRepository.pinnedTabs().map { it.id }.toHashSet()
-            webViews.entries.forEach { (id, other) ->
-                other.visibility = if (keep.contains(id)) View.VISIBLE else View.GONE
-            }
+            // pinned tabs keep running, parked behind the start page
+            applyLayerOrder(null)
             homePage.visibility = View.VISIBLE
             homePage.refresh()
             keepHomeOnTop()
@@ -1206,9 +1233,7 @@ class MainActivity : BaseActivity() {
         // page from running. They stay attached and visible, drawn behind the
         // active tab, and get the keep-alive script.
         val pinnedIds = TabsRepository.pinnedTabs().map { it.id }.toHashSet()
-        webViews.entries.forEach { (id, other) ->
-            other.visibility = if (other === view || pinnedIds.contains(id)) View.VISIBLE else View.GONE
-        }
+        applyLayerOrder(tabId)
         view.visibility = View.VISIBLE
         view.bringToFront()
         keepHomeOnTop()
@@ -1394,10 +1419,7 @@ class MainActivity : BaseActivity() {
                 val view = createTabWebView(tab, loadNow = true)
                 webViews[tabId] = view
                 webContainer.addView(view)
-                view.visibility = View.VISIBLE
-                if (tabId != TabsRepository.activeTabId) view.bringToFront()
-                webViews[TabsRepository.activeTabId]?.bringToFront()
-                keepHomeOnTop()
+                applyLayerOrder(TabsRepository.activeTabId)
             }
             webViews[tabId]?.let { view ->
                 try {
@@ -1743,7 +1765,7 @@ class MainActivity : BaseActivity() {
 
     private fun showAbout() {
         val version = try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "7.2"
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "7.3"
         } catch (t: Throwable) {
             "2.0"
         }
@@ -2654,8 +2676,8 @@ class MainActivity : BaseActivity() {
                 com.omni.browser.ui.ChromeMenuSheet.Section(
                     "Open",
                     listOf(
-                        com.omni.browser.ui.ChromeMenuSheet.Row("⧉", "Open in new tab", "In the background, outside this group") {
-                            openInBackgroundOutsideGroup(link)
+                        com.omni.browser.ui.ChromeMenuSheet.Row("⧉", "Open in new tab", "In the background · no folder, single tab") {
+                            openInBackgroundLooseTab(link)
                         },
                         com.omni.browser.ui.ChromeMenuSheet.Row("▤", "Open in new tab in group", currentGroupName()) {
                             openInBackgroundInGroup(link)
@@ -3100,14 +3122,12 @@ class MainActivity : BaseActivity() {
                 webViews[tab.id] = view
                 webContainer.addView(view)
                 view.visibility = View.VISIBLE
-                if (tab.id != TabsRepository.activeTabId) view.bringToFront()
             } catch (t: Throwable) {
                 android.util.Log.e("OmniPins", "could not restore pinned tab", t)
             }
         }
         // the active tab must stay on top after the pinned ones were restored
-        webViews[TabsRepository.activeTabId]?.bringToFront()
-        keepHomeOnTop()
+        applyLayerOrder(TabsRepository.activeTabId)
     }
 
     private fun isClickHijack(view: WebView, target: String, isRedirect: Boolean): Boolean {

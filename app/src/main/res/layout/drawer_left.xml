@@ -116,7 +116,7 @@
             <TextView
                 style="@style/DrawerRow"
                 android:id="@+id/btnLeftAbout"
-                android:text="ⓘ   About Omni 7.2" />
+                android:text="ⓘ   About Omni 7.3" />
         </LinearLayout>
     </ScrollView>
 </LinearLayout>

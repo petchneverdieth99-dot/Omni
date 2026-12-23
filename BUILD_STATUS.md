@@ -194,3 +194,18 @@ the new clickadu and `adv.`-subdomain cases in `BlockerRulesTest`), `assembleDeb
 `assembleRelease` with R8, the R8 keep-check, the APK inspection and the published
 release. Assets: `OmniBrowser-7.2-release.apk` **1,779,676 B**,
 `OmniBrowser-7.2-debug.apk` **6,213,886 B**.
+
+## 7.3 — reading position, pinned layering, Chrome cards, loose background tab, folder drag
+
+`PageGuard` scroll guard now undoes upward teleports anywhere (capped at three per
+ten seconds) and the root `overscroll-behavior` is gone; `PageZoom`'s 450 ms retry
+restores the scroll offset; `MainActivity.applyLayerOrder()` parks non-active pinned
+WebViews 100 000 px outside the container (they stay visible to Chromium, so the
+keep-alive still works) and is used by showTab, showHomeOverlay, togglePin and
+restorePinnedTabs; `ui/TabsActivity.kt` cards are Chrome's (192 dp vertical cards,
+12 dp rounding, a tab bar with favicon/title/✕, a group bar painted with the group
+colour and its count) and the drop order is tab-on-tab → tab-on-folder →
+folder-on-folder; `openInBackgroundLooseTab()` makes "Open in new tab" a background
+tab with no folder. versionCode 14 / 7.3, tag `v7.3.0`. Page-script suite:
+**66 checks**.
+

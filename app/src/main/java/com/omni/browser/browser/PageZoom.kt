@@ -81,8 +81,16 @@ object PageZoom {
       if (!root) { return; }
       var z = window.__omniZoom;
       if (!z) { return; }
+      // 7.3: re-asserting the zoom re-lays the page out. The reading position is
+      // captured first and put back, so this can never look like a scroll jump.
+      var y = window.scrollY || window.pageYOffset || 0;
+      var x = window.scrollX || window.pageXOffset || 0;
       if (parseFloat(z) === 1) { root.style.removeProperty('zoom'); }
       else { root.style.zoom = z; }
+      var ny = window.scrollY || window.pageYOffset || 0;
+      if (Math.abs(ny - y) > 2) {
+        window.scrollTo({ top: y, left: x, behavior: 'auto' });
+      }
     }, 450);
   } catch (e) {}
 })();

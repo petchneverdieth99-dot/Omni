@@ -225,6 +225,39 @@ new Promise((resolve) => {
       w.document.body.style.zoom);
   }
 
+  {
+    // 7.3: an ad removed above the reading position used to pull the page up by
+    // half a screen. The guard must undo that too, not only a jump to the very top.
+    console.log('7.3: scroll guard in the middle of a chapter');
+    const GUARD_KT = path.join(ROOT, 'app/src/main/java/com/omni/browser/browser/PageGuard.kt');
+    const dom = new JSDOM('<!doctype html><html><body><p>chapter</p></body></html>', {
+      url: 'https://nhentai.example/g/1/',
+      runScripts: 'outside-only',
+      pretendToBeVisual: true
+    });
+    const w = dom.window;
+    w.eval(rawString(GUARD_KT, 'val SCRIPT: String ='));
+    let y = 2400;
+    Object.defineProperty(w, 'pageYOffset', { configurable: true, get: () => y });
+    Object.defineProperty(w, 'scrollY', { configurable: true, get: () => y });
+    const scrolled = [];
+    w.scrollTo = (opts) => {
+      const top = typeof opts === 'number' ? opts : (opts && opts.top) || 0;
+      scrolled.push(top);
+      y = top;
+    };
+    const fire = () => w.dispatchEvent(new w.Event('scroll'));
+    fire();                        // records 2400
+    y = 1400;
+    fire();                        // an upward teleport, not a scroll
+    check('scroll guard undoes an upward jump mid-chapter',
+      scrolled.length === 1 && scrolled[0] === 2400, JSON.stringify(scrolled));
+    check('scroll guard left the page at the reading position', y === 2400, y);
+    y = 3000;
+    fire();                        // a normal downward read is never touched
+    check('scroll guard leaves downward reading alone', scrolled.length === 1, JSON.stringify(scrolled));
+  }
+
   console.log('Pinned tab keep-alive');
   {
     const KEEP_KT = path.join(ROOT, 'app/src/main/java/com/omni/browser/browser/KeepAliveScript.kt');
@@ -306,6 +339,7 @@ new Promise((resolve) => {
     check('scroll guard puts the reading position back', scrolled.length === 1 && scrolled[0] === 900,
       JSON.stringify(scrolled));
     check('scroll guard did not leave the page at the top', y === 900, y);
+
   }
 
   // ------------------------------------------- 4.0: bot-check shim and ad guard

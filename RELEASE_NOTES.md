@@ -1,3 +1,72 @@
+# Omni Browser 7.3 — no scroll snap-back, pinned pages stay out of sight, Chrome cards, a real drop inside a folder
+
+versionCode **14**, versionName **7.3**, same key, installs over 7.2.
+
+## 1. The page bouncing back up while you read (nhentai, hentaiforce)
+
+Three things could move a gallery under your thumb, and all three are handled:
+
+- **The guard fired only near the very top.** It now undoes an *upward teleport*
+  anywhere in the page: a jump of more than 150 px that happens in one event, with
+  no touch for 700 ms, is put back to where you were. Downward reading is never
+  touched, a fling moves in small steps so it never trips, a swipe cancels a pending
+  restore, and the guard stands down after three restores in ten seconds. Two new
+  jsdom checks prove it: the mid-chapter jump is undone, the downward read is left
+  alone.
+- **No more `overscroll-behavior-y: contain` on the root.** On Android WebView that
+  property can make a gallery's own scrolling snap back; it was only there to stop
+  pull-to-refresh chaining, which the guard above now covers.
+- **The zoom re-assertion keeps the offset.** The 450 ms retry that re-applies a
+  page's zoom now captures the scroll position first and restores it, so it can
+  never look like a jump either.
+
+## 2. A pinned tab's page showing in another tab
+
+Pinned WebViews stay attached and visible so their pages keep running — which also
+put them in the same paint stack as the tab you were reading, so a page with a
+transparent background showed the pinned page *through* it. `applyLayerOrder()` is
+now the single place that decides what is on screen:
+
+- the active tab: visible, at its normal position, brought to the front;
+- a pinned tab that is not active: still attached and still visible to Chromium, but
+  **parked 100 000 px outside** the container — it keeps running and cannot paint
+  over anything;
+- every other tab: hidden, as before;
+- the start page: always the top-most child while it is showing.
+
+## 3. Tabs & groups: Chrome's cards
+
+- Cards are **vertical rectangles** (192 dp in the four-column grid) with Chrome's
+  uniform 12 dp rounding, a tab bar carrying the favicon, the title and the ✕, and
+  the page thumbnail filling the rest — no path line, no footer.
+- A **group card is Chrome's group card**: its whole bar is painted in the group
+  colour, the name sits in white and the number of tabs on the right of that bar; the
+  body is the two-by-two mosaic of what is inside.
+- The ⠿ drag handle and the ⋮ menu live in that same bar, so the shape stays Chrome's.
+
+## 4. "Open in new tab" opens one background tab, outside every folder
+
+The context menu's **Open in new tab** now creates the tab
+
+- **in the background** — you stay exactly on the page you are reading;
+- **outside the current group and outside every other one**: a single tab with no
+  folder at all, which the *Tabs & groups* grid shows as a loose tab.
+
+## 5. Dragging a tab inside a folder, in any direction
+
+The "Tab is already in that group" notification was a branch-order bug: inside a
+folder every card carries the folder, so a tab dropped on another tab fell through to
+"join that folder" instead of "re-order". The drop now decides in this order:
+
+1. **tab on tab in the same folder** → the whole new order is written in one go
+   (`reorderGroup` / `reorderLooseTabs`), with a "Moved to position N" toast;
+2. **tab on tab in another folder** (or on a loose tab) → a new folder with both;
+3. **tab on a folder card** → joins that folder (silent when it is already inside);
+4. **folder on folder** → merge.
+
+The card travels in all eight directions of the grid, live, just like dragging a tab
+in the tab strip.
+
 # Omni Browser 7.2 — no square on the logo, no pinned page on the start screen, clickadu closed, drag inside a folder
 
 7.2 answers five things you could see (and one you could not drag). versionCode
