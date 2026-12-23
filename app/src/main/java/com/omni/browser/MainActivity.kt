@@ -50,6 +50,9 @@ import androidx.drawerlayout.widget.DrawerLayout
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import com.omni.browser.browser.AdGuardScript
+import com.omni.browser.browser.CapitalizeScript
+import com.omni.browser.browser.LongPressScript
+import com.omni.browser.browser.SiteIdentity
 import com.omni.browser.browser.Blocker
 import com.omni.browser.browser.ScrollDiagnostics
 import com.omni.browser.browser.CrxInstaller
@@ -167,6 +170,7 @@ class MainActivity : BaseActivity() {
     private lateinit var findCount: TextView
     private lateinit var switchAdBlock: Switch
     private lateinit var switchDesktop: Switch
+    private lateinit var switchCapitalize: Switch
 
     private val webViews = HashMap<String, WebView>()
     // 7.10: the tabs whose reader position is locked (cleared when the tab starts a new page)
@@ -427,6 +431,7 @@ class MainActivity : BaseActivity() {
         findCount = findViewById(R.id.findCount)
         switchAdBlock = findViewById(R.id.switchAdBlock)
         switchDesktop = findViewById(R.id.switchDesktop)
+        switchCapitalize = findViewById(R.id.switchCapitalize)
     }
 
     private fun setupUi() {
@@ -665,6 +670,23 @@ class MainActivity : BaseActivity() {
         switchDesktop.setOnCheckedChangeListener { _, checked ->
             if (checked != desktopFor(activeUrl())) toggleDesktopMode()
         }
+        // 9.0: capitalise the first letter of every word, on every open page
+        switchCapitalize.isChecked = SettingsRepository.capitalizeWords
+        switchCapitalize.setOnCheckedChangeListener { _, checked ->
+            if (checked != SettingsRepository.capitalizeWords) {
+                SettingsRepository.capitalizeWords = checked
+                SettingsRepository.save()
+                val script = CapitalizeScript.script(checked)
+                webViews.values.forEach { page ->
+                    try {
+                        page.evaluateJavascript(script, null)
+                    } catch (t: Throwable) {
+                        // a page that is going away needs no change
+                    }
+                }
+                Ui.toast(this, if (checked) "Every word starts with a capital" else "Capitals off")
+            }
+        }
         findViewById<TextView>(R.id.btnPinTab).setOnClickListener {
             drawerLayout.closeDrawers()
             val tabId = TabsRepository.activeTabId
@@ -813,6 +835,7 @@ class MainActivity : BaseActivity() {
         val group = TabsRepository.activeGroup()
         switchAdBlock.isChecked = SettingsRepository.adBlockEnabled
         switchDesktop.isChecked = desktopFor(activeUrl() ?: "")
+        switchCapitalize.isChecked = SettingsRepository.capitalizeWords
         tabStrip.refresh()
         if (group?.incognito == true) {
             btnTabs.setTextColor(ThemeManager.PURPLE)
@@ -1906,7 +1929,7 @@ class MainActivity : BaseActivity() {
 
     private fun showAbout() {
         val version = try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "8.0"
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "9.0"
         } catch (t: Throwable) {
             "2.0"
         }
@@ -2217,6 +2240,9 @@ class MainActivity : BaseActivity() {
                 offerStoreInstall(target)
                 return true
             }
+            // 9.0: a new window that goes to another page of the same site ("next page",
+            // "My library") is that page in the tab the reader is on, not a new tab.
+            if (request.isForMainFrame && isSameSitePopup(view, target)) return true
             // 7.1: this popup is loading its first real page — now it earns a place
             // on screen. Everything above (ads, duplicates) never gets this far, so
             // an ad popup is closed by its timer instead of being shown and undone.
@@ -2668,6 +2694,9 @@ class MainActivity : BaseActivity() {
             view.evaluateJavascript(pageHygieneScript, null)
             applyBlockerCss(view, url)
             applyRules(view, url)
+            if (SettingsRepository.capitalizeWords) {
+                view.evaluateJavascript(CapitalizeScript.enable(), null)
+            }
             ExtensionsRepository.injectionScripts(url, "start").forEach { script ->
                 view.evaluateJavascript(script, null)
             }
@@ -2679,6 +2708,9 @@ class MainActivity : BaseActivity() {
             applyBlockerCss(view, url)
             view.evaluateJavascript(pageHygieneScript, null)
             view.evaluateJavascript(ContextScript.SCRIPT, null)
+            if (SettingsRepository.capitalizeWords) {
+                view.evaluateJavascript(CapitalizeScript.enable(), null)
+            }
             if (SettingsRepository.adBlockEnabled) {
                 view.evaluateJavascript(AdGuardScript.SCRIPT, null)
             }
@@ -2801,7 +2833,10 @@ class MainActivity : BaseActivity() {
 
     // --------------------------------------------------------- context menu
 
-    private var lastNativeLongPress = 0L
+
+    /** One line of text for a header: spaces collapsed, cut to the header length. */
+    private fun String.oneLine(): String =
+        replace(Regex("\\s+"), " ").trim().take(SiteIdentity.HEADER_MAX)
 
     /**
      * 6.1: the long-press menu is Chrome's bottom sheet now.
@@ -2829,13 +2864,34 @@ class MainActivity : BaseActivity() {
         }
 
         val sections = ArrayList<com.omni.browser.ui.ChromeMenuSheet.Section>()
+        // 9.0: the header names the element that was pressed: the link, else the video,
+        // else the picture, else the page. Its own address is the second line.
+        val pageUrl = payload.optString("pageUrl").ifBlank { activeUrl() }
+        val pageTitle = payload.optString("pageTitle")
+        val alt = payload.optString("alt")
+        val videoTitle = payload.optString("videoTitle")
         val headerText: String
         val headerSub: String
+        when {
+            link.isNotBlank() -> {
+                headerText = linkText.ifBlank { alt }.ifBlank { Ui.hostOf(link) }.oneLine()
+                headerSub = SiteIdentity.headerUrl(link)
+            }
+            video.isNotBlank() -> {
+                headerText = videoTitle.ifBlank { pageTitle }.ifBlank { "Video" }.oneLine()
+                headerSub = SiteIdentity.headerUrl(if (video.startsWith("http")) video else pageUrl)
+            }
+            isImage && image.isNotBlank() -> {
+                headerText = alt.ifBlank { "Image" }.oneLine()
+                headerSub = SiteIdentity.headerUrl(image)
+            }
+            else -> {
+                headerText = selection.ifBlank { pageTitle }.ifBlank { "Page" }.oneLine()
+                headerSub = SiteIdentity.headerUrl(pageUrl)
+            }
+        }
 
         if (link.isNotBlank()) {
-            headerText = linkText.ifBlank { Ui.hostOf(link) }
-                .replace(Regex("\\s+"), " ").trim().take(90)
-            headerSub = Ui.shortUrl(link)
             sections.add(
                 com.omni.browser.ui.ChromeMenuSheet.Section(
                     "Open",
@@ -2879,14 +2935,6 @@ class MainActivity : BaseActivity() {
                     )
                 )
             )
-        } else {
-            headerText = when {
-                selection.isNotBlank() -> selection.take(90)
-                isImage && image.isNotBlank() -> "Image"
-                video.isNotBlank() -> "Video"
-                else -> "Page"
-            }
-            headerSub = pageHost
         }
 
         if (isImage && image.isNotBlank()) {
@@ -2999,36 +3047,12 @@ class MainActivity : BaseActivity() {
         } catch (t: Throwable) {
             1f
         }
-        val pointX = ((touchDownX + view.scrollX) / scale).toInt()
-        val pointY = ((touchDownY + view.scrollY) / scale).toInt()
-        val script = """
-(function () {
-  try {
-    var el = document.elementFromPoint($pointX, $pointY);
-    var out = {};
-    if (!el) return '{}';
-    var img = el.tagName === 'IMG' ? el : (el.querySelector ? el.querySelector('img') : null);
-    if (img) {
-      var src = img.currentSrc || img.src || '';
-      if (src) { out.src = src; out.isImage = true; }
-    }
-    var vid = el.tagName === 'VIDEO' ? el : (el.querySelector ? el.querySelector('video') : null);
-    if (vid) {
-      var vsrc = vid.currentSrc || vid.src || '';
-      if (!vsrc) {
-        var sources = vid.querySelectorAll('source');
-        if (sources.length) vsrc = sources[0].src || '';
-      }
-      if (vsrc) out.video = vsrc;
-    }
-    var a = el.closest ? el.closest('a[href]') : (el.tagName === 'A' ? el : null);
-    if (a && a.href) out.href = a.href;
-    var sel = window.getSelection ? String(window.getSelection()) : '';
-    if (sel) out.selection = sel;
-    return JSON.stringify(out);
-  } catch (e) { return '{}'; }
-})()
-"""
+        // 9.0: the touch is in view pixels and the page wants viewport CSS pixels. The
+        // page scroll is NOT added: elementFromPoint already works in viewport terms
+        // (adding it aimed the press at the wrong element once the page was scrolled).
+        val pointX = (touchDownX / scale).toInt()
+        val pointY = (touchDownY / scale).toInt()
+        val script = LongPressScript.build(pointX, pointY)
         view.evaluateJavascript(script) { result ->
             val payload = decodeJsPayload(result)
             val hit = view.hitTestResult
@@ -3138,6 +3162,32 @@ class MainActivity : BaseActivity() {
         mainHandler.post {
             discardPopupTab(tabId)
             TabsRepository.tab(existing.id)?.let { showTab(it.id) }
+        }
+        return true
+    }
+
+    /**
+     * 9.0: a popup that goes to another page of the site it was opened from is loaded
+     * into the reader's own tab, and the popup tab is closed. A popup to another site
+     * keeps the new-tab behaviour.
+     */
+    private fun isSameSitePopup(view: WebView, target: String): Boolean {
+        if (!target.startsWith("http")) return false
+        val popupId = view.tag as? String ?: return false
+        val ownerId = popupOwner[popupId] ?: return false
+        val born = popupBornAt[popupId] ?: 0L
+        if (System.currentTimeMillis() - born > 8000L) return false
+        val owner = TabsRepository.tab(ownerId) ?: return false
+        if (!SiteIdentity.sameSite(owner.url, target)) return false
+        popupOwner.remove(popupId)
+        popupBornAt.remove(popupId)
+        mainHandler.post {
+            discardPopupTab(popupId)
+            if (TabsRepository.tab(ownerId) != null) {
+                TabsRepository.selectTab(ownerId)
+                showTab(ownerId)
+                webViews[ownerId]?.loadUrl(target)
+            }
         }
         return true
     }
@@ -3384,34 +3434,16 @@ class MainActivity : BaseActivity() {
     }
 
     private fun handleLongPress(view: WebView): Boolean {
-        val result = view.hitTestResult ?: return false
-        val extra = result.extra
-        return when (result.type) {
+        // 9.0: one path builds the menu. A long press on a link, a picture or a video asks
+        // the page what is under the finger (longPressAt), so the header and the rows
+        // always describe the same element.
+        val type = view.hitTestResult?.type ?: return false
+        return when (type) {
             WebView.HitTestResult.SRC_ANCHOR_TYPE,
-            WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
-                if (extra.isNullOrBlank()) {
-                    false
-                } else {
-                    lastNativeLongPress = System.currentTimeMillis()
-                    val payload = JSONObject()
-                        .put("href", extra)
-                        .put("text", "")
-                        .put("src", if (result.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) extra else "")
-                        .put("isImage", result.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE)
-                    showContextMenu(payload)
-                    true
-                }
-            }
+            WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE,
             WebView.HitTestResult.IMAGE_TYPE -> {
-                if (extra.isNullOrBlank()) {
-                    false
-                } else {
-                    lastNativeLongPress = System.currentTimeMillis()
-                    showContextMenu(
-                        JSONObject().put("href", "").put("src", extra).put("isImage", true)
-                    )
-                    true
-                }
+                longPressAt(view)
+                true
             }
             else -> false
         }

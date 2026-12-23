@@ -427,6 +427,79 @@ new Promise((resolve) => {
     check('zoomOut moves 100 → 90', levels[levels.indexOf(100) - 1] === 90);
   }
 
+  // ------------------------------------------------------------------ 9.0
+  const LONGPRESS_KT = path.join(ROOT, 'app/src/main/java/com/omni/browser/browser/LongPressScript.kt');
+  const CAPS_KT = path.join(ROOT, 'app/src/main/java/com/omni/browser/browser/CapitalizeScript.kt');
+  console.log('9.0: a long press names the element under the finger');
+  {
+    const body = rawString(LONGPRESS_KT, 'fun build(');
+    const script = (x, y) => body.replace('$x', String(x)).replace('$y', String(y));
+    const dom = new JSDOM(
+      '<!doctype html><html><head><title>Results page</title></head><body>' +
+        '<main><article><a id="card" href="/watch?v=abc"><img id="pic" alt="A title" src="https://i.example/thumb.jpg"></a></article>' +
+        '<p id="plain">words</p><video id="clip" src="blob:clip" aria-label="Lecture 3"></video></main>' +
+        '</body></html>',
+      { url: 'https://www.example.com/results?q=1', runScripts: 'outside-only', pretendToBeVisual: true }
+    );
+    const w = dom.window;
+    const el = (id) => w.document.getElementById(id);
+    const stacks = {
+      '50,60': () => [el('pic'), el('card'), w.document.querySelector('article'), w.document.querySelector('main'), w.document.body, w.document.documentElement],
+      '5,5': () => [el('plain'), w.document.querySelector('main'), w.document.body, w.document.documentElement],
+      '9,9': () => [el('clip'), w.document.querySelector('main'), w.document.body, w.document.documentElement],
+    };
+    w.document.elementsFromPoint = (x, y) => (stacks[x + ',' + y] ? stacks[x + ',' + y]() : []);
+    const run = (x, y) => JSON.parse(w.eval(script(x, y)));
+
+    const onImageInLink = run(50, 60);
+    check('a picture inside a link reports the link address',
+      onImageInLink.href === 'https://www.example.com/watch?v=abc', onImageInLink.href);
+    check('the link text falls back to the picture alt text',
+      onImageInLink.text === 'A title', onImageInLink.text);
+    check('the picture address is still reported (for its own rows)',
+      onImageInLink.src === 'https://i.example/thumb.jpg' && onImageInLink.isImage === true, onImageInLink.src);
+
+    const onText = run(5, 5);
+    check('plain page text reports no link and no picture', onText.href === undefined && onText.src === undefined);
+    check('the page address and title are always reported',
+      onText.pageUrl === 'https://www.example.com/results?q=1' && onText.pageTitle === 'Results page', onText.pageUrl);
+
+    const onVideo = run(9, 9);
+    check('a video reports its source and its title',
+      onVideo.video === 'blob:clip' && onVideo.videoTitle === 'Lecture 3', JSON.stringify(onVideo));
+
+    const outside = run(999, 999);
+    check('a press outside the page still reports the page', outside.pageUrl === 'https://www.example.com/results?q=1');
+  }
+
+  console.log('9.0: every word starts with a capital, and the page text is untouched');
+  {
+    const enable = rawString(CAPS_KT, 'fun enable()').replace('$STYLE_ID', 'omni-capitalize-style').replace(/\$STYLE_ID/g, 'omni-capitalize-style').replace(/\$CLASS/g, 'omni-capitalize');
+    const disable = rawString(CAPS_KT, 'fun disable()').replace(/\$STYLE_ID/g, 'omni-capitalize-style').replace(/\$CLASS/g, 'omni-capitalize');
+    const cssSource = fs.readFileSync(CAPS_KT, 'utf8');
+    const cssBlock = cssSource.slice(cssSource.indexOf('private const val CSS ='), cssSource.indexOf('\n\n', cssSource.indexOf('private const val CSS =')));
+    const cssPieces = [...cssBlock.matchAll(/"([^"]*)"/g)].map((m) => m[1]).join('').replace(/\$CLASS/g, 'omni-capitalize');
+    check('the rule capitalises with text-transform and keeps code as written',
+      cssPieces.indexOf('text-transform:capitalize !important') > 0 && cssPieces.indexOf(':not(code)') > 0, cssPieces);
+
+    const dom = new JSDOM(
+      '<!doctype html><html><head></head><body><p id="text">the quick brown fox</p><code id="code">let x = 1</code></body></html>',
+      { url: 'https://example.com/', runScripts: 'outside-only', pretendToBeVisual: true }
+    );
+    const w = dom.window;
+    w.eval(enable.replace('"$CSS"', JSON.stringify(cssPieces)).replace('"' + cssPieces + '"', JSON.stringify(cssPieces)));
+    const styles = () => w.document.querySelectorAll('#omni-capitalize-style');
+    check('turning it on adds one style sheet', styles().length === 1, styles().length);
+    check('turning it on marks the page', w.document.documentElement.classList.contains('omni-capitalize'));
+    check('the style sheet holds the capitalise rule', (styles()[0].textContent || '').indexOf('text-transform:capitalize') >= 0);
+    check('the page text itself is not changed', w.document.getElementById('text').textContent === 'the quick brown fox');
+    w.eval(enable.replace('"$CSS"', JSON.stringify(cssPieces)).replace('"' + cssPieces + '"', JSON.stringify(cssPieces)));
+    check('turning it on twice still leaves one style sheet', styles().length === 1, styles().length);
+    w.eval(disable);
+    check('turning it off empties the rule', (styles()[0].textContent || '') === '');
+    check('turning it off unmarks the page', !w.document.documentElement.classList.contains('omni-capitalize'));
+  }
+
   return new Promise((resolve) => {
     console.log('7.2: focus guard (the square on the logo)');
     const GUARD_KT = path.join(ROOT, 'app/src/main/java/com/omni/browser/browser/PageGuard.kt');

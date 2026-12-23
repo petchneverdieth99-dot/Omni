@@ -25,9 +25,12 @@ import com.omni.browser.util.ThemeManager
 /**
  * Chrome style tab strip in two rows.
  *
- *  - row one: the tab groups. Tapping a group jumps back to the tab that was
- *    visible in it, exactly like Chrome remembers the active tab per group.
- *  - row two: the tabs of the active group, each with its favicon and a ×.
+ *  - row one: the tab groups, then the tabs that are in no group. Tapping a group
+ *    jumps back to the tab that was visible in it, exactly like Chrome remembers the
+ *    active tab per group. A tab outside every group is a tab here, not behind a
+ *    pseudo group chip (9.0).
+ *  - row two: the tabs of the active group, each with its favicon and a ×. When the
+ *    reader is on a tab outside every group, the row says where those tabs are.
  *
  * Long press (500 ms) starts a drag. Dragging a tab scrolls the row
  * automatically at the edges, so a tab can be carried as far as the finger goes
@@ -81,6 +84,8 @@ class TabStripView @JvmOverloads constructor(
 
     private var dragTabId: String? = null
     private var dragChip: View? = null
+    // 9.0: the row the dragged tab lives in (row one for a tab outside every group)
+    private var dragRow: ViewGroup? = null
     private var dropIndex = -1
     // 8.0: a tab drag is a Chrome-style reorder: the neighbours slide aside as the tab
     // passes them, and the tab settles into its slot before the order is saved.
@@ -139,6 +144,7 @@ class TabStripView @JvmOverloads constructor(
         if (dragTabId != null || dragGroupId != null) return
         dragTabId = null
         dragChip = null
+        dragRow = null
         dropIndex = -1
         dragGroupId = null
         dragGroupChip = null
@@ -161,23 +167,30 @@ class TabStripView @JvmOverloads constructor(
         TabsRepository.groups.forEach { group ->
             groupRow.addView(groupChip(group, group.id == activeGroupId))
         }
-        // the ungrouped tabs get their own pseudo group chip so they stay reachable
-        val ungrouped = TabsRepository.ungroupedTabs()
-        if (ungrouped.isNotEmpty()) {
-            groupRow.addView(looseGroupChip(activeGroupId.isEmpty(), ungrouped.size))
+        // 9.0: a tab outside every group sits in the first row, after the groups, as a
+        // tab of its own (it used to hide behind one pseudo group chip, in row two)
+        TabsRepository.ungroupedTabs().forEach { tab ->
+            groupRow.addView(tabChip(tab.id, tab.title, tab.url))
         }
 
-        TabsRepository.tabsIn(activeGroupId).forEach { tab ->
-            tabRow.addView(tabChip(tab.id, tab.title, tab.url))
+        if (activeGroupId.isEmpty()) {
+            // no group is open, so row two has nothing of its own to show
+            tabRow.addView(hintText("Tabs outside a group are in the top row"))
+        } else {
+            val tabs = TabsRepository.tabsIn(activeGroupId)
+            tabs.forEach { tab -> tabRow.addView(tabChip(tab.id, tab.title, tab.url)) }
+            if (tabs.isEmpty()) tabRow.addView(hintText("No tabs here yet"))
         }
-        if (TabsRepository.tabsIn(activeGroupId).isEmpty()) {
-            val empty = TextView(context)
-            empty.text = "No tabs here yet"
-            empty.textSize = 11f
-            empty.setTextColor(mutedText())
-            empty.setPadding(dp(10f), 0, dp(10f), 0)
-            tabRow.addView(empty)
-        }
+    }
+
+    private fun hintText(message: String): View {
+        val hint = TextView(context)
+        hint.text = message
+        hint.textSize = 11f
+        hint.maxLines = 1
+        hint.setTextColor(mutedText())
+        hint.setPadding(dp(10f), 0, dp(10f), 0)
+        return hint
     }
 
     // ----------------------------------------------------------- group chips
@@ -238,34 +251,6 @@ class TabStripView @JvmOverloads constructor(
 
         chip.setOnClickListener { onSelectGroup?.invoke(group.id) }
         attachGroupDrag(chip, group.id)
-        return chip
-    }
-
-    private fun looseGroupChip(active: Boolean, size: Int): View {
-        val chip = LinearLayout(context)
-        chip.orientation = HORIZONTAL
-        chip.gravity = Gravity.CENTER_VERTICAL
-        chip.setPadding(dp(9f), 0, dp(9f), 0)
-        chip.background = GradientDrawable().apply {
-            setColor(if (active) neon(accent(), 26) else ThemeManager.elevated())
-            setStroke(dp(1f).coerceAtLeast(1), neon(accent(), if (active) 100 else 30))
-            cornerRadius = dp(9f).toFloat()
-        }
-        chip.layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, dp(28f)).apply {
-            marginEnd = dp(4f)
-        }
-        val name = TextView(context)
-        name.text = "TABS"
-        name.textSize = 10.5f
-        name.typeface = ThemeManager.headingTypeface()
-        name.setTextColor(if (active) accent() else mutedText())
-        chip.addView(name)
-        val count = TextView(context)
-        count.text = " $size"
-        count.textSize = 10.5f
-        count.setTextColor(mutedText())
-        chip.addView(count)
-        chip.setOnClickListener { onSelectGroup?.invoke("") }
         return chip
     }
 
@@ -385,9 +370,10 @@ class TabStripView @JvmOverloads constructor(
                 dragging = true
                 dragTabId = tabId
                 dragChip = chip
+                dragRow = chip.parent as? ViewGroup
                 dragOrigin = tabIndex(tabId)
                 dropIndex = dragOrigin
-                startScroll = tabScroll.scrollX
+                startScroll = scrollOf(chip)?.scrollX ?: 0
                 chip.alpha = 0.92f
                 chip.scaleX = 1.03f
                 chip.scaleY = 1.03f
@@ -429,8 +415,8 @@ class TabStripView @JvmOverloads constructor(
                         } else {
                             // the finger's movement, plus whatever the row scrolled under it,
                             // so the tab stays exactly under the finger while the row auto-scrolls
-                            chip.translationX = (event.rawX - downX) + (tabScroll.scrollX - startScroll)
-                            autoScroll(event.rawX)
+                            chip.translationX = (event.rawX - downX) + ((scrollOf(chip)?.scrollX ?: 0) - startScroll)
+                            autoScroll(chip, event.rawX)
                             updateDropIndex(chip)
                             slideNeighbours(chip)
                         }
@@ -471,30 +457,40 @@ class TabStripView @JvmOverloads constructor(
         })
     }
 
+    /** The horizontal scroll view that holds the chip's row. */
+    private fun scrollOf(chip: View): HorizontalScrollView? =
+        (chip.parent as? ViewGroup)?.parent as? HorizontalScrollView
+
     /** The row keeps scrolling while the finger drags near either edge. */
-    private fun autoScroll(rawX: Float) {
+    private fun autoScroll(chip: View, rawX: Float) {
+        val scroll = scrollOf(chip) ?: return
         val location = IntArray(2)
-        tabScroll.getLocationOnScreen(location)
+        scroll.getLocationOnScreen(location)
         val left = location[0].toFloat()
-        val right = left + tabScroll.width
+        val right = left + scroll.width
         val edge = dp(56f)
         val step = when {
             rawX < left + edge -> -((left + edge - rawX) / 2f)
             rawX > right - edge -> ((rawX - (right - edge)) / 2f)
             else -> 0f
         }
-        if (step != 0f) tabScroll.scrollBy(step.toInt(), 0)
+        if (step != 0f) scroll.scrollBy(step.toInt(), 0)
     }
 
-    private fun tabChips(): List<View> {
+    /** The tab chips of one row, in order. Group chips never take part in a tab drag. */
+    private fun tabChipsIn(row: ViewGroup?): List<View> {
+        if (row == null) return emptyList()
         val result = ArrayList<View>()
-        for (index in 0 until tabRow.childCount) {
-            val child = tabRow.getChildAt(index)
+        for (index in 0 until row.childCount) {
+            val child = row.getChildAt(index)
             val tag = child.tag as? String ?: continue
             if (tag.startsWith("tab:")) result.add(child)
         }
         return result
     }
+
+    /** The tab chips of the row being dragged. */
+    private fun tabChips(): List<View> = tabChipsIn(dragRow)
 
     private fun tabIndex(tabId: String): Int {
         val chips = tabChips()
@@ -573,6 +569,7 @@ class TabStripView @JvmOverloads constructor(
                 dropping = false
                 dragTabId = null
                 dragChip = null
+                dragRow = null
                 dragOrigin = -1
                 dropIndex = -1
                 slid.clear()
@@ -604,6 +601,7 @@ class TabStripView @JvmOverloads constructor(
                 dropping = false
                 dragTabId = null
                 dragChip = null
+                dragRow = null
                 dragOrigin = -1
                 dropIndex = -1
                 slid.clear()

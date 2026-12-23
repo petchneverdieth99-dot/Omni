@@ -1,3 +1,43 @@
+# Omni Browser 9.0 — tabs in the top row, next pages stay in the tab, honest long-press, four-up switcher
+
+versionCode **23**, versionName **9.0**, same key, installs over 8.0.
+
+## What is new
+
+- **Tabs outside a group are in the top row.** They sit after the group chips, as tabs of their
+  own. The second row shows the tabs of the open group, or says where the ungrouped tabs are.
+  Dragging a tab reorders the ungrouped tabs in the top row, as it does inside a group.
+- **A "next page" link stays in the tab.** A new window that goes to another page of the same site
+  (for example WTR-LAB's "My Library") loads in the tab you are on, and the extra tab is closed.
+  A link to another site still opens a new tab.
+- **The long-press menu names what you pressed.** The header shows the link (YouTube video, post,
+  any link), the picture, the video, or the page, with its own address on the second line. The header
+  used to show only the site's host name (`youtube.com`), and the press was aimed at the wrong
+  element once the page was scrolled. A press on a link also gives its preview, which uses the link.
+- **The tab switcher has four columns.** Each tab and each group card is half the size of the 8.0
+  card in both directions, and keeps the phone shape.
+- **Every word starts with a capital.** A switch in the right sidebar, "Capitalize every word",
+  capitalises the first letter of every word on every open page, including text a page loads later.
+  It changes only how the text is shown: copying still gives the words as the page wrote them.
+
+## Not included
+
+- **Text inside pictures.** Capitalising words in an image needs text recognition (OCR) and a way to
+  draw the result over the picture. That is not in 9.0.
+
+## Not yet verified on a device
+
+- The top-row tab layout and its drag, the four-column switcher, the long-press header, and the
+  capitalised text on a real page. Please report any page or screen that looks wrong.
+
+## Tests
+
+Page-script suite: **119 checks**, all passing. New: the long-press script (a picture in a link, plain
+text, a video, a press outside the page) and the capitalise script (on, off, twice, code kept as written).
+The unit tests add the address header and the same-site rule.
+
+---
+
 # Omni Browser 8.0 — stronger ad blocking, YTBlock, Chrome zoom, tabs
 
 versionCode **22**, versionName **8.0**, same key, installs over 7.10.

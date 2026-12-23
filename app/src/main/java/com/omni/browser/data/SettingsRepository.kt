@@ -13,6 +13,7 @@ object SettingsRepository {
     var adBlockEnabled: Boolean = true
     var cosmeticFilterEnabled: Boolean = true
     var desktopMode: Boolean = false
+    var capitalizeWords: Boolean = false   // 9.0: capitalise the first letter of every word
     var javascriptEnabled: Boolean = true
     var thirdPartyCookies: Boolean = true
     var autoBackup: Boolean = true
@@ -58,6 +59,7 @@ object SettingsRepository {
             adBlockEnabled = o.optBoolean("adBlockEnabled", adBlockEnabled)
             cosmeticFilterEnabled = o.optBoolean("cosmeticFilterEnabled", cosmeticFilterEnabled)
             desktopMode = o.optBoolean("desktopMode", desktopMode)
+            capitalizeWords = o.optBoolean("capitalizeWords", capitalizeWords)
             javascriptEnabled = o.optBoolean("javascriptEnabled", javascriptEnabled)
             thirdPartyCookies = o.optBoolean("thirdPartyCookies", thirdPartyCookies)
             autoBackup = o.optBoolean("autoBackup", autoBackup)
@@ -97,6 +99,7 @@ object SettingsRepository {
                 put("adBlockEnabled", adBlockEnabled)
                 put("cosmeticFilterEnabled", cosmeticFilterEnabled)
                 put("desktopMode", desktopMode)
+                put("capitalizeWords", capitalizeWords)
                 put("javascriptEnabled", javascriptEnabled)
                 put("thirdPartyCookies", thirdPartyCookies)
                 put("autoBackup", autoBackup)

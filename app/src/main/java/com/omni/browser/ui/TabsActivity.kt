@@ -44,6 +44,9 @@ import com.omni.browser.util.Ui
  */
 private const val PHONE_RATIO = 2.0f
 
+/** 9.0: the switcher grid is always four cards across. */
+private const val SWITCHER_COLUMNS = 4
+
 class TabsActivity : BaseActivity() {
 
     private lateinit var toolbar: MaterialToolbar
@@ -567,14 +570,10 @@ class TabsActivity : BaseActivity() {
     // mosaic of what is inside. 6.1 puts four of those in a row instead of five.
 
     /**
-     * 8.0: a phone screen's shape. Two columns on a phone (three on a wide screen),
-     * and every card is a vertical rectangle about twice as tall as it is wide, like
-     * the screen of a phone. Bigger than the 4-column grid it replaces.
+     * 9.0: four columns on every screen. A card is a quarter of the row, so a tab or a
+     * group is half the size of the 8.0 card (two columns) in both directions.
      */
-    private fun switcherColumns(): Int {
-        val widthDp = resources.displayMetrics.widthPixels / resources.displayMetrics.density
-        return if (widthDp >= 600f) 3 else 2
-    }
+    private fun switcherColumns(): Int = SWITCHER_COLUMNS
 
     private fun cardHeight(): Int {
         val usable = resources.displayMetrics.widthPixels - Ui.dp(this, 8f)

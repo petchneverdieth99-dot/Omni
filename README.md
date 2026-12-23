@@ -1,4 +1,4 @@
-# Omni Browser 8.0
+# Omni Browser 9.0
 
 A small, private Android browser built around three ideas:
 
@@ -12,6 +12,15 @@ A small, private Android browser built around three ideas:
 Package `com.omni.browser` · minSdk 26 · targetSdk 35 · Kotlin + WebView.
 
 ---
+
+## 0. What is new in 9.0 — tabs in the top row, next pages stay put
+
+- **Top row:** tabs outside every group sit in the first row, after the group chips.
+- **Same-site links:** a "next page" link that stays on the site loads in your tab, not a new one.
+- **Long press:** the menu header names the link, picture, video or page you pressed, with its address.
+- **Switcher:** four columns; tabs and groups are half the size of 8.0.
+- **Capitalize every word:** a switch in the right sidebar. Text in pictures is not included.
+- Not yet verified on a device: see RELEASE_NOTES.md.
 
 ## 0. What is new in 8.0 — stronger ad blocking, YTBlock, Chrome zoom, tabs
 

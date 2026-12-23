@@ -290,3 +290,13 @@ launch (`YtBlockExtension`). Zoom changes the viewport layout width (`PageZoom`)
 uses 2/3 columns with phone-shaped cards. The tab strip drag was rewritten (`TabStrip`).
 versionCode 22 / 8.0, tag `v8.0.0`. Page-script suite: **104 checks**. Not compiled in this
 sandbox: CI builds the APKs. Zoom, tab drag and YTBlock are unverified on a device.
+
+## 9.0 — tabs in the top row, next pages stay put, honest long-press, four-up switcher, capitals
+
+Ungrouped tabs are chips in the tab strip's first row (`TabStrip`; the drag works per row). A popup to
+another page of the same site loads in the owner tab (`MainActivity.isSameSitePopup`, `SiteIdentity`).
+Long press asks the page for the element under the finger (`LongPressScript`), with viewport coordinates
+and no scroll offset; the header shows the element's own address. The switcher is four columns
+(`TabsActivity.SWITCHER_COLUMNS`). "Capitalize every word" is a CSS `text-transform` rule
+(`CapitalizeScript`, `SettingsRepository.capitalizeWords`). Text inside pictures is not included.
+versionCode 23 / 9.0, tag `v9.0.0`. Page-script suite: **119 checks**. Unit tests: `SiteIdentityTest`.
