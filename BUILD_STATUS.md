@@ -168,3 +168,10 @@ self-clear for previews, and a rebuilt `ui/TabsActivity.kt` (folder cards with a
 colour flap and mosaic, Chrome-shaped vertical tab cards with a `📁 folder` path line,
 158 dp cells in the same four-column grid). versionCode 12 / 7.1, tag `v7.1.0`.
 Page-script suite: **59 checks** (ten new ones for the page guard).
+
+Green runs: **51382756385** (the feature commit) and **51383755963** (the kebab/menu
+fix). Both passed page-script tests (59/59), `Build APKs` — which runs
+`:app:testDebugUnitTest` (`RuleLogicTest`, `PageZoomTest`, `ExtensionInstallTest`,
+`BlockerRulesTest`) — APK inspection, the R8 keep-check, artifact upload and the
+GitHub release. Assets: `OmniBrowser-7.1-release.apk` **1,779,520 B**,
+`OmniBrowser-7.1-debug.apk` **6,213,458 B**.

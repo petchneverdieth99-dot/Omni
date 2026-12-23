@@ -7,6 +7,17 @@ can no longer leave you on an empty page; and *Tabs & groups* now reads like a f
 explorer — folders and files in a four-column grid of vertical Chrome-shaped tabs.
 versionCode **12**, versionName **7.1**, same key, installs over 7.0.
 
+## Verification
+
+CI runs **51382756385** and **51383755963** are green end to end: the page-script
+suite (**59/59**, ten new checks for the page guard — skip link hidden and taken out
+of the tab order, old editor overlay removed, rule preview mark removed, accent
+outline dropped, the page kept, the stylesheet installed, and the scroll guard
+restoring a teleported offset), `:app:testDebugUnitTest`, `assembleDebug`,
+`assembleRelease` with R8, the R8 keep-check, the APK inspection and the published
+`v7.1.0` release. `OmniBrowser-7.1-release.apk` is **1,779,520 B**, debug
+**6,213,458 B**.
+
 ## 1. Nothing that should not be on the page stays on the page
 
 The blue square with **"Skip to content"** is not Omni's — it is the *site's*
