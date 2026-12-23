@@ -2,6 +2,15 @@
 
 versionCode **14**, versionName **7.3**, same key, installs over 7.2.
 
+## Verification
+
+CI run **51403674064** is green end to end: page-script suite **66/66** (the new
+checks undo an upward jump mid-chapter, leave a downward read alone, and keep the
+"teleport to the top" case), `:app:testDebugUnitTest`, `assembleDebug`,
+`assembleRelease` with R8, the R8 keep-check, the APK inspection and the published
+`v7.3.0` release. `OmniBrowser-7.3-release.apk` is **1,779,352 B**, debug
+**6,213,258 B**.
+
 ## 1. The page bouncing back up while you read (nhentai, hentaiforce)
 
 Three things could move a gallery under your thumb, and all three are handled:

@@ -209,3 +209,9 @@ folder-on-folder; `openInBackgroundLooseTab()` makes "Open in new tab" a backgro
 tab with no folder. versionCode 14 / 7.3, tag `v7.3.0`. Page-script suite:
 **66 checks**.
 
+CI run **51403674064** is green end to end: page-script suite 66/66 (the three new
+reading-position checks included), `:app:testDebugUnitTest`, `assembleDebug`,
+`assembleRelease` with R8, the R8 keep-check, the APK inspection and the published
+release. Assets: `OmniBrowser-7.3-release.apk` **1,779,352 B**,
+`OmniBrowser-7.3-debug.apk` **6,213,258 B**.
+
