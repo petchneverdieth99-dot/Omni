@@ -233,3 +233,11 @@ corner; `TabsActivity` puts the folder ⋮ in the card's top bar with the four
 requested actions and removes the ⋮ in front of the cards. versionCode 15 / 7.4,
 tag `v7.4.0`. Page-script suite: **93 checks**.
 
+CI run **51415414270** is green end to end: page-script suite **93/93**, the unit
+tests, `assembleDebug`, `assembleRelease` with R8, the R8 keep-check, the APK
+inspection and the published `v7.4.0` release. Assets: `OmniBrowser-7.4-release.apk`
+**1,791,800 B**, `OmniBrowser-7.4-debug.apk` **6,236,775 B**.
+
+(The run before it, 51411719890, failed on a Maven Central `429 Too Many Requests`
+while Gradle resolved its plugins — no code was involved; the rerun went green.)
+

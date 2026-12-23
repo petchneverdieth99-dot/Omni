@@ -78,6 +78,11 @@ Loading is now tracked **per tab** (`tabLoading` / `tabProgress`):
 
 ## Verification
 
+CI run **51415414270** is green end to end: page-script suite **93/93**, the unit
+tests, `assembleDebug`, `assembleRelease` with R8, the R8 keep-check, the APK
+inspection and the published `v7.4.0` release. `OmniBrowser-7.4-release.apk` is
+**1,791,800 B**, the debug build **6,236,775 B**.
+
 Page-script suite: **93 checks** (the new ones hide a blocked video, its sidebar
 copy, a blocked Short and a blocked channel card while leaving the clean ones
 visible; take over a blocked watch page, Short page and channel page; prove an
