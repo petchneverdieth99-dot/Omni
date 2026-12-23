@@ -102,7 +102,14 @@ committed key so it installs over 5.0.
 
 ## Verification
 
-- `:app:testDebugUnitTest`, the jsdom page-script suite (**53/53 checks**),
+- CI run 39 (`51328429376`) is **green**: release APK
+  `OmniBrowser-6.0-release.apk` **1,770,540 B**, debug 6,199,690 B, `keep-check.md`
+  every entry `ok`. One earlier 6.0 run went red on two unresolved references in
+  the switcher adapter (the tab holder has no mosaic); the cause is recorded in
+  `BUILD_STATUS.md` and the run was removed after the fix.
+- The jsdom suite grew to **57 checks** and includes "the editor draws nothing
+  inside the page" plus the native-frame geometry calls.
+- `:app:testDebugUnitTest`, the jsdom page-script suite (**57/57 checks**),
   `:app:assembleDebug`/`assembleRelease` with R8, the R8 keep-check and the APK
   inspection run in CI; `keep-check.md` records the result.
 - A Kotlin 2.x front-end pass over all 53 source files reports **no syntax errors**.

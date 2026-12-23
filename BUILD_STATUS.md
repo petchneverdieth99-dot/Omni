@@ -5,11 +5,11 @@ later commit. The workflow runs for those superseded failures were removed from
 the Actions tab so the commit list no longer shows stale red marks; the causes
 and fixes are recorded below so nothing is lost.
 
-Current state: **green** — `:app:testDebugUnitTest`, the jsdom page-script suite,
-`:app:assembleDebug`, `:app:assembleRelease` (R8), the R8 keep-check
+Current state: **green** — `:app:testDebugUnitTest`, the jsdom page-script suite
+(57 checks), `:app:assembleDebug`, `:app:assembleRelease` (R8), the R8 keep-check
 (`keep-check.md`), APK inspection and the release upload all pass on the branch
-tip (latest: 5.0, run 35,
-release [v5.0.0](https://github.com/petchneverdieth99-dot/Omni/releases/tag/v5.0.0)).
+tip (latest: 6.0, run 39,
+release [v6.0.0](https://github.com/petchneverdieth99-dot/Omni/releases/tag/v6.0.0)).
 
 | Commit | What failed | Root cause | Fixed by |
 | --- | --- | --- | --- |
@@ -57,6 +57,11 @@ tab for the same reason as the earlier ones.
 | --- | --- | --- | --- |
 | `4bc857d` 4.1 cyberpunk theme | nothing — first 4.1 run was green | R8 is enabled for the first time, so the workflow gained a keep-check that greps the release `classes.dex` for the entry-point classes and the filter asset | run 30 (`51178716912`) |
 | `8a128f3` 4.1 icon + keep-check | `Check R8 kept the entry points` | the list included `WebPanelHost`, an internal class that R8 is free to rename (only classes the framework instantiates by name must survive) and the step printed nothing, because Actions logs are unreadable from this environment | `bf0eeb5` — the check now lists exactly the framework-instantiated classes, writes `keep-check.md` (committed) and only then fails; run 32 (`51181841970`) is green with every class `ok` |
+
+Release `v6.0.0`: `OmniBrowser-6.0-release.apk` **1,770,540 B** and
+`OmniBrowser-6.0-debug.apk` 6,199,690 B. Run 39 (`51328429376`) is green with every
+keep-check entry `ok`; the one red 6.0 run (`51327842449`) was deleted **after** its
+cause was written in the 6.0 cycle table above.
 
 Release `v5.0.0`: `OmniBrowser-5.0-release.apk` **1,763,668 B** (R8 + resource
 shrinking keep the APK small while 5.0 adds the video downloader, the live preview
