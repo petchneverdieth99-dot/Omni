@@ -44,6 +44,12 @@ with `OmniBrowser-4.0-release.apk` (5,356,553 B) and `OmniBrowser-4.0-debug.apk`
 (6,604,671 B). The superseded red run `51167699808` was removed from the Actions
 tab for the same reason as the earlier ones.
 
+## 5.0 cycle
+
+| Commit | What failed | Root cause | Fixed by |
+| --- | --- | --- | --- |
+| `cdbc76f` feat: Omni Browser 5.0 | `:app:compileDebugKotlin` — 1 error | `MediaSaver.saveFile()` ended with a discarded `openTarget(...) { }` call, so the function had a declared `Result` return type and no return statement (`util/MediaSaver.kt:87 Missing return statement`) | the next 5.0 commit returns `openTarget(...)`; the error was read from the `build-errors.md` the workflow pushes on failure (Actions logs are unreadable from this environment) |
+
 ## 4.1 cycle
 
 | Commit | What failed | Root cause | Fixed by |

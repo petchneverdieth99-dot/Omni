@@ -52,7 +52,7 @@ object MediaSaver {
     private fun saveFile(context: Context, url: String, fileName: String, onProgress: (Int) -> Unit): Result {
         val name = safeName(fileName).let { if (it.contains('.')) it else "$it.mp4" }
         val total = VideoProbe.contentLength(url)
-        openTarget(context, name, mimeOf(name)) { output ->
+        return openTarget(context, name, mimeOf(name)) { output ->
             val connection = (URL(url).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 20_000
                 readTimeout = 60_000
