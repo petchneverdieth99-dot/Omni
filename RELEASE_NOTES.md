@@ -1,3 +1,33 @@
+# Omni Browser 7.7 — no more jump to the top on every other touch
+
+versionCode **18**, versionName **7.7**, same key, installs over 7.6.
+
+## 1. What was happening
+
+The page jumped to the top on every other touch, including a plain tap. The WebView
+asks for focus on each touch-down. When it had lost focus, Chromium restores focus to
+the element that had it and scrolls that element into view. If that element is near
+the top of the page, the page jumps to the top. Alternating touches cause it because
+focus is only lost and regained every other time.
+
+## 2. The fix
+
+- When the WebView loses focus, the page's focused element is blurred. The next focus
+  restore then has nothing to scroll to.
+- The Scroll jump log records upward jumps made with a finger on the screen as well,
+  flagged "a finger was on the screen". Version 7.6 skipped them, which hid this bug.
+
+## Tests
+
+Page-script suite: **101 checks**, all passing. New checks: a touch-driven jump is
+reported and flagged, and releasing focus leaves no element focused.
+
+## Honest limits
+
+The cause was worked out from how the WebView behaves, not reproduced on a phone (the
+sandbox cannot run Android or reach the sites). Please check on the device: scroll and
+tap several times on the reader. If it still jumps, open the Scroll jump log, tap
+Copy, and send the text.
 # Omni Browser 7.6 — a scroll jump log, to find the upward jump on the device
 
 versionCode **17**, versionName **7.6**, same key, installs over 7.5.

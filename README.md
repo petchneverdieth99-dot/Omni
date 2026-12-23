@@ -1,4 +1,4 @@
-# Omni Browser 7.6
+# Omni Browser 7.7
 
 A small, private Android browser built around three ideas:
 
@@ -20,7 +20,15 @@ Package `com.omni.browser` · minSdk 26 · targetSdk 35 · Kotlin + WebView.
   before it. Reproduce the jump, open the log, tap **Copy**. Kept in memory only.
 - The recorder only observes; it never scrolls or changes the page.
 
-## 0.1 What is new in 7.5 — the scroll loop is gone
+## 0. What is new in 7.7 — the focus that made the page jump
+
+- **The page no longer jumps to the top on every other touch.** The WebView asks for
+  focus on each touch. When it had lost focus, Chromium gave focus back to the element
+  that had it and scrolled that element into view; near the top of the page that is
+  a jump to the top. The page's focused element is now released whenever the WebView
+  loses focus, so the regain has nothing to scroll to.
+- **The Scroll jump log records touch-driven jumps too**, marked "a finger was on the
+  screen". Last release it skipped them, which hid this bug.
 
 - **The page keeps its own scroll position.** Since 7.1 a "scroll guard" pulled the
   page back whenever it moved up without a finger on it. On nhentai and hentaiforce
@@ -33,7 +41,7 @@ Package `com.omni.browser` · minSdk 26 · targetSdk 35 · Kotlin + WebView.
 - **Lighter page guard.** Its rescans run at most once per 700 ms while a page is
   busy, and never read the full text of big containers.
 
-## 0.2 What is new in 7.4 — round panels, YouTube that forgets, Chrome zoom
+## 0.1 What is new in 7.4 — round panels, YouTube that forgets, Chrome zoom
 
 - **Round corners everywhere**: both sidebars are inset cards, the find bar floats,
   and every sheet, dialog and bottom sheet uses the same 22 dp radius.
@@ -49,7 +57,7 @@ Package `com.omni.browser` · minSdk 26 · targetSdk 35 · Kotlin + WebView.
   card's top bar with exactly four actions (add tab, colour, name, lock); the ⋮ in
   front of a card is gone.
 
-## 0.3 What is new in 7.3 — a page that stays where you put it
+## 0.2 What is new in 7.3 — a page that stays where you put it
 
 - **No more bounce while reading** (nhentai, hentaiforce): the reading-position
   guard now undoes an upward teleport anywhere in the page, the root no longer
@@ -62,7 +70,7 @@ Package `com.omni.browser` · minSdk 26 · targetSdk 35 · Kotlin + WebView.
 - **Dragging inside a folder** re-orders in all eight directions and never says
   "already in that group" again.
 
-## 0.4 What is new in 7.2 — no square on the logo, home stays home, clickadu closed
+## 0.3 What is new in 7.2 — no square on the logo, home stays home, clickadu closed
 
 - **The square on the site logo is gone.** It was the WebView's focus ring on the
   link you just activated; links and buttons no longer draw one, and a tapped link
@@ -76,7 +84,7 @@ Package `com.omni.browser` · minSdk 26 · targetSdk 35 · Kotlin + WebView.
 - **Dragging inside a folder works:** ⠿ handle, whole-order write on drop, and
   *Move earlier* / *Move later* in the tab menu.
 
-## 0.1 What is new in 7.1 — a quiet page, a pin in the sidebar, a file-explorer grid
+## 0.4 What is new in 7.1 — a quiet page, a pin in the sidebar, a file-explorer grid
 
 - **The blue "Skip to content" square, the coloured frames and the jump to the top
   are gone.** `browser/PageGuard.kt` hides every site skip link, keeps the blue focus
@@ -91,7 +99,7 @@ Package `com.omni.browser` · minSdk 26 · targetSdk 35 · Kotlin + WebView.
   and files (Chrome-shaped vertical tabs with a `📁 Group` / `📄 no folder` path line)
   in a four-column grid.
 
-## 0.1 What is new in 7.0 — store extensions, pinned tabs, no ad tabs
+## 0.5 What is new in 7.0 — store extensions, pinned tabs, no ad tabs
 
 - **Chrome Web Store inside Omni** (Extensions → *Chrome Web Store*, or *Install
   from link*): browse the store with a desktop user agent, and install the
@@ -109,7 +117,7 @@ Package `com.omni.browser` · minSdk 26 · targetSdk 35 · Kotlin + WebView.
   inline accent-coloured outlines.
 - **Zoom scales the body, not `<html>`** — a page keeps its own scroll container.
 
-## 0.1 What is new in 6.2 — bug fixes and a real zoom
+## 0.6 What is new in 6.2 — bug fixes and a real zoom
 
 - **The orange box in the corner is deleted.** The page-element editor
   (`ElementEditor`, `ElementFrameOverlay`, `EditorScript`, `PickerScript`) is gone
@@ -126,7 +134,7 @@ Package `com.omni.browser` · minSdk 26 · targetSdk 35 · Kotlin + WebView.
 - **"Preview page" shows the whole page**: the sheet has an exact height, so the
   WebView below the header is no longer given zero pixels.
 
-## 0.1 What is new in 6.1 — the Chrome look
+## 0.7 What is new in 6.1 — the Chrome look
 
 - **The long-press menu is Chrome's bottom sheet**: drag handle, site icon, the
   pressed text + address in the header, ✕ in the corner, and grouped icon rows
@@ -151,7 +159,7 @@ Package `com.omni.browser` · minSdk 26 · targetSdk 35 · Kotlin + WebView.
 - **Preview Page** opens as a tall, scrollable sheet with favicon/title/domain,
   expand-into-the-originating-group and ✕.
 
-## 0.1 What is new in 5.0
+## 0.8 What is new in 5.0
 
 - **Fixes that matter on a phone**: long pages no longer jump back to the top, the
   stray blue square in the page corner is gone, and the start page no longer pops
@@ -171,7 +179,7 @@ Package `com.omni.browser` · minSdk 26 · targetSdk 35 · Kotlin + WebView.
   no more "open and switch", and a live **Preview Page** sheet that can be
   promoted into the group it came from.
 
-## 0.2 What is new in 4.1
+## 0.9 What is new in 4.1
 
 - **Cyberpunk 2077 theme**: Night City blacks, neon yellow / cyan / magenta, a
   monospaced brand type and 1 dp neon hairlines on every card, chip and row. The
@@ -184,7 +192,7 @@ Package `com.omni.browser` · minSdk 26 · targetSdk 35 · Kotlin + WebView.
   translation never touches a dead WebView, tab reordering can no longer hit an
   empty range, and forced-redirect blocking has a trusted sign-in allow list.
 
-## 0.1 What is new in 4.0
+## 0.10 What is new in 4.0
 
 - **Bot checks pass.** A document-start shim gives the WebView the Chrome
   properties Cloudflare Turnstile, reCAPTCHA and hCaptcha look for.

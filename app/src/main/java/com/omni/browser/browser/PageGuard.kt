@@ -25,6 +25,27 @@ package com.omni.browser.browser
  */
 object PageGuard {
 
+    /**
+     * 7.7: releases the page's focused element when the WebView loses focus.
+     *
+     * When the WebView takes focus again (every touch asks for it), Chromium
+     * restores focus to the element that had it and scrolls that element into view.
+     * If that element sits near the top of the page, the page jumps back to the top
+     * — on every other touch. Blurring it while the WebView is unfocused means the
+     * restore has nothing to scroll to.
+     */
+    val RELEASE_FOCUS: String = """
+(function () {
+  try {
+    var active = document.activeElement;
+    if (active && active !== document.body && active !== document.documentElement &&
+        typeof active.blur === 'function') {
+      active.blur();
+    }
+  } catch (e) { }
+})();
+"""
+
     val SCRIPT: String = """
 (function () {
   try {
@@ -225,8 +246,8 @@ object PageGuard {
 
     // ----------------------------------------------------- scroll jump recorder
     //
-    // 7.6: this only observes. When the page moves up by itself (a large upward
-    // scroll that no finger caused, right after a downward one), the DOM changes
+    // 7.6: this only observes. When the page moves up (a large upward scroll right
+    // after a downward one — with or without a finger on it), the DOM changes
     // of the last two seconds are sent to the app's "Scroll jump log". Nothing on
     // the page is changed here.
     if (!window.__omniJumpRec) {
@@ -293,7 +314,6 @@ object PageGuard {
           jumpDy = dy;
           // a jump: a big upward step, right after the page was moving down, with no finger
           if (dy > -150 || prevDy < -10) { return; }
-          if (now - jumpTouch < 700) { return; }
           jumpSent = jumpSent.filter(function (t) { return now - t < 60000; });
           if (jumpSent.length >= 30) { return; }
           jumpSent.push(now);
@@ -306,6 +326,7 @@ object PageGuard {
             to: y,
             dy: dy,
             touchAgoMs: now - jumpTouch,
+            touched: now - jumpTouch < 700,
             activeEl: jumpDescribe(document.activeElement),
             docHeight: document.documentElement ? document.documentElement.scrollHeight : 0,
             viewport: window.innerHeight,

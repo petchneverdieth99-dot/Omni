@@ -257,3 +257,9 @@ the DOM changes of the two seconds before them. The right sidebar's "Scroll jump
 shows, copies and clears the in-memory reports. versionCode 17 / 7.6, tag `v7.6.0`.
 Page-script suite: **98 checks**.
 
+## 7.7 — no jump to the top on every other touch
+
+The WebView releases the page's focused element when it loses focus, so Chromium's
+focus restore has nothing to scroll to. The Scroll jump log now also records
+touch-driven jumps. versionCode 18 / 7.7, tag `v7.7.0`. Page-script suite: **101 checks**.
+

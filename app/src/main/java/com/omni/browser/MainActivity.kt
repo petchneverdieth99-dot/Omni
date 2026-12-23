@@ -1893,7 +1893,7 @@ class MainActivity : BaseActivity() {
 
     private fun showAbout() {
         val version = try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "7.6"
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "7.7"
         } catch (t: Throwable) {
             "2.0"
         }
@@ -2137,6 +2137,17 @@ class MainActivity : BaseActivity() {
                 }
             }
             false
+        }
+        // 7.7: when the WebView loses focus, the page's focused element is released too,
+        // so the next focus restore has nothing to scroll to (see PageGuard.RELEASE_FOCUS).
+        view.setOnFocusChangeListener { _, hasFocus ->
+            if (!hasFocus) {
+                try {
+                    view.evaluateJavascript(PageGuard.RELEASE_FOCUS, null)
+                } catch (t: Throwable) {
+                    // the tab is gone
+                }
+            }
         }
         attachStealth(view)
         attachBridge(view)

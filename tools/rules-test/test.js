@@ -599,6 +599,7 @@ new Promise((resolve) => {
     Object.defineProperty(w, 'pageYOffset', { configurable: true, get: () => y });
     Object.defineProperty(w, 'scrollY', { configurable: true, get: () => y });
     w.eval(rawString(JUMP_KT, 'val SCRIPT: String ='));
+    const RELEASE_FOCUS_SRC = rawString(JUMP_KT, 'val RELEASE_FOCUS: String =');
     const fire = () => w.dispatchEvent(new w.Event('scroll'));
     y = 2400; fire();                                   // the reader moves down
     setTimeout(() => {
@@ -617,7 +618,19 @@ new Promise((resolve) => {
           w.dispatchEvent(new w.Event('touchstart'));     // and a finger is on the screen
           y = 1200; fire();
           setTimeout(() => {
-            check('a jump made with a finger on the screen is not reported', sent.length === 1, sent.length);
+            check('a jump made with a finger on the screen is reported too', sent.length === 2, sent.length);
+            const touched = sent.length === 2 ? JSON.parse(sent[1]) : {};
+            check('and it is flagged as touch-driven', touched.touched === true, touched.touched);
+            // 7.7: releasing the page's focus leaves nothing for a focus restore to scroll to
+            const top = w.document.createElement('a');
+            top.href = '#top';
+            top.textContent = 'logo';
+            w.document.body.insertBefore(top, w.document.body.firstChild);
+            top.focus();
+            check('the logo has focus before the WebView loses it', w.document.activeElement === top);
+            w.eval(RELEASE_FOCUS_SRC);
+            check('releasing focus leaves no element focused', w.document.activeElement === w.document.body,
+              w.document.activeElement && w.document.activeElement.tagName);
             resolve();
           }, 30);
         }, 30);
