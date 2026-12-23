@@ -27,6 +27,7 @@ object PageGuard {
 
     /**
      * 7.7: releases the page's focused element when the WebView loses focus.
+     * (Kept, but 7.8 shows the page re-focuses its logo itself, so see the focus hold below.)
      *
      * When the WebView takes focus again (every touch asks for it), Chromium
      * restores focus to the element that had it and scrolls that element into view.
@@ -243,6 +244,28 @@ object PageGuard {
     // the guard "corrected" a move the reader never made, the site reacted to the
     // correction, and the page went down, up, down, up on every scroll. The page
     // keeps its own scroll position, exactly as in Chrome.
+
+    // ------------------------------------------------ focus never jumps the page
+    //
+    // 7.8: the scroll-jump log showed the same thing every time. A few milliseconds
+    // after a touch, the page focused the site's logo link (a.navbar-brand, at the
+    // top of the document), and the page jumped to the top with it. A focus call
+    // scrolls the element into view. Focus on an element that is entirely above
+    // the viewport is never wanted to scroll the reader, so it is taken without the
+    // scroll. Focus itself still moves, exactly as before; only the scroll is held.
+    if (!window.__omniFocusHold && window.HTMLElement && HTMLElement.prototype.focus) {
+      window.__omniFocusHold = true;
+      var nativeFocus = HTMLElement.prototype.focus;
+      HTMLElement.prototype.focus = function (options) {
+        try {
+          var box = this.getBoundingClientRect();
+          if (box.bottom < 0 && !(options && options.preventScroll)) {
+            options = Object.assign({}, options || {}, { preventScroll: true });
+          }
+        } catch (e) { }
+        return nativeFocus.call(this, options);
+      };
+    }
 
     // ----------------------------------------------------- scroll jump recorder
     //

@@ -263,3 +263,8 @@ The WebView releases the page's focused element when it loses focus, so Chromium
 focus restore has nothing to scroll to. The Scroll jump log now also records
 touch-driven jumps. versionCode 18 / 7.7, tag `v7.7.0`. Page-script suite: **101 checks**.
 
+## 7.8 — focus no longer scrolls the page up
+
+The page focused its logo link (above the reader) after every touch, and the focus call
+scrolled the page to the top. A focus call on an element entirely above the viewport is
+now taken without the scroll. versionCode 19 / 7.8, tag `v7.8.0`. Page-script suite: **104 checks**.

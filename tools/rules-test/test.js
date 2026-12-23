@@ -637,6 +637,35 @@ new Promise((resolve) => {
       }, 30);
     }, 30);
   })).then(() => {
+  // 7.8: focus on an element above the reader is taken without the scroll
+  return new Promise((resolve) => {
+    console.log('7.8: focus does not jump the page');
+    const JUMP_KT = path.join(ROOT, 'app/src/main/java/com/omni/browser/browser/PageGuard.kt');
+    const dom = new JSDOM(
+      '<!doctype html><html><body><a id="brand" href="/">logo</a><a id="thumb" href="/g/1/">read</a></body></html>',
+      { url: 'https://nhentai.example/g/1/', runScripts: 'outside-only', pretendToBeVisual: true }
+    );
+    const w = dom.window;
+    // a stand-in for the browser's own focus(): records the options it was given
+    const seen = [];
+    w.HTMLElement.prototype.focus = function (options) { seen.push(options); };
+    const brand = w.document.getElementById('brand');
+    const thumb = w.document.getElementById('thumb');
+    brand.getBoundingClientRect = () => ({ top: -4040, bottom: -3980, height: 60 });  // the logo, far above the reader
+    thumb.getBoundingClientRect = () => ({ top: 300, bottom: 340, height: 40 });       // a link on screen
+    w.eval(rawString(JUMP_KT, 'val SCRIPT: String ='));
+    brand.focus();
+    check('focus on the logo, above the reader, is taken without a scroll',
+      seen.length === 1 && seen[0] && seen[0].preventScroll === true, JSON.stringify(seen[0]));
+    thumb.focus();
+    check('focus on a link on screen keeps the browser\'s own behaviour',
+      seen.length === 2 && seen[1] === undefined, JSON.stringify(seen[1]));
+    brand.focus({ preventScroll: false });
+    check('the logo above the reader is held even when a caller asks for a scroll',
+      seen.length === 3 && seen[2].preventScroll === true, JSON.stringify(seen[2]));
+    resolve();
+  });
+}).then(() => {
   console.log('');
   console.log((failures === 0 ? 'ALL ' + checks + ' CHECKS PASSED' : failures + ' of ' + checks + ' CHECKS FAILED'));
   process.exit(failures === 0 ? 0 : 1);

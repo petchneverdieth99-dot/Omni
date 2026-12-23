@@ -1,4 +1,4 @@
-# Omni Browser 7.7
+# Omni Browser 7.8
 
 A small, private Android browser built around three ideas:
 
@@ -12,6 +12,15 @@ A small, private Android browser built around three ideas:
 Package `com.omni.browser` · minSdk 26 · targetSdk 35 · Kotlin + WebView.
 
 ---
+
+## 0. What is new in 7.8 — focus no longer scrolls the page up
+
+- **The jump to the top is fixed at its source.** The scroll-jump log showed the page
+  focusing the site's logo link (`a.navbar-brand`, at the top of the document) a few
+  milliseconds after every touch, and the page jumping to the top with it. A focus
+  call on an element above the reader is now taken without the scroll. Focus itself
+  still moves; nothing else changes.
+- Nothing scrolls the page itself. Gallery scrolling is untouched.
 
 ## 0. What is new in 7.7 — the focus that made the page jump
 

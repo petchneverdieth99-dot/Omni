@@ -1,3 +1,32 @@
+# Omni Browser 7.8 — focus no longer scrolls the page up
+
+versionCode **19**, versionName **7.8**, same key, installs over 7.7.
+
+## 1. What the scroll-jump log showed (7.7 build, hentaiforce.net)
+
+Every jump was recorded while `a.navbar-brand` (the site logo, at the top of the document)
+was the focused element. The page went to position 0 a few milliseconds after a touch,
+on alternate touches. The page's own script was focusing the logo; a focus call scrolls
+the element into view. Blurring the page on WebView focus loss (7.7) did not stop the
+page from focusing the logo again.
+
+## 2. The fix
+
+- A focus call on an element that is entirely above the viewport is taken without the
+  scroll (`preventScroll`). Focus still moves; only the scroll is held.
+- Focus on an element that is on screen behaves as before.
+- No script scrolls the page. Gallery scrolling is untouched.
+
+## Tests
+
+Page-script suite: **104 checks**, all passing. New: a focus call on the logo above the
+reader is taken without a scroll; a link on screen keeps the browser's own behaviour.
+
+## Honest limits
+
+This was verified from the log and in jsdom, which cannot scroll. The sandbox cannot run
+Android or reach the sites. If it still jumps, open the Scroll jump log, tap Copy, and send
+the text: the entries will show whether the jump still follows a focus.
 # Omni Browser 7.7 — no more jump to the top on every other touch
 
 versionCode **18**, versionName **7.7**, same key, installs over 7.6.
