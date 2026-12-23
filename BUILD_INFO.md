@@ -1,8 +1,8 @@
 # Omni APK build info
 
-- commit: `a80f01e086330711c37de7d1ee340bb3e6c135b1`
-- run: #49
-- built: Wed Dec 23 15:42:23 UTC 2026
+- commit: `2384b3fe46fda3432d3d38b55e35a291d4f25201`
+- run: #50
+- built: Wed Dec 23 15:49:21 UTC 2026
 - apk size: 1.7M
 
 ## Signature
@@ -48,9 +48,9 @@ Archive:  app/build/outputs/apk/release/app-release.apk
 ---------  ---------- -----   ----
        56  1981-01-01 01:01   META-INF/com/android/build/gradle/app-metadata.properties
       120  1981-01-01 01:01   META-INF/version-control-info.textproto
-     1972  1981-01-01 01:01   assets/dexopt/baseline.prof
+     1722  1981-01-01 01:01   assets/dexopt/baseline.prof
       270  1981-01-01 01:01   assets/dexopt/baseline.profm
-  1883392  1981-01-01 01:01   classes.dex
+  1885024  1981-01-01 01:01   classes.dex
      7130  1981-01-01 01:01   assets/filters/omni-base.txt
       928  1981-01-01 01:01   kotlin/annotation/annotation.kotlin_builtins
      3685  1981-01-01 01:01   kotlin/collections/collections.kotlin_builtins
