@@ -1,8 +1,8 @@
 # Omni APK build info
 
-- commit: `e357ace757a6e714bc9f980636b42d5009680998`
-- run: #41
-- built: Wed Dec 23 12:24:16 UTC 2026
+- commit: `bc0500ca155d57856494f496fa00a07d7f729d7c`
+- run: #44
+- built: Wed Dec 23 13:08:36 UTC 2026
 - apk size: 1.7M
 
 ## Signature
@@ -28,7 +28,7 @@ V2 Signer: public key MD5 digest: 4a09eba056c054415a91c3b6530f69c9
 ```
 ## Package
 ```
-package: name='com.omni.browser' versionCode='8' versionName='6.0' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
+package: name='com.omni.browser' versionCode='9' versionName='6.1' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
 minSdkVersion:'26'
 targetSdkVersion:'35'
 uses-permission: name='android.permission.INTERNET'
@@ -48,9 +48,9 @@ Archive:  app/build/outputs/apk/release/app-release.apk
 ---------  ---------- -----   ----
        56  1981-01-01 01:01   META-INF/com/android/build/gradle/app-metadata.properties
       120  1981-01-01 01:01   META-INF/version-control-info.textproto
-     1974  1981-01-01 01:01   assets/dexopt/baseline.prof
-      264  1981-01-01 01:01   assets/dexopt/baseline.profm
-  1875088  1981-01-01 01:01   classes.dex
+     1968  1981-01-01 01:01   assets/dexopt/baseline.prof
+      263  1981-01-01 01:01   assets/dexopt/baseline.profm
+  1880788  1981-01-01 01:01   classes.dex
      6167  1981-01-01 01:01   assets/filters/omni-base.txt
       928  1981-01-01 01:01   kotlin/annotation/annotation.kotlin_builtins
      3685  1981-01-01 01:01   kotlin/collections/collections.kotlin_builtins
