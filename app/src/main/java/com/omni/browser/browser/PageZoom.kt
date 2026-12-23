@@ -28,6 +28,46 @@ object PageZoom {
     fun clamp(percent: Int): Int = percent.coerceIn(MIN, MAX)
 
     /**
+     * 7.4: Chrome's own zoom ladder.
+     *
+     * Chrome does not move in fixed steps: pressing + from 100 % gives 110 %, from
+     * 110 % gives 125 %, from 125 % gives 150 %, and going down walks the same
+     * ladder backwards (150 → 125 → 110 → 100 → 90 → 80 → 75 → 67 → 50 …). Using
+     * the identical list is what makes "Zoom" in Omni feel like Chrome's.
+     */
+    val LEVELS = intArrayOf(
+        25, 33, 40, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500
+    )
+
+    /** The next level up from [percent] (Chrome clamps at 500 %). */
+    fun zoomIn(percent: Int): Int {
+        val current = clamp(percent)
+        for (level in LEVELS) {
+            if (level > current) return level
+        }
+        return MAX
+    }
+
+    /** The next level down from [percent] (Chrome stops at 25 %). */
+    fun zoomOut(percent: Int): Int {
+        val current = clamp(percent)
+        for (index in LEVELS.indices.reversed()) {
+            if (LEVELS[index] < current) return LEVELS[index]
+        }
+        return MIN
+    }
+
+    /** A value that is not on the ladder snaps to the level at or below it. */
+    fun snap(percent: Int): Int {
+        val current = clamp(percent)
+        var best = LEVELS[0]
+        for (level in LEVELS) {
+            if (level <= current) best = level
+        }
+        return best
+    }
+
+    /**
      * Zoom by [percent] (25..500). [percent] 100 removes the zoom entirely.
      *
      * The generated JavaScript never contains a `$`, so it survives Kotlin raw

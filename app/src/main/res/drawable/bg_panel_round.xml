@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 7.4: the sidebar panels are cards: every corner rounded, nothing square. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@color/omni_panel" />
+    <corners android:radius="22dp" />
+</shape>

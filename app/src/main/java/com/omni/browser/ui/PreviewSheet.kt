@@ -40,8 +40,10 @@ class PreviewSheet(
 
         val root = LinearLayout(activity)
         root.orientation = LinearLayout.VERTICAL
-        root.setBackgroundColor(
-            if (ThemeManager.isNight()) 0xFF14171E.toInt() else Color.WHITE
+        Ui.roundPanel(
+            root,
+            activity,
+            fill = if (ThemeManager.isNight()) 0xFF14171E.toInt() else Color.WHITE
         )
 
         val header = LinearLayout(activity)

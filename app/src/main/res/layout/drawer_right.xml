@@ -3,7 +3,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="@color/omni_panel"
+    android:background="@drawable/bg_panel_round"
     android:fitsSystemWindows="true">
 
     <LinearLayout
@@ -82,6 +82,11 @@
                 style="@style/DrawerRow"
                 android:id="@+id/btnPinPanel"
                 android:text="📌   Pin this page to a web panel" />
+
+            <TextView
+                style="@style/DrawerRow"
+                android:id="@+id/btnYouTubeBlocked"
+                android:text="⛔   Blocked on YouTube" />
 
             <TextView
                 style="@style/DrawerRow"

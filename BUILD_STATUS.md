@@ -215,3 +215,21 @@ reading-position checks included), `:app:testDebugUnitTest`, `assembleDebug`,
 release. Assets: `OmniBrowser-7.3-release.apk` **1,779,352 B**,
 `OmniBrowser-7.3-debug.apk` **6,213,258 B**.
 
+## 7.4 — round panels, the YouTube blocklist, Chrome zoom, per-tab progress, one ＋
+
+`Ui.roundPanel()` / `Ui.panelShape()` give every panel the same 22 dp shape and the
+theme's `Shape.Omni.Panel` does the same for dialogs and bottom sheets; the drawers
+are inset cards (`bg_panel_round`). `data/YouTubeBlocks.kt` is the permanent
+blocklist (`youtube_blocks.json`, four types, URL parsing for watch/shorts/channel/
+playlist, single and bulk undo) and `browser/YouTubeBlockScript.kt` is the page half
+(feed scrubbing with a MutationObserver, `yt-navigate-finish`, a takeover panel with
+an `omni://unblock?key=…` Undo, player hidden and media paused). `Panels.youtubeBlocked`
+is the right-sidebar list with search, selection and Undo all, reachable from
+`⛔ Blocked on YouTube (N)` and from the link long-press menu. `PageZoom.LEVELS`
+implements Chrome's ladder with `zoomIn`/`zoomOut`, and `Panels.zoom` is the
+`− % +` control. Loading state moved to `tabLoading`/`tabProgress` with
+`paintProgress(tabId)`. `TabStripView` pins the new-tab ＋ in the top bar's right
+corner; `TabsActivity` puts the folder ⋮ in the card's top bar with the four
+requested actions and removes the ⋮ in front of the cards. versionCode 15 / 7.4,
+tag `v7.4.0`. Page-script suite: **89 checks**.
+

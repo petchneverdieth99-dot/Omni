@@ -1,3 +1,89 @@
+# Omni Browser 7.4 — every panel round, YouTube that forgets, Chrome zoom, per-tab progress, one ＋ on the right
+
+versionCode **15**, versionName **7.4**, same key, installs over 7.3.
+
+## 1. Every panel has round corners
+
+There is one radius in Omni now — 22 dp — and every panel wears it:
+
+- the **left and right sidebars** are cards inset 6 dp from the edge, round on all
+  four sides, instead of full-height rectangles;
+- the **find-on-page bar** floats as a rounded strip;
+- every **sheet** built by the panel system (bookmarks, history, downloads, videos,
+  translate, extensions, store, zoom, the link long-press menu, the page preview,
+  the live preview, the YouTube blocklist) paints its own rounded background and
+  clips its content to the corners (`Ui.roundPanel`);
+- **dialogs and bottom sheets** get the same shape from the theme
+  (`Shape.Omni.Panel`), so Material's 28 dp default cannot leak a different corner
+  into one screen;
+- the tab and folder cards keep Chrome's 12 dp, the tab-bar strip its own 9 dp.
+
+## 2. YouTube can forget anything — permanently (the YTBlock job)
+
+A blocklist of its own, in the right sidebar:
+
+- **Block** a video, a Short, a channel or a playlist — from a long-press on any
+  YouTube link (the long-press menu grew a **YouTube** section), from the page you
+  are on, or by pasting a link into the panel.
+- **Nothing comes back.** On a blocked `/watch?v=`, `/shorts/`, channel page or
+  playlist the player is hidden before it can paint, every `<video>` is paused and
+  muted, and an Omni panel explains what was blocked and offers **Undo**.
+- **The feed is scrubbed**: every card that links to a blocked id is hidden — home
+  shelves, search results, the recommendation sidebar, Shorts reels, channel rows
+  and the guide's channel entries. A MutationObserver keeps it clean while YouTube
+  streams more content in, and `yt-navigate-finish` re-runs it on every in-place
+  navigation.
+- **The list, on the right**: `⛔ Blocked on YouTube (N)` opens the panel with a
+  search field, a line per blocked item, **↺** to undo one (or long-press), a
+  **checkbox** per line for **bulk undo of the ones you picked**, and **Undo all**.
+  Blocks never expire on their own.
+- The list is JSON in the app's private files (`youtube_blocks.json`), so it
+  survives restarts, and it is rebuilt into the page script on every YouTube load.
+
+## 3. Zoom, the way Chrome does it
+
+`−  100%  +` in a Chrome-shaped control on the toolbar:
+
+- **−** and **+** walk Chrome's own ladder — 25 · 33 · 40 · 50 · 67 · 75 · 80 · 90 ·
+  **100** · 110 · 125 · 150 · 175 · 200 · 250 · 300 · 400 · 500 — never an
+  arbitrary number;
+- tapping the percentage resets **this site** to 100 %, as does long-pressing the
+  toolbar button;
+- the level is **remembered per website**, applies to the whole page (text, images,
+  players) and takes effect without a reload — and the toolbar button always shows
+  the level of the site you are on.
+
+## 4. Progress belongs to a tab, not to the window
+
+Loading is now tracked **per tab** (`tabLoading` / `tabProgress`):
+
+- a page that is half way through loading in another tab can no longer paint its
+  progress bar (or leave the ✕ on the reload button) in the tab you switched to;
+- coming back to a tab that is still loading shows **its** progress, and coming back
+  to a finished one shows a clean bar and ⟳;
+- closing a tab forgets its progress, so nothing stale can be repainted later.
+
+## 5. One ＋ on the right, and a folder menu where it belongs
+
+- The **new-tab button moved to the right end of the top bar**, opposite the groups,
+  pinned outside the scrolling row: it never scrolls away. A long press on it makes
+  a new folder (the old ＋ inside the group row is gone, so there is exactly one ＋).
+- In **Tabs & Groups**, the folder's ⋮ moved **into the card's own top bar, top-right**
+  and is now the four folder actions: **1 Add new tab · 2 Change folder color ·
+  3 Change folder name · 4 Lock folder** (or Unlock). "More…" still reaches the
+  long-press menu (open the folder, close everything inside).
+- The ⋮ that floated **in front of** a tab card is gone: the ⠿ in its tab bar is the
+  tab's menu and a long-press anywhere on the card still starts the drag, so nothing
+  covers the preview.
+
+## Verification
+
+Page-script suite: **89 checks** (the new ones hide a blocked video, its sidebar
+copy, a blocked Short and a blocked channel card while leaving the clean ones
+visible; take over a blocked watch page, Short page and channel page; prove an
+unblocked page is untouched; hide a card that arrives later through the
+MutationObserver; and check that the zoom ladder is exactly Chrome's).
+
 # Omni Browser 7.3 — no scroll snap-back, pinned pages stay out of sight, Chrome cards, a real drop inside a folder
 
 versionCode **14**, versionName **7.3**, same key, installs over 7.2.

@@ -28,12 +28,26 @@
         <item name="colorSurface">@color/omni_panel</item>
         <item name="colorPrimary">@color/omni_primary</item>
         <item name="colorOnSurface">@color/omni_on_chrome</item>
+        <!-- 7.4: no square panel anywhere, dialogs included. -->
+        <item name="shapeAppearanceOverlay">@style/Shape.Omni.Panel</item>
     </style>
 
     <style name="Theme.Omni.BottomSheet" parent="ThemeOverlay.Material3.BottomSheetDialog">
         <item name="colorSurface">@color/omni_panel</item>
         <item name="colorOnSurface">@color/omni_on_chrome</item>
         <item name="colorPrimary">@color/omni_primary</item>
+        <item name="bottomSheetStyle">@style/Widget.Omni.BottomSheet</item>
+    </style>
+
+    <!-- 7.4: one corner radius for every panel, sheet and dialog. -->
+    <style name="Shape.Omni.Panel" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">22dp</item>
+    </style>
+
+    <style name="Widget.Omni.BottomSheet" parent="Widget.Material3.BottomSheet.Modal">
+        <item name="shapeAppearanceOverlay">@style/Shape.Omni.Panel</item>
+        <item name="backgroundTint">@color/omni_panel</item>
     </style>
 
     <!-- Neon accents. The legacy names keep working so stored settings are valid. -->

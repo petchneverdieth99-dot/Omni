@@ -66,7 +66,7 @@ class StoreActivity : BaseActivity() {
 
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
-        root.setBackgroundColor(ThemeManager.panel())
+        Ui.roundPanel(root, this)
 
         // ---- toolbar: close · back · address · reload
         val bar = LinearLayout(this)

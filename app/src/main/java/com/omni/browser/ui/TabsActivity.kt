@@ -362,13 +362,77 @@ class TabsActivity : BaseActivity() {
         }
     }
 
+    /**
+     * 7.4: the folder's ⋮ is the four actions that belong to a folder.
+     *
+     *   1. add a tab to it, 2. change its colour, 3. change its name, 4. lock it.
+     *
+     * The rest of the folder's actions (open it, close everything inside, move its
+     * tabs out) stay on a long-press of the card, so the menu itself is exactly the
+     * four things asked for and nothing else.
+     */
     private fun showGroupMenu(group: TabGroup) {
+        val options = arrayListOf(
+            "＋   Add new tab",
+            "🎨   Change folder color",
+            "✎   Change folder name",
+            if (group.locked) "🔓   Unlock folder" else "🔒   Lock folder"
+        )
+        MaterialAlertDialogBuilder(this)
+            .setTitle("📁  " + group.name)
+            .setItems(options.toTypedArray()) { _, which ->
+                when (which) {
+                    0 -> addTabTo(group)
+                    1 -> Ui.pickColor(this, group.color) { color ->
+                        val error = TabsRepository.setGroupColor(group.id, color)
+                        if (error != null) {
+                            Ui.toast(this, error)
+                        } else {
+                            ChangeBus.tabsChanged()
+                            reload()
+                            Ui.toast(this, "“" + group.name + "” is now " + Ui.colorName(color))
+                        }
+                    }
+                    2 -> Ui.input(this, "Change folder name", group.name, "Folder name") { name ->
+                        if (name.isBlank()) {
+                            Ui.toast(this, "A folder needs a name")
+                        } else {
+                            val error = TabsRepository.renameGroup(group.id, name)
+                            if (error != null) Ui.toast(this, error) else {
+                                ChangeBus.tabsChanged()
+                                reload()
+                            }
+                        }
+                    }
+                    else -> {
+                        val error = TabsRepository.setGroupLocked(group.id, !group.locked)
+                        if (error != null) {
+                            Ui.toast(this, error)
+                        } else {
+                            ChangeBus.tabsChanged()
+                            reload()
+                            Ui.toast(
+                                this,
+                                if (!group.locked) "“" + group.name + "” is locked"
+                                else "“" + group.name + "” is unlocked"
+                            )
+                        }
+                    }
+                }
+            }
+            .setNeutralButton("More…") { _, _ -> showGroupMenuFull(group) }
+            .show()
+    }
+
+    /** Everything a folder can do — long-press a folder card to reach it. */
+    private fun showGroupMenuFull(group: TabGroup) {
         val options = arrayListOf(
             "Open folder",
             "Add a tab here",
             "Add a tab outside any folder",
             if (group.locked) "Unlock folder" else "Lock folder",
             "Rename folder",
+            "Change folder color",
             "Close every tab in this folder"
         )
         MaterialAlertDialogBuilder(this)
@@ -389,9 +453,13 @@ class TabsActivity : BaseActivity() {
                         val error = TabsRepository.renameGroup(group.id, name)
                         if (error != null) Ui.toast(this, error) else reload()
                     }
+                    5 -> Ui.pickColor(this, group.color) { color ->
+                        val error = TabsRepository.setGroupColor(group.id, color)
+                        if (error != null) Ui.toast(this, error) else reload()
+                    }
                     else -> Ui.confirm(
                         this,
-                        "Close “${group.name}”?",
+                        "Close “" + group.name + "”?",
                         "Every tab in this group will be closed.",
                         "Close"
                     ) {
@@ -715,23 +783,21 @@ class TabsActivity : BaseActivity() {
             }
         )
 
-        // the folder's ⋮ over the picture
+        // 7.4: the folder's ⋮ sits in the card's own top bar, at the top-right of
+        // the card — nothing floats over the picture any more.
         val more = TextView(this)
         more.id = R.id.btnGroupMore
         more.text = "⋮"
-        more.textSize = 11f
+        more.textSize = 12f
         more.gravity = Gravity.CENTER
         more.setTextColor(Color.WHITE)
-        more.background = Ui.rounded(0xB3000000.toInt(), Ui.dp(this, 9f).toFloat())
+        more.setPadding(Ui.dp(this, 4f), 0, Ui.dp(this, 3f), 0)
+        more.contentDescription = "Folder options"
         more.visibility = View.GONE
-        previewArea.addView(
+        topBar.addView(
             more,
-            FrameLayout.LayoutParams(
-                Ui.dp(this, 18f), Ui.dp(this, 18f),
-                Gravity.TOP or Gravity.END
-            ).apply {
-                topMargin = Ui.dp(this@TabsActivity, 3f)
-                marginEnd = Ui.dp(this@TabsActivity, 3f)
+            LinearLayout.LayoutParams(Ui.dp(this, 18f), Ui.dp(this, 18f)).apply {
+                marginStart = Ui.dp(this@TabsActivity, 2f)
             }
         )
 
@@ -807,6 +873,10 @@ class TabsActivity : BaseActivity() {
                 holder.close.visibility = View.GONE
                 holder.more.visibility = View.VISIBLE
                 holder.more.setOnClickListener { showGroupMenu(group) }
+                holder.card.setOnLongClickListener {
+                    showGroupMenuFull(group)
+                    true
+                }
                 holder.frame.contentDescription = "Empty folder " + group.name
                 return
             }
@@ -842,6 +912,10 @@ class TabsActivity : BaseActivity() {
             holder.close.visibility = View.GONE
             holder.more.visibility = View.VISIBLE
             holder.more.setOnClickListener { showGroupMenu(group) }
+            holder.card.setOnLongClickListener {
+                showGroupMenuFull(group)
+                true
+            }
             holder.frame.contentDescription = "Folder " + group.name + ", " + members.size + " tabs"
         }
 
@@ -884,14 +958,7 @@ class TabsActivity : BaseActivity() {
             // finger, inside a folder or among the loose tabs, and the new order is
             // written on drop. (Long-pressing the card itself does the same.)
             holder.handle.visibility = if (tab.pinned) View.GONE else View.VISIBLE
-            holder.handle.setOnTouchListener { _, event ->
-                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-                    dragHelper?.startDrag(holder)
-                    true
-                } else {
-                    false
-                }
-            }
+            holder.handle.setOnClickListener { showTabMenu(tab) }
 
             holder.icon.visibility = View.GONE
             holder.preview.visibility = View.VISIBLE
@@ -909,10 +976,11 @@ class TabsActivity : BaseActivity() {
                 holder.preview.scaleType = ImageView.ScaleType.CENTER
                 holder.preview.setBackgroundColor(ThemeManager.elevated())
             }
-            // the ⋮ over the preview is the tab's menu; the ✕ in the tab bar closes it.
-            // (A long-press on the card belongs to the drag helper, not to a dialog.)
-            holder.more.visibility = View.VISIBLE
-            holder.more.setOnClickListener { showTabMenu(tab) }
+            // 7.4: no ⋮ floating in front of the card any more. The ⠿ in the tab bar
+            // is the menu (tap) *and* the drag handle (long-press the card to move
+            // it), and the ✕ closes it — the bar never covers the picture.
+            holder.more.visibility = View.GONE
+            holder.more.setOnClickListener(null)
             holder.frame.contentDescription = "Tab " + title
             holder.card.setOnClickListener { openTab(tab) }
         }

@@ -91,7 +91,7 @@ class BookmarksActivity : BaseActivity() {
         selectionBar = LinearLayout(this)
         selectionBar.orientation = LinearLayout.HORIZONTAL
         selectionBar.gravity = Gravity.CENTER_VERTICAL
-        selectionBar.setBackgroundColor(panel())
+        Ui.roundPanel(selectionBar, this)
         selectionBar.setPadding(Ui.dp(this, 8f), Ui.dp(this, 4f), Ui.dp(this, 8f), Ui.dp(this, 4f))
         selectionBar.visibility = View.GONE
 

@@ -22,6 +22,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.omni.browser.browser.PageZoom
 import com.omni.browser.data.Bookmark
 import com.omni.browser.data.BookmarksRepository
 import com.omni.browser.data.ChangeBus
@@ -33,6 +34,8 @@ import com.omni.browser.data.SettingsRepository
 import com.omni.browser.data.SiteAppsRepository
 import com.omni.browser.data.Store
 import com.omni.browser.data.WebPanelsRepository
+import com.omni.browser.data.YouTubeBlock
+import com.omni.browser.data.YouTubeBlocksRepository
 import com.omni.browser.data.ZoomRepository
 import com.omni.browser.util.Avatars
 import com.omni.browser.util.QrUtil
@@ -67,7 +70,8 @@ object Panels {
         val dialog = BottomSheetDialog(activity)
         val root = LinearLayout(activity)
         root.orientation = LinearLayout.VERTICAL
-        root.setBackgroundColor(panelColor())
+        // 7.4: every panel is a card — round corners on all four sides.
+        Ui.roundPanel(root, activity, 22f, 22f, panelColor())
 
         val header = LinearLayout(activity)
         header.orientation = LinearLayout.HORIZONTAL
@@ -1554,124 +1558,340 @@ object Panels {
      * smallest step is 25 % (down from 50 %) for pages that are simply too big.
      */
     fun zoom(activity: Activity, host: String, initial: Int, onChange: (Int) -> Unit) {
-        val levels = intArrayOf(25, 33, 40, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300)
         val sheet = createSheet(
             activity,
-            "Zoom · whole page",
-            (host.ifBlank { "This page" }) + " · " + initial + " % now"
+            "Zoom",
+            (host.ifBlank { "This page" }) + " · remembered for this site"
         )
-        val hint = Ui.label(
-            activity,
-            "Zooms the site itself — text, images, buttons and players — like Chrome.",
-            11.5f,
-            onColor()
-        )
-        hint.alpha = 0.7f
-        hint.setPadding(0, dp(activity, 2), 0, dp(activity, 4))
-        sheet.content.addView(hint)
-        val label = Ui.label(activity, "$initial %", 30f, onColor(), bold = true)
-        label.gravity = Gravity.CENTER_HORIZONTAL
-        label.setPadding(0, dp(activity, 8), 0, dp(activity, 2))
-        label.typeface = ThemeManager.headingTypeface()
-        sheet.content.addView(label)
 
-        var currentZoom = initial
-        var render: () -> Unit = {}
+        var currentZoom = PageZoom.clamp(initial)
 
-        fun apply(percent: Int) {
-            val clamped = percent.coerceIn(25, 500)
+        // the big percentage in the middle of the control: tapping it is Chrome's
+        // "reset to 100 %"
+        val value = Ui.label(activity, currentZoom.toString() + "%", 26f, onColor(), bold = true)
+        value.gravity = Gravity.CENTER
+        value.typeface = ThemeManager.headingTypeface()
+
+        fun setZoom(percent: Int) {
+            val clamped = PageZoom.clamp(percent)
             currentZoom = clamped
+            value.text = clamped.toString() + "%"
             ZoomRepository.set(host, clamped)
             ZoomRepository.save()
             onChange(clamped)
-            render()
         }
 
-        // A− / A+ nudge the value by 5 % without any dragging.
-        val steps = LinearLayout(activity)
-        steps.orientation = LinearLayout.HORIZONTAL
-        steps.gravity = Gravity.CENTER_HORIZONTAL
-        listOf("A−" to -5, "A+" to 5).forEach { (text, delta) ->
+        val control = LinearLayout(activity)
+        control.orientation = LinearLayout.HORIZONTAL
+        control.gravity = Gravity.CENTER_VERTICAL
+        control.setPadding(dp(activity, 6), dp(activity, 6), dp(activity, 6), dp(activity, 6))
+        control.background = Ui.roundedStroke(
+            chipColor(),
+            ThemeManager.alpha(ThemeManager.accentColor(), 45),
+            dp(activity, 1).toFloat(),
+            dp(activity, 18).toFloat()
+        )
+
+        fun stepButton(
+            text: String,
+            description: String,
+            onClick: () -> Unit,
+            enabled: Boolean = true
+        ): TextView {
             val button = TextView(activity)
             button.text = text
-            button.textSize = 15f
+            button.textSize = 22f
             button.gravity = Gravity.CENTER
-            button.setPadding(dp(activity, 18), dp(activity, 8), dp(activity, 18), dp(activity, 8))
-            button.setTextColor(onColor())
-            button.background = Ui.roundedStroke(
-                chipColor(), ThemeManager.alpha(ThemeManager.accentColor(), 45),
-                dp(activity, 1).toFloat(), dp(activity, 12).toFloat()
-            )
-            button.setOnClickListener { apply(currentZoom + delta) }
-            steps.addView(button, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { marginEnd = dp(activity, 8) })
+            button.setTextColor(if (enabled) onColor() else mutedColor())
+            button.contentDescription = description
+            button.background = Ui.rounded(chipColor(), dp(activity, 15).toFloat())
+            button.isEnabled = enabled
+            button.setOnClickListener { onClick() }
+            return button
         }
-        sheet.content.addView(steps)
 
-        sheet.content.addView(section(activity, "Tap a size"))
-        val grid = LinearLayout(activity)
-        grid.orientation = LinearLayout.VERTICAL
-        sheet.content.addView(grid)
+        val minus = stepButton("−", "Zoom out", { setZoom(PageZoom.zoomOut(currentZoom)) },
+            currentZoom > PageZoom.MIN)
+        val plus = stepButton("+", "Zoom in", { setZoom(PageZoom.zoomIn(currentZoom)) },
+            currentZoom < PageZoom.MAX)
 
-        render = {
-            label.text = "$currentZoom %"
-            grid.removeAllViews()
-            var row = LinearLayout(activity)
-            row.orientation = LinearLayout.HORIZONTAL
-            levels.forEachIndexed { index, level ->
-                if (index > 0 && index % 4 == 0) {
-                    grid.addView(row, LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { topMargin = dp(activity, 6) })
-                    row = LinearLayout(activity)
-                    row.orientation = LinearLayout.HORIZONTAL
-                }
-                val active = level == currentZoom
-                val chip = TextView(activity)
-                chip.text = "$level%"
-                chip.textSize = 12.5f
-                chip.gravity = Gravity.CENTER
-                chip.setPadding(0, dp(activity, 10), 0, dp(activity, 10))
-                chip.setTextColor(if (active) ThemeManager.INK else onColor())
-                chip.background = if (active) {
-                    Ui.rounded(ThemeManager.accentColor(), dp(activity, 12).toFloat())
-                } else {
-                    Ui.roundedStroke(
-                        chipColor(), ThemeManager.alpha(ThemeManager.accentColor(), 45),
-                        dp(activity, 1).toFloat(), dp(activity, 12).toFloat()
-                    )
-                }
-                chip.setOnClickListener { apply(level) }
-                row.addView(chip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginEnd = dp(activity, 6)
-                })
-            }
-            grid.addView(row, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(activity, 6) })
+        control.addView(minus, LinearLayout.LayoutParams(dp(activity, 52), dp(activity, 46)))
+        control.addView(
+            value,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        control.addView(plus, LinearLayout.LayoutParams(dp(activity, 52), dp(activity, 46)))
+        sheet.content.addView(control)
+
+        val hint = Ui.label(
+            activity,
+            "Chrome's zoom: − and + walk the same ladder (… 90 · 100 · 110 · 125 · 150 …), " +
+                "the whole page scales, and every site keeps its own level.",
+            11f,
+            mutedColor()
+        )
+        hint.setPadding(dp(activity, 2), dp(activity, 8), dp(activity, 2), dp(activity, 2))
+        sheet.content.addView(hint)
+
+        value.setOnClickListener {
+            setZoom(100)
+            Ui.toast(activity, "Zoom reset to 100%")
         }
-        render()
 
         sheet.content.addView(buttonRow(
             activity,
             listOf(
-                "100 %" to { apply(100) },
-                "Reset this site" to {
-                    ZoomRepository.clear()
-                    currentZoom = 100
-                    onChange(100)
-                    render()
-                }
+                "Reset to 100 %" to { setZoom(100) },
+                "Close" to { sheet.dialog.dismiss() }
             )
         ))
         sheet.content.addView(
-            empty(activity, "Zoom is remembered per website: 25 % (smallest) to 500 %.")
+            empty(activity, "25 % (smallest) to 500 % (largest). The level is saved per website.")
         )
         sheet.dialog.show()
+    }
+
+    // -------------------------------------------------- youtube blocklist
+
+    /**
+     * 7.4: the YouTube blocklist, as a panel on the right.
+     *
+     * Every line is one permanently blocked thing: a video, a Short, a channel or a
+     * playlist. Undo works in **single units** (the ↺ on the line, or a long-press)
+     * and **in bulk**: tap lines to select them and press "Undo selected", or take
+     * everything back with "Undo all". Nothing here expires on its own.
+     */
+    fun youtubeBlocked(activity: Activity, onBlockPage: (() -> Unit)? = null) {
+        YouTubeBlocksRepository.load()
+        val selected = HashSet<String>()
+        var query = ""
+        var render: () -> Unit = {}
+
+        val subtitle = YouTubeBlocksRepository.count().toString() + " blocked · never comes back"
+        val sheet = createSheet(
+            activity,
+            "Blocked on YouTube",
+            subtitle,
+            searchHint = "Search the blocklist",
+            onSearch = { value ->
+                query = value.trim().lowercase()
+                render()
+            }
+        )
+
+        fun typeLabel(type: String): String = when (type) {
+            YouTubeBlock.TYPE_SHORT -> "⚡"
+            YouTubeBlock.TYPE_CHANNEL -> "📺"
+            YouTubeBlock.TYPE_PLAYLIST -> "📃"
+            else -> "🎬"
+        }
+
+        fun rowFor(block: YouTubeBlock): View {
+            val row = LinearLayout(activity)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.gravity = Gravity.CENTER_VERTICAL
+            row.setPadding(dp(activity, 8), dp(activity, 8), dp(activity, 6), dp(activity, 8))
+            val isSelected = selected.contains(block.key)
+            row.background = Ui.roundedStroke(
+                if (isSelected) ThemeManager.alpha(ThemeManager.accentColor(), 32) else chipColor(),
+                ThemeManager.alpha(
+                    ThemeManager.accentColor(),
+                    if (isSelected) 140 else 18
+                ),
+                dp(activity, 1).toFloat(),
+                dp(activity, 14).toFloat()
+            )
+
+            val badge = TextView(activity)
+            badge.text = typeLabel(block.type)
+            badge.textSize = 15f
+            badge.gravity = Gravity.CENTER
+            row.addView(
+                badge,
+                LinearLayout.LayoutParams(dp(activity, 28), dp(activity, 28)).apply {
+                    marginEnd = dp(activity, 8)
+                }
+            )
+
+            val texts = LinearLayout(activity)
+            texts.orientation = LinearLayout.VERTICAL
+            val title = Ui.label(
+                activity,
+                block.title.ifBlank { YouTubeBlock.label(block.type) + " " + block.id },
+                13f,
+                onColor()
+            )
+            title.maxLines = 1
+            title.ellipsize = android.text.TextUtils.TruncateAt.END
+            texts.addView(title)
+            val meta = Ui.label(
+                activity,
+                YouTubeBlock.label(block.type) + " · " + block.id +
+                    if (block.addedAt > 0) " · " + Ui.whenText(block.addedAt) else "",
+                10.5f,
+                mutedColor()
+            )
+            meta.maxLines = 1
+            meta.ellipsize = android.text.TextUtils.TruncateAt.END
+            texts.addView(meta)
+            row.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+            val check = TextView(activity)
+            check.text = if (isSelected) "☑" else "☐"
+            check.textSize = 14f
+            check.gravity = Gravity.CENTER
+            check.setTextColor(
+                if (isSelected) ThemeManager.accentColor() else mutedColor()
+            )
+            row.addView(check, LinearLayout.LayoutParams(dp(activity, 26), dp(activity, 26)))
+
+            val undo = TextView(activity)
+            undo.text = "↺"
+            undo.textSize = 15f
+            undo.gravity = Gravity.CENTER
+            undo.contentDescription = "Undo this block"
+            undo.setTextColor(ThemeManager.accentColor())
+            undo.setPadding(dp(activity, 4), 0, dp(activity, 2), 0)
+            undo.setOnClickListener {
+                undoOne(activity, block, sheet, render)
+            }
+            row.addView(undo, LinearLayout.LayoutParams(dp(activity, 30), dp(activity, 30)))
+
+            row.setOnClickListener {
+                if (selected.contains(block.key)) selected.remove(block.key)
+                else selected.add(block.key)
+                render()
+            }
+            row.setOnLongClickListener {
+                undoOne(activity, block, sheet, render)
+                true
+            }
+            row.layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(activity, 5) }
+            return row
+        }
+
+        render = {
+            val content = sheet.content
+            content.removeAllViews()
+            val all = YouTubeBlocksRepository.all().filter { block ->
+                query.isBlank() ||
+                    block.title.lowercase().contains(query) ||
+                    block.id.lowercase().contains(query) ||
+                    block.type.lowercase().contains(query)
+            }
+            selected.retainAll(YouTubeBlocksRepository.all().map { it.key }.toHashSet())
+
+            // ---- actions
+            val actions = LinearLayout(activity)
+            actions.orientation = LinearLayout.VERTICAL
+            actions.addView(buttonRow(
+                activity,
+                listOf(
+                    "Undo all" to {
+                        if (YouTubeBlocksRepository.count() == 0) {
+                            Ui.toast(activity, "Nothing is blocked")
+                        } else {
+                            Ui.confirm(
+                                activity,
+                                "Undo every block?",
+                                YouTubeBlocksRepository.count().toString() +
+                                    " items will be allowed again on YouTube.",
+                                "Undo all"
+                            ) {
+                                val removed = YouTubeBlocksRepository.clear()
+                                selected.clear()
+                                ChangeBus.youtubeBlocksChanged()
+                                Ui.toast(activity, removed.toString() + " restored")
+                                render()
+                            }
+                        }
+                    },
+                    "Undo selected (" + selected.size + ")" to {
+                        if (selected.isEmpty()) {
+                            Ui.toast(activity, "Tap the items you want to restore first")
+                        } else {
+                            val removed = YouTubeBlocksRepository.removeAll(selected.toList())
+                            selected.clear()
+                            ChangeBus.youtubeBlocksChanged()
+                            Ui.toast(activity, removed.toString() + " restored")
+                            render()
+                        }
+                    }
+                )
+            ))
+            actions.addView(buttonRow(
+                activity,
+                listOfNotNull(
+                    if (onBlockPage != null) "Block the page I am on" to { onBlockPage.invoke() }
+                    else null,
+                    "Block from a link…" to {
+                        Ui.input(
+                            activity,
+                            "Block YouTube content",
+                            "",
+                            "youtube.com/watch?v=… · /shorts/… · @channel"
+                        ) { value ->
+                            val block = YouTubeBlocksRepository.addFromUrl(value)
+                            if (block == null) {
+                                Ui.toast(activity, "That is not a YouTube link")
+                            } else {
+                                ChangeBus.youtubeBlocksChanged()
+                                Ui.toast(
+                                    activity,
+                                    YouTubeBlock.label(block.type) + " blocked"
+                                )
+                                render()
+                            }
+                        }
+                    }
+                )
+            ))
+            content.addView(actions)
+
+            content.addView(section(activity, "Blocked · " + all.size))
+            if (all.isEmpty()) {
+                content.addView(
+                    empty(
+                        activity,
+                        if (query.isBlank()) {
+                            "Nothing is blocked yet. Long-press a video in YouTube and choose " +
+                                "“Block this video” — it will never appear again."
+                        } else {
+                            "No blocked item matches “" + query + "”."
+                        }
+                    )
+                )
+            } else {
+                all.forEach { block -> content.addView(rowFor(block)) }
+                content.addView(
+                    empty(
+                        activity,
+                        "Tap a line to select it · ↺ or a long-press restores one · " +
+                            "blocks are permanent until you undo them."
+                    )
+                )
+            }
+        }
+
+        render()
+        sheet.dialog.show()
+    }
+
+    /** Removes one entry and repaints the panel where it was. */
+    private fun undoOne(activity: Activity, block: YouTubeBlock, sheet: Sheet, render: () -> Unit) {
+        if (!YouTubeBlocksRepository.remove(block.key)) {
+            Ui.toast(activity, "That item is not blocked any more")
+            return
+        }
+        ChangeBus.youtubeBlocksChanged()
+        Ui.toast(
+            activity,
+            "“" + (block.title.ifBlank { block.id }).take(38) + "” is allowed again"
+        )
+        render()
     }
 
     // ----------------------------------------------------------- install site

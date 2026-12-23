@@ -152,7 +152,10 @@
             android:gravity="center_vertical"
             android:paddingStart="8dp"
             android:paddingEnd="4dp"
-            android:background="@color/omni_panel"
+            android:layout_marginStart="6dp"
+            android:layout_marginEnd="6dp"
+            android:layout_marginBottom="4dp"
+            android:background="@drawable/bg_panel_round"
             android:visibility="gone">
 
             <EditText
@@ -215,14 +218,16 @@
 
     <include
         layout="@layout/drawer_left"
-        android:layout_width="308dp"
+        android:layout_width="302dp"
         android:layout_height="match_parent"
+        android:layout_margin="6dp"
         android:layout_gravity="start" />
 
     <include
         layout="@layout/drawer_right"
-        android:layout_width="308dp"
+        android:layout_width="302dp"
         android:layout_height="match_parent"
+        android:layout_margin="6dp"
         android:layout_gravity="end" />
 
 </androidx.drawerlayout.widget.DrawerLayout>

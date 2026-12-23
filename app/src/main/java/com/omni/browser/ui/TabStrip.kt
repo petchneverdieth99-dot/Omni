@@ -49,6 +49,16 @@ class TabStripView @JvmOverloads constructor(
     private var night = false
     private val density = resources.displayMetrics.density
 
+    /**
+     * 7.4: the first row is groups on the left and the new-tab button pinned on the
+     * right — opposite the groups, always in the same place, never scrolled away.
+     */
+    private val topRow = LinearLayout(context).apply {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+    }
+    private var newTab: View? = null
+
     private val groupScroll = HorizontalScrollView(context).apply {
         isHorizontalScrollBarEnabled = false
         isFillViewport = false
@@ -78,8 +88,27 @@ class TabStripView @JvmOverloads constructor(
 
     init {
         orientation = VERTICAL
-        addView(
+        val plus = newTabButton()
+        newTab = plus
+        // a long press on the pinned ＋ makes a new *group*: the group row keeps its
+        // chips only, so there is exactly one ＋ on the top bar.
+        plus.setOnLongClickListener {
+            onToggleCollapse?.invoke("new-group")
+            true
+        }
+        topRow.addView(
             groupScroll,
+            LayoutParams(0, dp(34f), 1f)
+        )
+        topRow.addView(
+            plus,
+            LayoutParams(dp(36f), dp(30f)).apply {
+                marginStart = dp(2f)
+                marginEnd = dp(4f)
+            }
+        )
+        addView(
+            topRow,
             LayoutParams(LayoutParams.MATCH_PARENT, dp(34f))
         )
         addView(
@@ -111,6 +140,15 @@ class TabStripView @JvmOverloads constructor(
         groupRow.removeAllViews()
         tabRow.removeAllViews()
         night = com.omni.browser.util.ThemeManager.isNight()
+        // the pinned ＋ lives outside the scrolling rows, so it is re-styled here
+        (newTab as? TextView)?.let { plus ->
+            plus.setTextColor(accent())
+            plus.background = GradientDrawable().apply {
+                setColor(ThemeManager.elevated())
+                setStroke(dp(1f).coerceAtLeast(1), neon(accent(), 45))
+                cornerRadius = dp(9f).toFloat()
+            }
+        }
         TabsRepository.load()
         val activeGroupId = TabsRepository.activeGroupId
 
@@ -122,7 +160,6 @@ class TabStripView @JvmOverloads constructor(
         if (ungrouped.isNotEmpty()) {
             groupRow.addView(looseGroupChip(activeGroupId.isEmpty(), ungrouped.size))
         }
-        groupRow.addView(groupPlusButton())
 
         TabsRepository.tabsIn(activeGroupId).forEach { tab ->
             tabRow.addView(tabChip(tab.id, tab.title, tab.url))
@@ -135,7 +172,6 @@ class TabStripView @JvmOverloads constructor(
             empty.setPadding(dp(10f), 0, dp(10f), 0)
             tabRow.addView(empty)
         }
-        tabRow.addView(newTabButton())
     }
 
     // ----------------------------------------------------------- group chips
@@ -618,7 +654,8 @@ class TabStripView @JvmOverloads constructor(
             setStroke(dp(1f).coerceAtLeast(1), neon(accent(), 45))
             cornerRadius = dp(9f).toFloat()
         }
-        add.layoutParams = LayoutParams(dp(30f), dp(28f))
+        add.layoutParams = LayoutParams(dp(36f), dp(30f))
+        add.contentDescription = "New tab · hold for a new folder"
         add.setOnClickListener { onNewTab?.invoke() }
         return add
     }

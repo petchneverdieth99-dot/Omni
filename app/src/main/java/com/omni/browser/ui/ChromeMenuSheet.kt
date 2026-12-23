@@ -49,7 +49,7 @@ object ChromeMenuSheet {
         val dialog = BottomSheetDialog(activity)
         val root = LinearLayout(activity)
         root.orientation = LinearLayout.VERTICAL
-        root.setBackgroundColor(ThemeManager.panel())
+        Ui.roundPanel(root, activity)
         root.setPadding(0, 0, 0, dp(activity, 10))
 
         // ---- drag handle

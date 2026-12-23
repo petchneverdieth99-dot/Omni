@@ -1,4 +1,4 @@
-# Omni Browser 7.3
+# Omni Browser 7.4
 
 A small, private Android browser built around three ideas:
 
@@ -13,7 +13,23 @@ Package `com.omni.browser` · minSdk 26 · targetSdk 35 · Kotlin + WebView.
 
 ---
 
-## 0. What is new in 7.3 — a page that stays where you put it
+## 0. What is new in 7.4 — round panels, YouTube that forgets, Chrome zoom
+
+- **Round corners everywhere**: both sidebars are inset cards, the find bar floats,
+  and every sheet, dialog and bottom sheet uses the same 22 dp radius.
+- **YouTube blocklist (the YTBlock job)**: block a video, Short, channel or playlist
+  permanently; the feed is scrubbed live and a blocked page is taken over. The list
+  lives in the right sidebar with single undo (↺), bulk undo of what you select, and
+  Undo all.
+- **Chrome's zoom**: `− 100% +` walking Chrome's own ladder, remembered per site,
+  reset by tapping the percentage.
+- **Progress is per tab**: a half-loaded page in another tab can no longer paint its
+  bar or the ✕ in the tab you switched to.
+- **One ＋ on the right of the top bar**, and the folder ⋮ moved into the folder
+  card's top bar with exactly four actions (add tab, colour, name, lock); the ⋮ in
+  front of a card is gone.
+
+## 0.1 What is new in 7.3 — a page that stays where you put it
 
 - **No more bounce while reading** (nhentai, hentaiforce): the reading-position
   guard now undoes an upward teleport anywhere in the page, the root no longer
@@ -26,7 +42,7 @@ Package `com.omni.browser` · minSdk 26 · targetSdk 35 · Kotlin + WebView.
 - **Dragging inside a folder** re-orders in all eight directions and never says
   "already in that group" again.
 
-## 0.1 What is new in 7.2 — no square on the logo, home stays home, clickadu closed
+## 0.2 What is new in 7.2 — no square on the logo, home stays home, clickadu closed
 
 - **The square on the site logo is gone.** It was the WebView's focus ring on the
   link you just activated; links and buttons no longer draw one, and a tapped link

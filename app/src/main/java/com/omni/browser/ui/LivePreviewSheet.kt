@@ -73,7 +73,7 @@ class LivePreviewSheet(
         // given a height of zero — that is why "Preview page" only showed its top
         // bar. With an exact height on the column, the weight below resolves.
         val holder = FrameLayout(activity)
-        holder.setBackgroundColor(ThemeManager.panel())
+        Ui.roundPanel(holder, activity)
         val body = LinearLayout(activity)
         body.orientation = LinearLayout.VERTICAL
         body.setBackgroundColor(ThemeManager.panel())

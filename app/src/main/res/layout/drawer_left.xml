@@ -3,7 +3,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="@color/omni_panel"
+    android:background="@drawable/bg_panel_round"
     android:fitsSystemWindows="true">
 
     <LinearLayout
@@ -116,7 +116,7 @@
             <TextView
                 style="@style/DrawerRow"
                 android:id="@+id/btnLeftAbout"
-                android:text="ⓘ   About Omni 7.3" />
+                android:text="ⓘ   About Omni 7.4" />
         </LinearLayout>
     </ScrollView>
 </LinearLayout>

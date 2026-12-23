@@ -387,6 +387,107 @@ new Promise((resolve) => {
     check('ad guard blocks a popunder without a tap', w.open('https://popads.net/x') === null);
   }
 
+  // ------------------------------------------------------------------ 7.4
+  const YT_KT = path.join(ROOT, 'app/src/main/java/com/omni/browser/browser/YouTubeBlockScript.kt');
+  function buildYouTubeScript(blocks, url) {
+    return rawString(YT_KT, 'private val BODY =')
+      .replace('__BLOCKS__', JSON.stringify(blocks))
+      .replace('__URL__', JSON.stringify(url));
+  }
+  function ytWindow(html, url, blocks) {
+    const dom = new JSDOM(html, { url, runScripts: 'outside-only', pretendToBeVisual: true });
+    dom.window.eval(buildYouTubeScript(blocks, url));
+    return dom.window;
+  }
+
+  console.log('7.4: YouTube blocklist (the YTBlock job)');
+  {
+    const html = `<!doctype html><html><body>
+      <ytd-rich-item-renderer id="video1"><a href="/watch?v=AAA111bbb22"><img></a></ytd-rich-item-renderer>
+      <ytd-rich-item-renderer id="video2"><a href="/watch?v=ZZZ999yyy88"><img></a></ytd-rich-item-renderer>
+      <ytd-reel-item-renderer id="short1"><a href="/shorts/SHORTok123"><img></a></ytd-reel-item-renderer>
+      <ytd-reel-item-renderer id="short2"><a href="/shorts/SHORTno456"><img></a></ytd-reel-item-renderer>
+      <ytd-channel-renderer id="chan1"><a href="/@blockedcreator"><img></a></ytd-channel-renderer>
+      <ytd-channel-renderer id="chan2"><a href="/@nicecreator"><img></a></ytd-channel-renderer>
+      <ytd-compact-video-renderer id="side1"><a href="/watch?v=AAA111bbb22"><img></a></ytd-compact-video-renderer>
+    </body></html>`;
+    const w = ytWindow(html, 'https://www.youtube.com/', [
+      { t: 'video', i: 'aaa111bbb22', n: 'Blocked video' },
+      { t: 'short', i: 'shortok123', n: 'Blocked short' },
+      { t: 'channel', i: 'blockedcreator', n: 'Blocked channel' }
+    ]);
+    check('blocked video card hidden', w.document.getElementById('video1').style.display === 'none');
+    check('the sidebar copy of it hidden too', w.document.getElementById('side1').style.display === 'none');
+    check('other video untouched', w.document.getElementById('video2').style.display !== 'none');
+    check('blocked Short hidden', w.document.getElementById('short1').style.display === 'none');
+    check('other Short untouched', w.document.getElementById('short2').style.display !== 'none');
+    check('blocked channel card hidden', w.document.getElementById('chan1').style.display === 'none');
+    check('other channel untouched', w.document.getElementById('chan2').style.display !== 'none');
+    check('a clean page has no Omni overlay', w.document.getElementById('omni-ytblock-page') === null);
+  }
+
+  console.log('7.4: YouTube blocklist — the blocked page itself');
+  {
+    const watch = `<!doctype html><html><body>
+      <div id="player"><video id="v"></video></div>
+      <h1>Some video</h1>
+    </body></html>`;
+    const w = ytWindow(watch, 'https://www.youtube.com/watch?v=AAA111bbb22', [
+      { t: 'video', i: 'aaa111bbb22', n: 'Never again' }
+    ]);
+    const overlay = w.document.getElementById('omni-ytblock-page');
+    check('a blocked watch page gets the Omni panel', overlay !== null);
+    check('the panel names the video', w.document.getElementById('omni-ytblock-name').textContent === 'Never again');
+    check('the player is hidden', w.document.getElementById('player').style.visibility === 'hidden');
+    check('the video element is muted', w.document.getElementById('v').muted === true);
+    const undo = overlay && overlay.querySelector('a');
+    check('the panel offers Undo', undo !== null && undo.getAttribute('href').indexOf('omni://unblock?key=v%3A') === 0,
+      undo && undo.getAttribute('href'));
+
+    const open = ytWindow(watch, 'https://www.youtube.com/watch?v=OK99999zzz', [
+      { t: 'video', i: 'aaa111bbb22', n: 'Never again' }
+    ]);
+    check('an unblocked watch page is left alone',
+      open.document.getElementById('omni-ytblock-page') === null);
+  }
+
+  console.log('7.4: YouTube blocklist — Shorts and channels');
+  {
+    const shorts = `<!doctype html><html><body><div id="player"><video id="v"></video></div></body></html>`;
+    const w = ytWindow(shorts, 'https://www.youtube.com/shorts/SHORTok123', [
+      { t: 'short', i: 'shortok123', n: 'Blocked short' }
+    ]);
+    check('a blocked Short page is taken over',
+      w.document.getElementById('omni-ytblock-page') !== null);
+
+    const chan = ytWindow('<!doctype html><html><body><div id="page"></div></body></html>',
+      'https://www.youtube.com/@blockedcreator/videos', [
+        { t: 'channel', i: 'blockedcreator', n: 'Blocked channel' }
+      ]);
+    check('a blocked channel page is taken over',
+      chan.document.getElementById('omni-ytblock-page') !== null);
+
+    const hash = ytWindow('<!doctype html><html><body><div id="page"></div></body></html>',
+      'https://www.youtube.com/@someoneelse', [
+        { t: 'channel', i: 'blockedcreator', n: 'Blocked channel' }
+      ]);
+    check('another channel is not taken over',
+      hash.document.getElementById('omni-ytblock-page') === null);
+  }
+
+  console.log('7.4: Chrome zoom ladder');
+  {
+    const ZOOM_KT = path.join(ROOT, 'app/src/main/java/com/omni/browser/browser/PageZoom.kt');
+    const source = fs.readFileSync(ZOOM_KT, 'utf8');
+    const ladder = source.slice(source.indexOf('val LEVELS'), source.indexOf(')', source.indexOf('val LEVELS')));
+    const levels = (ladder.match(/\d+/g) || []).map(Number);
+    check('the ladder is Chrome’s own', levels.join(',') ===
+      '25,33,40,50,67,75,80,90,100,110,125,150,175,200,250,300,400,500', levels.join(','));
+    check('the ladder always climbs', levels.every((v, i) => i === 0 || v > levels[i - 1]));
+    check('zoomIn moves 100 → 110', levels[levels.indexOf(100) + 1] === 110);
+    check('zoomOut moves 100 → 90', levels[levels.indexOf(100) - 1] === 90);
+  }
+
   return new Promise((resolve) => {
     console.log('7.2: focus guard (the square on the logo)');
     const GUARD_KT = path.join(ROOT, 'app/src/main/java/com/omni/browser/browser/PageGuard.kt');
@@ -426,7 +527,29 @@ new Promise((resolve) => {
         }, 90);
       }, 90);
     }, 90);
-  }).then(() => {
+  }).then(() => new Promise((resolve) => {
+    // 7.4: the feed is infinite — a card streamed in after the first scan must be
+    // hidden by the MutationObserver, without a reload and without a timer loop.
+    console.log('7.4: YouTube blocklist — the feed keeps itself clean');
+    const w = ytWindow('<!doctype html><html><body><div id="feed"></div></body></html>',
+      'https://www.youtube.com/results?search_query=x', [
+        { t: 'video', i: 'late00000aa', n: 'Late arrival' }
+      ]);
+    const feed = w.document.getElementById('feed');
+    const card = w.document.createElement('ytd-video-renderer');
+    card.id = 'late';
+    card.innerHTML = '<a href="/watch?v=late00000aa"><img></a>';
+    feed.appendChild(card);
+    const ok = w.document.createElement('ytd-video-renderer');
+    ok.id = 'keep';
+    ok.innerHTML = '<a href="/watch?v=keep00000bb"><img></a>';
+    feed.appendChild(ok);
+    setTimeout(() => {
+      check('a card that arrives later is hidden', card.style.display === 'none', card.style.display);
+      check('the new ok card is kept', ok.style.display !== 'none');
+      resolve();
+    }, 160);
+  })).then(() => {
   console.log('');
   console.log((failures === 0 ? 'ALL ' + checks + ' CHECKS PASSED' : failures + ' of ' + checks + ' CHECKS FAILED'));
   process.exit(failures === 0 ? 0 : 1);

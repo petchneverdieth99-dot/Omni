@@ -165,6 +165,36 @@ object Ui {
         )
     }
 
+    /** The one radius every panel in Omni uses. */
+    const val PANEL_RADIUS = 22f
+
+    /**
+     * 7.4: a panel — a sidebar, a sheet, a floating bar — is a card with round
+     * corners on all four sides, never a rectangle that touches the edge.
+     */
+    fun panelShape(
+        context: Context,
+        top: Float = PANEL_RADIUS,
+        bottom: Float = PANEL_RADIUS,
+        fill: Int = ThemeManager.panel()
+    ): GradientDrawable {
+        val t = dp(context, top).toFloat()
+        val b = dp(context, bottom).toFloat()
+        return shaped(fill, 0, 0f, t, t, b, b)
+    }
+
+    /** Applies [panelShape] to a whole panel and clips its content to the corners. */
+    fun roundPanel(
+        view: View,
+        context: Context,
+        top: Float = PANEL_RADIUS,
+        bottom: Float = PANEL_RADIUS,
+        fill: Int = ThemeManager.panel()
+    ) {
+        view.background = panelShape(context, top, bottom, fill)
+        view.clipToOutline = true
+    }
+
     fun withAlpha(color: Int, alpha: Int): Int =
         Color.argb(alpha.coerceIn(0, 255), Color.red(color), Color.green(color), Color.blue(color))
 

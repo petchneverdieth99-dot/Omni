@@ -59,6 +59,7 @@ import com.omni.browser.browser.ContextScript
 import com.omni.browser.browser.ExtensionsRepository
 import com.omni.browser.browser.RuleScript
 import com.omni.browser.browser.StealthScript
+import com.omni.browser.browser.YouTubeBlockScript
 import com.omni.browser.data.BackupManager
 import com.omni.browser.data.Bookmark
 import com.omni.browser.data.BookmarksRepository
@@ -73,6 +74,8 @@ import com.omni.browser.data.SearchEngine
 import com.omni.browser.data.SettingsRepository
 import com.omni.browser.data.SiteAppsRepository
 import com.omni.browser.data.TabsRepository
+import com.omni.browser.data.YouTubeBlock
+import com.omni.browser.data.YouTubeBlocksRepository
 import com.omni.browser.data.WebPanelsRepository
 import com.omni.browser.data.ZoomRepository
 import com.omni.browser.ui.BookmarksActivity
@@ -171,6 +174,18 @@ class MainActivity : BaseActivity() {
     private var desktopMode = false
 
 
+    /**
+     * 7.4: loading is a property of **one tab**, never of the window.
+     *
+     * [tabLoading] holds the tabs that are still fetching and [tabProgress] their
+     * percentage, so switching tabs shows the progress of the tab you switched to
+     * (usually none) instead of the half-finished bar of the tab you left. The old
+     * single `isLoading` flag was what carried a load from one tab into another.
+     */
+    private val tabLoading = HashSet<String>()
+    private val tabProgress = HashMap<String, Int>()
+
+    /** True only while the tab on screen is fetching. */
     private var isLoading = false
     private var findActive = false
     private var pendingFileCallback: ValueCallback<Array<Uri>>? = null
@@ -520,6 +535,21 @@ class MainActivity : BaseActivity() {
             true
         }
         btnZoom.setOnClickListener { showZoom() }
+        // 7.4: Chrome resets a site to 100 % from the same control — long-press does it
+        // here, and a toast says which site went back to normal size.
+        btnZoom.setOnLongClickListener {
+            val host = Ui.hostOf(activeUrl())
+            if (host.isBlank()) {
+                Ui.toast(this, "Open a website first")
+            } else {
+                ZoomRepository.set(host, 100)
+                ZoomRepository.save()
+                currentWebView()?.let { view -> applyPageZoom(view, 100, announce = false) }
+                btnZoom.text = "100%"
+                Ui.toast(this, "Zoom on " + host + " back to 100%")
+            }
+            true
+        }
         findViewById<TextView>(R.id.btnTextSize).setOnClickListener { showZoom() }
         findViewById<TextView>(R.id.btnPinPanel).setOnClickListener { pinCurrentToPanel() }
         btnTabs.setOnClickListener {
@@ -641,6 +671,20 @@ class MainActivity : BaseActivity() {
             }
         }
         findViewById<TextView>(R.id.btnRightClose).setOnClickListener { drawerLayout.closeDrawers() }
+        // 7.4: the YouTube blocklist, one tap from the right sidebar.
+        findViewById<TextView>(R.id.btnYouTubeBlocked).setOnClickListener {
+            drawerLayout.closeDrawers()
+            Panels.youtubeBlocked(this) {
+                val url = activeUrl()
+                val title = TabsRepository.activeTab()?.title ?: ""
+                if (YouTubeBlocksRepository.isYouTubeUrl(url)) {
+                    blockYouTube(url, title)
+                } else {
+                    Ui.toast(this, "Open a YouTube page first")
+                }
+            }
+            syncRightDrawer()
+        }
         findViewById<TextView>(R.id.btnVideo).setOnClickListener {
             drawerLayout.closeDrawers()
             Panels.videos(this, currentWebView()) { url, name -> downloadVideo(url, name) }
@@ -785,12 +829,15 @@ class MainActivity : BaseActivity() {
 
     private fun reloadOrStop() {
         val view = currentWebView() ?: return
-        if (isLoading) {
+        val tabId = TabsRepository.activeTabId
+        if (tabLoading.contains(tabId)) {
             view.stopLoading()
-            isLoading = false
-            progress.visibility = View.INVISIBLE
+            setTabLoading(tabId, 100)
+            paintProgress(tabId)
             updateChrome()
         } else {
+            setTabLoading(tabId, 0)
+            paintProgress(tabId)
             view.reload()
         }
     }
@@ -918,6 +965,13 @@ class MainActivity : BaseActivity() {
         val pinned = tab?.pinned == true
         row.text = if (pinned) "📌   Unpin this tab" else "📌   Pin this tab"
         row.alpha = if (tab == null) 0.5f else 1f
+        // 7.4: the YouTube row carries the live count of blocked items.
+        try {
+            findViewById<TextView>(R.id.btnYouTubeBlocked)?.text =
+                "⛔   Blocked on YouTube (" + YouTubeBlocksRepository.count() + ")"
+        } catch (t: Throwable) {
+            // a sidebar row is never worth a crash
+        }
     }
 
     private fun openSession() {
@@ -1141,6 +1195,7 @@ class MainActivity : BaseActivity() {
             keepHomeOnTop()
             isLoading = false
             progress.visibility = View.INVISIBLE
+            btnReload.text = "⟳"
             updateChrome()
         } catch (t: Throwable) {
             android.util.Log.e("OmniHome", "could not show the start page", t)
@@ -1171,6 +1226,46 @@ class MainActivity : BaseActivity() {
     }
 
     private fun currentWebView(): WebView? = webViews[TabsRepository.activeTabId]
+
+    /** Marks a tab as fetching (or done) and repaints only if it is on screen. */
+    private fun setTabLoading(tabId: String, percent: Int) {
+        if (percent >= 100 || percent < 0) {
+            tabLoading.remove(tabId)
+            tabProgress.remove(tabId)
+        } else {
+            tabLoading.add(tabId)
+            tabProgress[tabId] = percent
+        }
+        if (tabId == TabsRepository.activeTabId) paintProgress(tabId)
+    }
+
+    /**
+     * 7.4: paints the progress bar from **[tabId]'s own** state.
+     *
+     * Called whenever a tab becomes visible and on every progress event, so the bar
+     * always describes the page the reader is looking at.
+     */
+    private fun paintProgress(tabId: String) {
+        val active = tabId == TabsRepository.activeTabId
+        val percent = tabProgress[tabId] ?: 100
+        val loading = active && tabLoading.contains(tabId)
+        isLoading = loading
+        try {
+            progress.progress = if (percent in 0..100) percent else 0
+            // INVISIBLE, not GONE: a 2dp strip appearing would resize the WebView.
+            progress.visibility = if (loading) View.VISIBLE else View.INVISIBLE
+        } catch (t: Throwable) {
+            // the bar is cosmetic
+        }
+        btnReload.text = if (loading) "✕" else "⟳"
+    }
+
+    /** Forgets a closed tab's progress so its bar can never come back. */
+    private fun dropTabProgress(tabId: String) {
+        tabLoading.remove(tabId)
+        tabProgress.remove(tabId)
+        if (tabId == TabsRepository.activeTabId) paintProgress(tabId)
+    }
 
     /**
      * Releases the WebViews of tabs that are not on screen. The tab record keeps
@@ -1216,8 +1311,7 @@ class MainActivity : BaseActivity() {
             homePage.refresh()
             keepHomeOnTop()
             displayedTabId = tabId
-            isLoading = false
-            progress.visibility = View.INVISIBLE
+            paintProgress(tabId)
             updateChrome()
             return
         }
@@ -1249,6 +1343,8 @@ class MainActivity : BaseActivity() {
         }
         startKeepAlive()
         displayedTabId = tabId
+        // the bar now belongs to the tab that just came on screen
+        paintProgress(tabId)
         updateChrome()
         // keep the last two tabs warm, park the rest so the app stays light
         sleepBackgroundTabs(keep = 2)
@@ -1257,6 +1353,7 @@ class MainActivity : BaseActivity() {
     private fun closeTab(tabId: String) {
         val tab = TabsRepository.tab(tabId) ?: return
         val url = tab.url
+        dropTabProgress(tabId)
         lastSafeUrl.remove(tabId)
         popupOwner.remove(tabId)
         popupBornAt.remove(tabId)
@@ -1765,7 +1862,7 @@ class MainActivity : BaseActivity() {
 
     private fun showAbout() {
         val version = try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "7.3"
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "7.4"
         } catch (t: Throwable) {
             "2.0"
         }
@@ -2029,6 +2126,13 @@ class MainActivity : BaseActivity() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val target = request.url.toString()
 
+            // 7.4: the "Undo" button on a blocked YouTube page. No JavaScript bridge
+            // is involved: the page links to omni://unblock?key=… and this catches it.
+            if (target.startsWith("omni://unblock")) {
+                handleYouTubeUnblock(target, view)
+                return true
+            }
+
             // 7.0: "an ad trashed my tab". Three separate guards, in order of how
             // certain they are:
             //   1. a known ad network / ad API path is never a destination;
@@ -2145,6 +2249,9 @@ class MainActivity : BaseActivity() {
             val wasStartPage = SearchEngine.isStartPage(TabsRepository.tab(tabId)?.url.orEmpty())
             val storedUrl = if (clean == BLANK_PAGE && wasStartPage) SearchEngine.START_PAGE else clean
             TabsRepository.updateTab(tabId, url = storedUrl, touch = true)
+            // 7.4: every tab records its own load, on screen or not, so the bar can
+            // follow the tab the reader is actually looking at.
+            setTabLoading(tabId, 0)
             if (TabsRepository.activeTabId == tabId) {
                 if (!SearchEngine.isHomeUrl(clean) && clean != BLANK_PAGE &&
                     homePage.visibility == View.VISIBLE
@@ -2154,10 +2261,7 @@ class MainActivity : BaseActivity() {
                     homePage.closeKeyboard()
                     view.visibility = View.VISIBLE
                 }
-                isLoading = true
-                progress.visibility = View.VISIBLE
-                progress.progress = 0
-                btnReload.text = "✕"
+                paintProgress(tabId)
                 if (!urlInput.hasFocus()) {
                     urlInput.setText(if (SearchEngine.isHomeUrl(clean)) "" else clean)
                 }
@@ -2198,9 +2302,9 @@ class MainActivity : BaseActivity() {
                 }
             }
             recordHistory(tabId, clean, view.title ?: "")
+            setTabLoading(tabId, 100)
             if (TabsRepository.activeTabId == tabId) {
-                isLoading = false
-                progress.visibility = View.INVISIBLE
+                paintProgress(tabId)
                 updateChrome()
                 maybeHighlight(view)
             }
@@ -2274,13 +2378,10 @@ class MainActivity : BaseActivity() {
     private val omniChromeClient = object : WebChromeClient() {
 
         override fun onProgressChanged(view: WebView, newProgress: Int) {
-            if (view.tag != TabsRepository.activeTabId) return
-            progress.progress = newProgress
-            isLoading = newProgress < 100
-            // INVISIBLE, not GONE: a 2dp strip appearing would resize the WebView,
-            // and that resize is what threw long pages back to the top.
-            progress.visibility = if (newProgress in 1..99) View.VISIBLE else View.INVISIBLE
-            if (newProgress >= 100) btnReload.text = "⟳"
+            // 7.4: the event is recorded for *its own* tab. A background tab that is
+            // half way through a page never touches the bar of the tab on screen.
+            val tabId = view.tag as? String ?: return
+            setTabLoading(tabId, newProgress)
         }
 
         override fun onReceivedIcon(view: WebView, icon: Bitmap?) {
@@ -2504,9 +2605,28 @@ class MainActivity : BaseActivity() {
      */
     private val pageHygieneScript: String get() = PageGuard.SCRIPT
 
+    /**
+     * 7.4: the YouTube blocklist, applied on every phase of a YouTube page.
+     *
+     * The list itself lives in [YouTubeBlocksRepository]; the script is rebuilt from
+     * it each time, so undoing an entry takes effect on the next page load and on
+     * the next scan of the page you are already on.
+     */
+    private fun injectYouTubeBlocks(view: WebView, url: String) {
+        if (!YouTubeBlocksRepository.isYouTubeUrl(url)) return
+        if (YouTubeBlocksRepository.count() == 0) return
+        try {
+            val script = YouTubeBlockScript.build(YouTubeBlocksRepository.scriptPayload(), url)
+            view.evaluateJavascript(script, null)
+        } catch (t: Throwable) {
+            // a blocklist must never stop a page from loading
+        }
+    }
+
     private fun injectForPage(view: WebView, url: String, phase: String) {
         if (!url.startsWith("http")) return
         if (phase == "start") {
+            injectYouTubeBlocks(view, url)
             view.evaluateJavascript(pageHygieneScript, null)
             applyBlockerCss(view, url)
             applyRules(view, url)
@@ -2520,6 +2640,7 @@ class MainActivity : BaseActivity() {
             applyRules(view, url)
             applyBlockerCss(view, url)
             view.evaluateJavascript(pageHygieneScript, null)
+            injectYouTubeBlocks(view, url)
             view.evaluateJavascript(ContextScript.SCRIPT, null)
             if (SettingsRepository.adBlockEnabled) {
                 view.evaluateJavascript(AdGuardScript.SCRIPT, null)
@@ -2621,6 +2742,110 @@ class MainActivity : BaseActivity() {
                 }
             }
         }
+    }
+
+    // ------------------------------------------------------- youtube blocking
+
+    /**
+     * Undoes one block from the page's own button.
+     *
+     * The page asked for it, so the reader is already looking at an Omni panel: the
+     * entry is removed, the list is saved, and the page is reloaded so the content
+     * really is back.
+     */
+    private fun handleYouTubeUnblock(target: String, view: WebView) {
+        val key = try {
+            Uri.parse(target).getQueryParameter("key") ?: ""
+        } catch (t: Throwable) {
+            ""
+        }
+        if (key.isBlank()) {
+            Ui.toast(this, "Nothing to undo")
+            return
+        }
+        val block = YouTubeBlocksRepository.find(key)
+        if (!YouTubeBlocksRepository.remove(key)) {
+            Ui.toast(this, "That item is not blocked any more")
+            return
+        }
+        ChangeBus.youtubeBlocksChanged()
+        syncRightDrawer()
+        val label = block?.title?.ifBlank { null } ?: key
+        Ui.toast(this, "Unblocked “" + label.take(42) + "”")
+        try {
+            view.reload()
+        } catch (t: Throwable) {
+            // the page can be gone; the list is what matters
+        }
+    }
+
+    /**
+     * Blocks whatever the reader pointed at. [url] is the best address we have (the
+     * link, or the page itself) and [title] what it is called on screen.
+     */
+    private fun blockYouTube(url: String, title: String, thumb: String = "") {
+        if (!YouTubeBlocksRepository.isYouTubeUrl(url)) {
+            Ui.toast(this, "That is not a YouTube address")
+            return
+        }
+        val block = YouTubeBlocksRepository.addFromUrl(url, title, thumb = thumb)
+        if (block == null) {
+            Ui.toast(this, "Open the video, short or channel first")
+            return
+        }
+        ChangeBus.youtubeBlocksChanged()
+        syncRightDrawer()
+        Ui.toast(
+            this,
+            YouTubeBlock.label(block.type) + " blocked · “" + block.title.take(38) + "”"
+        )
+        // re-run the list on the page that is open, so the cards disappear now
+        currentWebView()?.let { view ->
+            injectYouTubeBlocks(view, view.url ?: activeUrl())
+        }
+    }
+
+    /** A watch page knows its channel only through the page, not the URL. */
+    private fun youtubeCanBlockPageChannel(url: String): Boolean =
+        YouTubeBlocksRepository.isYouTubeUrl(url) &&
+            YouTubeBlocksRepository.channelIdOf(url).isBlank()
+
+    /**
+     * Blocks the channel of the page that is open: the page reports its own channel
+     * link through the context script, so the first channel link on it is the one.
+     */
+    private fun blockCurrentYouTubeChannel() {
+        val view = currentWebView() ?: return
+        val url = view.url ?: activeUrl()
+        if (!YouTubeBlocksRepository.isYouTubeUrl(url)) {
+            Ui.toast(this, "Open a YouTube page first")
+            return
+        }
+        try {
+            view.evaluateJavascript(
+                "(function(){try{var a=document.querySelector(" +
+                    "'#owner a[href^=\"/@\"], #owner a[href*=\"/channel/\"], " +
+                    "ytd-video-owner-renderer a[href], #upload-info a[href]');" +
+                    "return a?a.getAttribute('href'):'';}catch(e){return '';}})();"
+            ) { raw ->
+                val href = raw?.trim()?.trim('"') ?: ""
+                if (href.isBlank()) {
+                    Ui.toast(this, "This page does not name its channel")
+                } else {
+                    val full = if (href.startsWith("http")) href else "https://www.youtube.com" + href
+                    blockYouTube(full, view.title ?: "")
+                }
+            }
+        } catch (t: Throwable) {
+            Ui.toast(this, "This page does not name its channel")
+        }
+    }
+
+    /** True when the open page (or [link]) can be blocked as YouTube content. */
+    private fun youtubeTarget(link: String): String {
+        if (link.isNotBlank() && YouTubeBlocksRepository.isYouTubeUrl(link)) return link
+        val current = activeUrl()
+        return if (YouTubeBlocksRepository.isYouTubeUrl(current)) current else ""
     }
 
     private fun sameOrigin(currentUrl: String, origin: Uri): Boolean {
@@ -2778,6 +3003,61 @@ class MainActivity : BaseActivity() {
                     )
                 )
             )
+        }
+
+        // 7.4: YouTube gets its own section: block the video, the short or the whole
+        // channel — permanently, from the link that was long-pressed.
+        val ytUrl = youtubeTarget(link)
+        if (ytUrl.isNotEmpty()) {
+            val rows = ArrayList<com.omni.browser.ui.ChromeMenuSheet.Row>()
+            val videoId = YouTubeBlocksRepository.videoIdOf(ytUrl)
+            val shortId = YouTubeBlocksRepository.shortIdOf(ytUrl)
+            val channelId = YouTubeBlocksRepository.channelIdOf(ytUrl)
+            val playlistId = YouTubeBlocksRepository.playlistIdOf(ytUrl)
+            val name = linkText.ifBlank { "" }.trim().take(60)
+            if (shortId.isNotBlank()) {
+                rows.add(
+                    com.omni.browser.ui.ChromeMenuSheet.Row(
+                        "⛔", "Block this Short", "Permanent · undo from the sidebar"
+                    ) { blockYouTube(ytUrl, name) }
+                )
+            }
+            if (videoId.isNotBlank()) {
+                rows.add(
+                    com.omni.browser.ui.ChromeMenuSheet.Row(
+                        "⛔", "Block this video", "Permanent · undo from the sidebar"
+                    ) { blockYouTube(ytUrl, name) }
+                )
+            }
+            if (playlistId.isNotBlank()) {
+                rows.add(
+                    com.omni.browser.ui.ChromeMenuSheet.Row(
+                        "⛔", "Block this playlist", "Permanent · undo from the sidebar"
+                    ) { blockYouTube(ytUrl, name) }
+                )
+            }
+            if (channelId.isNotBlank()) {
+                rows.add(
+                    com.omni.browser.ui.ChromeMenuSheet.Row(
+                        "⛔", "Block this channel", "@" + channelId + " · every card disappears"
+                    ) { blockYouTube(ytUrl, name) }
+                )
+            }
+            // a watch page also knows its channel, but only through the page itself
+            if (youtubeCanBlockPageChannel(ytUrl) && channelId.isBlank()) {
+                rows.add(
+                    com.omni.browser.ui.ChromeMenuSheet.Row(
+                        "⛔", "Block this channel", "Blocks the channel of the open page"
+                    ) { blockCurrentYouTubeChannel() }
+                )
+            }
+            rows.add(
+                com.omni.browser.ui.ChromeMenuSheet.Row(
+                    "📋", "Blocked on YouTube (" + YouTubeBlocksRepository.count() + ")",
+                    "Open the list · undo one or many"
+                ) { com.omni.browser.ui.Panels.youtubeBlocked(this) }
+            )
+            sections.add(com.omni.browser.ui.ChromeMenuSheet.Section("YouTube", rows))
         }
 
         if (sections.isEmpty()) {
