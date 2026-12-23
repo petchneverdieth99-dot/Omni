@@ -759,10 +759,6 @@ class TabsActivity : BaseActivity() {
                 holder.more.visibility = View.VISIBLE
                 holder.more.setOnClickListener { showGroupMenu(group) }
                 holder.frame.contentDescription = "Empty folder " + group.name
-                holder.card.setOnLongClickListener {
-                    showGroupMenu(group)
-                    true
-                }
                 return
             }
             holder.mosaic.visibility = View.VISIBLE
@@ -798,10 +794,6 @@ class TabsActivity : BaseActivity() {
             holder.more.visibility = View.VISIBLE
             holder.more.setOnClickListener { showGroupMenu(group) }
             holder.frame.contentDescription = "Folder " + group.name + ", " + members.size + " tabs"
-            holder.card.setOnLongClickListener {
-                showGroupMenu(group)
-                true
-            }
         }
 
         private fun bindTab(holder: TabHolder, tab: BrowserTab) {
@@ -840,7 +832,6 @@ class TabsActivity : BaseActivity() {
                 else -> "📄 no folder"
             }
             holder.count.setTextColor(if (active) ThemeManager.accentColor() else muted())
-            holder.more.visibility = View.GONE
             holder.close.visibility = if (tab.pinned) View.GONE else View.VISIBLE
             holder.close.setOnClickListener { closeTab(tab) }
 
@@ -860,12 +851,12 @@ class TabsActivity : BaseActivity() {
                 holder.preview.scaleType = ImageView.ScaleType.CENTER
                 holder.preview.setBackgroundColor(ThemeManager.elevated())
             }
+            // the ⋮ over the preview is the tab's menu; the ✕ in the tab bar closes it.
+            // (A long-press on the card belongs to the drag helper, not to a dialog.)
+            holder.more.visibility = View.VISIBLE
+            holder.more.setOnClickListener { showTabMenu(tab) }
             holder.frame.contentDescription = "Tab " + title
             holder.card.setOnClickListener { openTab(tab) }
-            holder.card.setOnLongClickListener {
-                showTabMenu(tab)
-                true
-            }
         }
     }
 
