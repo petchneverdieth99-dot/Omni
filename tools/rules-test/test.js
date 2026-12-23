@@ -666,6 +666,52 @@ new Promise((resolve) => {
     resolve();
   });
 }).then(() => {
+  // 7.9: a focus that moves the reader up is put back, whoever made it
+  return new Promise((resolve) => {
+    console.log('7.9: a focus that moves the reader up is put back');
+    const JUMP_KT = path.join(ROOT, 'app/src/main/java/com/omni/browser/browser/PageGuard.kt');
+    const dom = new JSDOM(
+      '<!doctype html><html><body><a id="brand" href="/">logo</a><a id="thumb" href="/g/1/">read</a></body></html>',
+      { url: 'https://hentaiforce.example/g/1/', runScripts: 'outside-only', pretendToBeVisual: true }
+    );
+    const w = dom.window;
+    let y = 0;
+    const scrolls = [];
+    Object.defineProperty(w, 'pageYOffset', { configurable: true, get: () => y });
+    Object.defineProperty(w, 'scrollY', { configurable: true, get: () => y });
+    w.scrollTo = (x, top) => { scrolls.push(top); y = top; };
+    const brand = w.document.getElementById('brand');
+    const thumb = w.document.getElementById('thumb');
+    // the logo sits at document top (0..60); the link is far down the page
+    const rectAt = (docTop, height) => () => ({ top: docTop - y, bottom: docTop - y + height, height });
+    brand.getBoundingClientRect = rectAt(0, 60);
+    thumb.getBoundingClientRect = rectAt(2000, 40);
+    w.eval(rawString(JUMP_KT, 'val SCRIPT: String ='));
+    const fire = () => w.dispatchEvent(new w.Event('scroll'));
+    const focusin = (el) => el.dispatchEvent(new w.FocusEvent('focusin', { bubbles: true }));
+
+    y = 2100; fire();                                   // the reader is at 2100
+    y = 0; focusin(brand);                              // the logo takes focus and the page jumps up
+    check('a focus on the logo puts the reader back where it was', y === 2100 && scrolls.length === 1, y);
+
+    y = 2100; fire();
+    y = 2000; focusin(brand);                           // a 100 px move is small: not a jump
+    check('a move of under 150 px is left alone', y === 2000 && scrolls.length === 1, JSON.stringify(scrolls));
+    y = 2100; fire();
+
+    y = 2100; fire();
+    thumb.getBoundingClientRect = rectAt(2100 + 300, 40);   // a link on screen takes focus
+    focusin(thumb);
+    check('a focus on screen leaves the reader alone', y === 2100 && scrolls.length === 1, y);
+
+    y = 2100; fire();
+    brand.getBoundingClientRect = rectAt(0, 60);
+    brand.dispatchEvent(new w.Event('touchstart', { bubbles: true }));   // the finger is on the logo itself
+    y = 0; focusin(brand);
+    check('a finger on the focused element is not overruled', y === 0 && scrolls.length === 1, y);
+    resolve();
+  });
+}).then(() => {
   console.log('');
   console.log((failures === 0 ? 'ALL ' + checks + ' CHECKS PASSED' : failures + ' of ' + checks + ' CHECKS FAILED'));
   process.exit(failures === 0 ? 0 : 1);

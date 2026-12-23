@@ -1,4 +1,4 @@
-# Omni Browser 7.8
+# Omni Browser 7.9
 
 A small, private Android browser built around three ideas:
 
@@ -12,6 +12,16 @@ A small, private Android browser built around three ideas:
 Package `com.omni.browser` · minSdk 26 · targetSdk 35 · Kotlin + WebView.
 
 ---
+
+## 0. What is new in 7.9 — a focus can no longer move the reader up
+
+- **A focus that moves the reader up is put back.** On hentaiforce.net and nhentai.net the
+  page kept focusing the site's logo at the top, and the reader jumped to the top with it.
+  Now, when a focus lands on an element above the reader and the page moved up by 150 px
+  or more, the reader goes back to where it was. A finger on the element is left alone.
+- The Scroll jump log records a "focus-held" entry with the calling script when a page script
+  focuses an element above the reader, and a "focus-undone" entry when a jump is put back.
+- No script scrolls the page on a timer or on a scroll. Gallery scrolling is untouched.
 
 ## 0. What is new in 7.8 — focus no longer scrolls the page up
 

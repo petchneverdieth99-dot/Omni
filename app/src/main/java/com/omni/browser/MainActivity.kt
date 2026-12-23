@@ -1893,7 +1893,7 @@ class MainActivity : BaseActivity() {
 
     private fun showAbout() {
         val version = try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "7.8"
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "7.9"
         } catch (t: Throwable) {
             "2.0"
         }

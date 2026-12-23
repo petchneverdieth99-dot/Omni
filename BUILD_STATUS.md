@@ -268,3 +268,10 @@ touch-driven jumps. versionCode 18 / 7.7, tag `v7.7.0`. Page-script suite: **101
 The page focused its logo link (above the reader) after every touch, and the focus call
 scrolled the page to the top. A focus call on an element entirely above the viewport is
 now taken without the scroll. versionCode 19 / 7.8, tag `v7.8.0`. Page-script suite: **104 checks**.
+
+## 7.9 — a focus can no longer move the reader up
+
+7.8's focus hold did not stop the logo focus (the log still showed it). 7.9 restores the
+reader's position when a focus lands above it and the page moves up by 150 px or more. The
+log records "focus-held" and "focus-undone". versionCode 20 / 7.9, tag `v7.9.0`.
+Page-script suite: **108 checks**.

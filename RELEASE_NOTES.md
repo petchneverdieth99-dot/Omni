@@ -1,3 +1,33 @@
+# Omni Browser 7.9 — a focus can no longer move the reader up
+
+versionCode **20**, versionName **7.9**, same key, installs over 7.8.
+
+## 1. What happened
+
+7.8 did not fix it. The scroll-jump log from the 7.8 build still showed
+`a.navbar-brand` (the site logo) focused before every jump. The focus hold in 7.8 applies only
+to a `focus()` call that goes through the page's `HTMLElement.prototype.focus`; the log shows
+the focus still happens, so it comes from somewhere 7.8 does not cover.
+
+## 2. The fix
+
+- When a focus lands on an element above the reader and the page then moves up by 150 px or
+  more, the reader is put back to its last known position. This does not depend on what made
+  the focus. A finger on the element is left alone.
+- The Scroll jump log now shows "focus-held" (a page `focus()` call on an element above the
+  reader, with the calling script) and "focus-undone" (a jump that was put back).
+
+## Tests
+
+Page-script suite: **108 checks**, all passing. New: a focus on the logo puts the reader back;
+a move under 150 px is left alone; a focus on screen is left alone; a finger on the element is
+not overruled.
+
+## Honest limits
+
+Verified in jsdom, which cannot scroll, and from the log. The sandbox cannot run Android or
+reach the sites. If it still jumps, send the Scroll jump log text: the "focus-undone" and
+"focus-held" entries will show whether the restore ran and which script focused the logo.
 # Omni Browser 7.8 — focus no longer scrolls the page up
 
 versionCode **19**, versionName **7.8**, same key, installs over 7.7.

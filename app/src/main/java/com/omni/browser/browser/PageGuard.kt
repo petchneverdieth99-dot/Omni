@@ -261,10 +261,45 @@ object PageGuard {
           var box = this.getBoundingClientRect();
           if (box.bottom < 0 && !(options && options.preventScroll)) {
             options = Object.assign({}, options || {}, { preventScroll: true });
+            if (window.__omniJumpNote) {
+              var where = String(new Error().stack || '').split('\n').slice(2, 4).join(' | ');
+              window.__omniJumpNote('focus-held', 'script focus() on ' + ((this.tagName || '') + ' ' + (this.className || '')).trim() + ' from ' + where.slice(0, 200));
+            }
           }
         } catch (e) { }
         return nativeFocus.call(this, options);
       };
+    }
+
+    // 7.9: whoever focuses an element above the reader, a focus that moves the
+    // reader up is undone. The reader's last known position is kept from the scroll
+    // events; a focus that lands above it, and leaves the page higher by more than
+    // 150 px, is put back. A finger on the element itself is left alone.
+    if (!window.__omniFocusUndo) {
+      window.__omniFocusUndo = true;
+      var keptY = window.pageYOffset || 0;
+      var touchedNode = null;
+      window.addEventListener('scroll', function () {
+        keptY = window.pageYOffset || 0;
+      }, { passive: true });
+      window.addEventListener('touchstart', function (event) {
+        touchedNode = event.target;
+      }, { passive: true, capture: true });
+      document.addEventListener('focusin', function (event) {
+        try {
+          var el = event.target;
+          if (!el || !el.getBoundingClientRect) { return; }
+          var box = el.getBoundingClientRect();
+          var nowY = window.pageYOffset || 0;
+          var wasAbove = (box.top + nowY) + box.height <= keptY + 1;
+          if (!wasAbove || nowY > keptY - 150) { return; }
+          if (touchedNode && el.contains && el.contains(touchedNode)) { return; }
+          window.scrollTo(0, keptY);
+          if (window.__omniJumpNote) {
+            window.__omniJumpNote('focus-undone', 'focus on ' + ((el.tagName || '') + ' ' + (el.className || '')).trim() + ' moved the reader from ' + keptY + ' to ' + nowY + ', put back');
+          }
+        } catch (e) { }
+      }, true);
     }
 
     // ----------------------------------------------------- scroll jump recorder
@@ -309,6 +344,7 @@ object PageGuard {
       window.addEventListener('focusin', function (event) {
         jumpNote('focus', jumpDescribe(event.target));
       }, true);
+      window.__omniJumpNote = jumpNote;
       try {
         var jumpObserver = new MutationObserver(function (records) {
           var limit = Math.min(records.length, 60);

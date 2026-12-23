@@ -88,7 +88,7 @@ object BackupManager {
         return JSONObject().apply {
             put("format", FORMAT)
             put("version", VERSION)
-            put("app", "Omni Browser 7.8")
+            put("app", "Omni Browser 7.9")
             put("createdAt", System.currentTimeMillis())
             put("data", data)
         }
