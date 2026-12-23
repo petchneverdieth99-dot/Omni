@@ -85,11 +85,6 @@
 
             <TextView
                 style="@style/DrawerRow"
-                android:id="@+id/btnYouTubeBlocked"
-                android:text="⛔   Blocked on YouTube" />
-
-            <TextView
-                style="@style/DrawerRow"
                 android:id="@+id/btnScrollLog"
                 android:text="🧭   Scroll jump log" />
 

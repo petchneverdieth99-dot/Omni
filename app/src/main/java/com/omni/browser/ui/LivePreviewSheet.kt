@@ -184,7 +184,10 @@ class LivePreviewSheet(
                 val target = ZoomRepository.get(Ui.hostOf(u ?: url))
                 if (target != 100) {
                     try {
-                        w.evaluateJavascript(PageZoom.scriptWithRetry(target), null)
+                        val px = if (w.width > 0) w.width else activity.resources.displayMetrics.widthPixels
+                        w.evaluateJavascript(
+                            PageZoom.scriptWithRetry(target, px / activity.resources.displayMetrics.density), null
+                        )
                     } catch (t: Throwable) {
                         // a page that refuses scripts keeps its size
                     }

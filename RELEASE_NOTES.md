@@ -1,3 +1,48 @@
+# Omni Browser 8.0 — stronger ad blocking, YTBlock, Chrome zoom, tabs
+
+versionCode **22**, versionName **8.0**, same key, installs over 7.10.
+
+## What is new
+
+- **Stronger ad blocking, no trash tabs.** The adult pop-under chain is blocked:
+  `wantboobs.com`, `hornystudents.com`, `plugrush.com` and `adultadworld.com`, the
+  `click_id=pop` + digit tag that these networks put on every click, and the `/sexpops`
+  landing path. A pop-under tab is refused on the main frame, and a tapped link into the
+  chain is stopped on the page.
+- **YTBlock replaces the built-in YouTube blocklist.** The built-in blocklist is removed
+  (its drawer row, the link long-press section, the page script, and the backup entries).
+  On the first launch of 8.0 the app installs **YTBlock** (Chrome Web Store id
+  `nedcanggplmbbgmlpcjiafgjcpdimpea`) once. If the install fails, the app says why and tries
+  again on the next launch; you can also install it from the Store. Your old blocklist file
+  (`youtube_blocks.json`) stays on the device, unused.
+- **Chrome-style zoom.** Zoom changes the page's layout width, as Chrome does, so columns
+  re-flow: 50 % shows more columns, 150 % fewer. The page's own viewport is kept for 100 %.
+  The steps are Chrome's ladder (25 … 500 %).
+- **Bigger switcher tiles.** Tabs and tab groups are tall, phone-shaped cards: 2 columns on a
+  phone, 3 at 600 dp and wider.
+- **Chrome-style tab drag.** A tab follows the finger, its neighbours slide out of the way, and
+  the tab settles into its slot before the new order is saved. A cancelled drag glides back.
+
+## Not yet verified on a device
+
+- The zoom re-flow and the tab drag have been written and reasoned through, but not yet
+  compared with Chrome on a phone. Please report any page that does not re-flow like Chrome.
+- YTBlock is installed through the app's extension engine. That engine runs content scripts;
+  YTBlock's background worker may not run. Please report whether YouTube blocking works.
+
+## Limit
+
+Restoring a reading place works on the posts a page has loaded. On a feed that loads more as
+you scroll, a place far down (for example the 14,677th post) is reached only once the page has
+loaded those posts again.
+
+## Tests
+
+Page-script suite: **104 checks**, all passing. The YouTube checks were removed with the
+built-in blocklist. The zoom checks and the new pop-under checks were added.
+
+---
+
 # Omni Browser 7.10 — keep your place, and lock it
 
 versionCode **21**, versionName **7.10**, same key, installs over 7.9.
@@ -12,10 +57,11 @@ versionCode **21**, versionName **7.10**, same key, installs over 7.9.
   that no finger made is undone. Normal scrolling and flings are unaffected. A new address ends
   the lock.
 
-## Limit
+## Limit (7.10)
 
 On feeds that load more as you scroll, the restore only reaches the posts the page loads by
-itself. A 14,677th-post position needs the page to reload those posts too.
+itself. Reaching a place far down such a feed (for example the 14,677th post) needs the page to
+load those posts again first.
 
 ## Tests
 

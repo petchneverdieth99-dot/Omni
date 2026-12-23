@@ -59,9 +59,9 @@ import com.omni.browser.browser.ScrollMemory
 import com.omni.browser.browser.PageZoom
 import com.omni.browser.browser.ContextScript
 import com.omni.browser.browser.ExtensionsRepository
+import com.omni.browser.browser.YtBlockExtension
 import com.omni.browser.browser.RuleScript
 import com.omni.browser.browser.StealthScript
-import com.omni.browser.browser.YouTubeBlockScript
 import com.omni.browser.data.BackupManager
 import com.omni.browser.data.Bookmark
 import com.omni.browser.data.BookmarksRepository
@@ -76,8 +76,6 @@ import com.omni.browser.data.SearchEngine
 import com.omni.browser.data.SettingsRepository
 import com.omni.browser.data.SiteAppsRepository
 import com.omni.browser.data.TabsRepository
-import com.omni.browser.data.YouTubeBlock
-import com.omni.browser.data.YouTubeBlocksRepository
 import com.omni.browser.data.WebPanelsRepository
 import com.omni.browser.data.ZoomRepository
 import com.omni.browser.ui.BookmarksActivity
@@ -250,6 +248,9 @@ class MainActivity : BaseActivity() {
         Blocker.enabled = SettingsRepository.adBlockEnabled
         Blocker.cosmeticEnabled = SettingsRepository.cosmeticFilterEnabled
         desktopMode = SettingsRepository.desktopMode
+
+        // 8.0: YTBlock replaces the built-in YouTube blocklist; installed once.
+        ensureYtBlockInstalled()
 
         setContentView(R.layout.activity_main)
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
@@ -685,20 +686,6 @@ class MainActivity : BaseActivity() {
             drawerLayout.closeDrawers()
             toggleScrollLock()
         }
-        // 7.4: the YouTube blocklist, one tap from the right sidebar.
-        findViewById<TextView>(R.id.btnYouTubeBlocked).setOnClickListener {
-            drawerLayout.closeDrawers()
-            Panels.youtubeBlocked(this) {
-                val url = activeUrl()
-                val title = TabsRepository.activeTab()?.title ?: ""
-                if (YouTubeBlocksRepository.isYouTubeUrl(url)) {
-                    blockYouTube(url, title)
-                } else {
-                    Ui.toast(this, "Open a YouTube page first")
-                }
-            }
-            syncRightDrawer()
-        }
         findViewById<TextView>(R.id.btnVideo).setOnClickListener {
             drawerLayout.closeDrawers()
             Panels.videos(this, currentWebView()) { url, name -> downloadVideo(url, name) }
@@ -1022,13 +1009,6 @@ class MainActivity : BaseActivity() {
         val pinned = tab?.pinned == true
         row.text = if (pinned) "📌   Unpin this tab" else "📌   Pin this tab"
         row.alpha = if (tab == null) 0.5f else 1f
-        // 7.4: the YouTube row carries the live count of blocked items.
-        try {
-            findViewById<TextView>(R.id.btnYouTubeBlocked)?.text =
-                "⛔   Blocked on YouTube (" + YouTubeBlocksRepository.count() + ")"
-        } catch (t: Throwable) {
-            // a sidebar row is never worth a crash
-        }
     }
 
     private fun openSession() {
@@ -1817,6 +1797,13 @@ class MainActivity : BaseActivity() {
         }
     }
 
+    /** The width of [view] in device-independent pixels (the screen width if it is not laid out yet). */
+    private fun viewportDp(view: WebView): Float {
+        val density = resources.displayMetrics.density
+        val px = if (view.width > 0) view.width else resources.displayMetrics.widthPixels
+        return px / density
+    }
+
     /** Applies a full-page zoom to one WebView. */
     private fun applyPageZoom(view: WebView, percent: Int, announce: Boolean = true) {
         val clamped = PageZoom.clamp(percent)
@@ -1824,7 +1811,7 @@ class MainActivity : BaseActivity() {
             // textZoom stays neutral: the CSS zoom already scales the letters, and
             // doing both would double the size of text inside images and buttons.
             if (view.settings.textZoom != 100) view.settings.textZoom = 100
-            view.evaluateJavascript(PageZoom.scriptWithRetry(clamped), null)
+            view.evaluateJavascript(PageZoom.scriptWithRetry(clamped, viewportDp(view)), null)
             if (announce) Ui.toast(this, "Zoom " + clamped + "%")
         } catch (t: Throwable) {
             // a page that refuses scripts keeps its current size
@@ -1919,7 +1906,7 @@ class MainActivity : BaseActivity() {
 
     private fun showAbout() {
         val version = try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "7.10"
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "8.0"
         } catch (t: Throwable) {
             "2.0"
         }
@@ -2193,13 +2180,6 @@ class MainActivity : BaseActivity() {
 
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val target = request.url.toString()
-
-            // 7.4: the "Undo" button on a blocked YouTube page. No JavaScript bridge
-            // is involved: the page links to omni://unblock?key=… and this catches it.
-            if (target.startsWith("omni://unblock")) {
-                handleYouTubeUnblock(target, view)
-                return true
-            }
 
             // 7.0: "an ad trashed my tab". Three separate guards, in order of how
             // certain they are:
@@ -2682,28 +2662,9 @@ class MainActivity : BaseActivity() {
      */
     private val pageHygieneScript: String get() = PageGuard.SCRIPT
 
-    /**
-     * 7.4: the YouTube blocklist, applied on every phase of a YouTube page.
-     *
-     * The list itself lives in [YouTubeBlocksRepository]; the script is rebuilt from
-     * it each time, so undoing an entry takes effect on the next page load and on
-     * the next scan of the page you are already on.
-     */
-    private fun injectYouTubeBlocks(view: WebView, url: String) {
-        if (!YouTubeBlocksRepository.isYouTubeUrl(url)) return
-        if (YouTubeBlocksRepository.count() == 0) return
-        try {
-            val script = YouTubeBlockScript.build(YouTubeBlocksRepository.scriptPayload(), url)
-            view.evaluateJavascript(script, null)
-        } catch (t: Throwable) {
-            // a blocklist must never stop a page from loading
-        }
-    }
-
     private fun injectForPage(view: WebView, url: String, phase: String) {
         if (!url.startsWith("http")) return
         if (phase == "start") {
-            injectYouTubeBlocks(view, url)
             view.evaluateJavascript(pageHygieneScript, null)
             applyBlockerCss(view, url)
             applyRules(view, url)
@@ -2717,7 +2678,6 @@ class MainActivity : BaseActivity() {
             applyRules(view, url)
             applyBlockerCss(view, url)
             view.evaluateJavascript(pageHygieneScript, null)
-            injectYouTubeBlocks(view, url)
             view.evaluateJavascript(ContextScript.SCRIPT, null)
             if (SettingsRepository.adBlockEnabled) {
                 view.evaluateJavascript(AdGuardScript.SCRIPT, null)
@@ -2825,110 +2785,6 @@ class MainActivity : BaseActivity() {
                 }
             }
         }
-    }
-
-    // ------------------------------------------------------- youtube blocking
-
-    /**
-     * Undoes one block from the page's own button.
-     *
-     * The page asked for it, so the reader is already looking at an Omni panel: the
-     * entry is removed, the list is saved, and the page is reloaded so the content
-     * really is back.
-     */
-    private fun handleYouTubeUnblock(target: String, view: WebView) {
-        val key = try {
-            Uri.parse(target).getQueryParameter("key") ?: ""
-        } catch (t: Throwable) {
-            ""
-        }
-        if (key.isBlank()) {
-            Ui.toast(this, "Nothing to undo")
-            return
-        }
-        val block = YouTubeBlocksRepository.find(key)
-        if (!YouTubeBlocksRepository.remove(key)) {
-            Ui.toast(this, "That item is not blocked any more")
-            return
-        }
-        ChangeBus.youtubeBlocksChanged()
-        syncRightDrawer()
-        val label = block?.title?.ifBlank { null } ?: key
-        Ui.toast(this, "Unblocked “" + label.take(42) + "”")
-        try {
-            view.reload()
-        } catch (t: Throwable) {
-            // the page can be gone; the list is what matters
-        }
-    }
-
-    /**
-     * Blocks whatever the reader pointed at. [url] is the best address we have (the
-     * link, or the page itself) and [title] what it is called on screen.
-     */
-    private fun blockYouTube(url: String, title: String, thumb: String = "") {
-        if (!YouTubeBlocksRepository.isYouTubeUrl(url)) {
-            Ui.toast(this, "That is not a YouTube address")
-            return
-        }
-        val block = YouTubeBlocksRepository.addFromUrl(url, title, thumb = thumb)
-        if (block == null) {
-            Ui.toast(this, "Open the video, short or channel first")
-            return
-        }
-        ChangeBus.youtubeBlocksChanged()
-        syncRightDrawer()
-        Ui.toast(
-            this,
-            YouTubeBlock.label(block.type) + " blocked · “" + block.title.take(38) + "”"
-        )
-        // re-run the list on the page that is open, so the cards disappear now
-        currentWebView()?.let { view ->
-            injectYouTubeBlocks(view, view.url ?: activeUrl())
-        }
-    }
-
-    /** A watch page knows its channel only through the page, not the URL. */
-    private fun youtubeCanBlockPageChannel(url: String): Boolean =
-        YouTubeBlocksRepository.isYouTubeUrl(url) &&
-            YouTubeBlocksRepository.channelIdOf(url).isBlank()
-
-    /**
-     * Blocks the channel of the page that is open: the page reports its own channel
-     * link through the context script, so the first channel link on it is the one.
-     */
-    private fun blockCurrentYouTubeChannel() {
-        val view = currentWebView() ?: return
-        val url = view.url ?: activeUrl()
-        if (!YouTubeBlocksRepository.isYouTubeUrl(url)) {
-            Ui.toast(this, "Open a YouTube page first")
-            return
-        }
-        try {
-            view.evaluateJavascript(
-                "(function(){try{var a=document.querySelector(" +
-                    "'#owner a[href^=\"/@\"], #owner a[href*=\"/channel/\"], " +
-                    "ytd-video-owner-renderer a[href], #upload-info a[href]');" +
-                    "return a?a.getAttribute('href'):'';}catch(e){return '';}})();"
-            ) { raw ->
-                val href = raw?.trim()?.trim('"') ?: ""
-                if (href.isBlank()) {
-                    Ui.toast(this, "This page does not name its channel")
-                } else {
-                    val full = if (href.startsWith("http")) href else "https://www.youtube.com" + href
-                    blockYouTube(full, view.title ?: "")
-                }
-            }
-        } catch (t: Throwable) {
-            Ui.toast(this, "This page does not name its channel")
-        }
-    }
-
-    /** True when the open page (or [link]) can be blocked as YouTube content. */
-    private fun youtubeTarget(link: String): String {
-        if (link.isNotBlank() && YouTubeBlocksRepository.isYouTubeUrl(link)) return link
-        val current = activeUrl()
-        return if (YouTubeBlocksRepository.isYouTubeUrl(current)) current else ""
     }
 
     private fun sameOrigin(currentUrl: String, origin: Uri): Boolean {
@@ -3086,61 +2942,6 @@ class MainActivity : BaseActivity() {
                     )
                 )
             )
-        }
-
-        // 7.4: YouTube gets its own section: block the video, the short or the whole
-        // channel — permanently, from the link that was long-pressed.
-        val ytUrl = youtubeTarget(link)
-        if (ytUrl.isNotEmpty()) {
-            val rows = ArrayList<com.omni.browser.ui.ChromeMenuSheet.Row>()
-            val videoId = YouTubeBlocksRepository.videoIdOf(ytUrl)
-            val shortId = YouTubeBlocksRepository.shortIdOf(ytUrl)
-            val channelId = YouTubeBlocksRepository.channelIdOf(ytUrl)
-            val playlistId = YouTubeBlocksRepository.playlistIdOf(ytUrl)
-            val name = linkText.ifBlank { "" }.trim().take(60)
-            if (shortId.isNotBlank()) {
-                rows.add(
-                    com.omni.browser.ui.ChromeMenuSheet.Row(
-                        "⛔", "Block this Short", "Permanent · undo from the sidebar"
-                    ) { blockYouTube(ytUrl, name) }
-                )
-            }
-            if (videoId.isNotBlank()) {
-                rows.add(
-                    com.omni.browser.ui.ChromeMenuSheet.Row(
-                        "⛔", "Block this video", "Permanent · undo from the sidebar"
-                    ) { blockYouTube(ytUrl, name) }
-                )
-            }
-            if (playlistId.isNotBlank()) {
-                rows.add(
-                    com.omni.browser.ui.ChromeMenuSheet.Row(
-                        "⛔", "Block this playlist", "Permanent · undo from the sidebar"
-                    ) { blockYouTube(ytUrl, name) }
-                )
-            }
-            if (channelId.isNotBlank()) {
-                rows.add(
-                    com.omni.browser.ui.ChromeMenuSheet.Row(
-                        "⛔", "Block this channel", "@" + channelId + " · every card disappears"
-                    ) { blockYouTube(ytUrl, name) }
-                )
-            }
-            // a watch page also knows its channel, but only through the page itself
-            if (youtubeCanBlockPageChannel(ytUrl) && channelId.isBlank()) {
-                rows.add(
-                    com.omni.browser.ui.ChromeMenuSheet.Row(
-                        "⛔", "Block this channel", "Blocks the channel of the open page"
-                    ) { blockCurrentYouTubeChannel() }
-                )
-            }
-            rows.add(
-                com.omni.browser.ui.ChromeMenuSheet.Row(
-                    "📋", "Blocked on YouTube (" + YouTubeBlocksRepository.count() + ")",
-                    "Open the list · undo one or many"
-                ) { com.omni.browser.ui.Panels.youtubeBlocked(this) }
-            )
-            sections.add(com.omni.browser.ui.ChromeMenuSheet.Section("YouTube", rows))
         }
 
         if (sections.isEmpty()) {
@@ -3418,6 +3219,32 @@ class MainActivity : BaseActivity() {
             }
             .setPositiveButton("Install") { _, _ -> installExtensionFromStore(id) }
             .show()
+    }
+
+    /**
+     * 8.0: installs YTBlock from the Chrome Web Store, once. It is skipped when the
+     * flag is set or when an extension named YTBlock is already installed.
+     */
+    private fun ensureYtBlockInstalled() {
+        if (YtBlockExtension.doneBefore()) return
+        if (YtBlockExtension.isInstalled()) {
+            YtBlockExtension.markDone()
+            return
+        }
+        Thread {
+            val result = CrxInstaller.installFromStore(this, YtBlockExtension.STORE_ID)
+            mainHandler.post {
+                if (isFinishing || isDestroyed) return@post
+                result.onSuccess { info ->
+                    YtBlockExtension.markDone()
+                    ChangeBus.extensionsChanged()
+                    changeWatcherReload()
+                    Ui.toast(this, "Installed ${info.name} ${info.version}")
+                }.onFailure { error ->
+                    Ui.toast(this, "YTBlock could not be installed: ${error.message ?: "unknown error"}")
+                }
+            }
+        }.start()
     }
 
     /** Downloads + installs an extension off the main thread. */

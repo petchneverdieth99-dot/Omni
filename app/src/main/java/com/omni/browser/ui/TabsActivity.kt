@@ -42,6 +42,8 @@ import com.omni.browser.util.Ui
  * Drag and drop: a tab dropped on a group card joins it, a tab dropped on another
  * loose tab creates a new group with both, a group dropped on a group merges them.
  */
+private const val PHONE_RATIO = 2.0f
+
 class TabsActivity : BaseActivity() {
 
     private lateinit var toolbar: MaterialToolbar
@@ -88,7 +90,7 @@ class TabsActivity : BaseActivity() {
         root.addView(empty, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         list = RecyclerView(this)
-        list.layoutManager = GridLayoutManager(this, 4)
+        list.layoutManager = GridLayoutManager(this, switcherColumns())
         list.setPadding(Ui.dp(this, 4f), Ui.dp(this, 4f), Ui.dp(this, 4f), Ui.dp(this, 12f))
         list.clipToPadding = false
         adapter = SwitcherAdapter()
@@ -564,7 +566,22 @@ class TabsActivity : BaseActivity() {
     // picture, and folder cards that show the group colour, the group name and a
     // mosaic of what is inside. 6.1 puts four of those in a row instead of five.
 
-    private fun cardHeight(): Int = Ui.dp(this, 192f)
+    /**
+     * 8.0: a phone screen's shape. Two columns on a phone (three on a wide screen),
+     * and every card is a vertical rectangle about twice as tall as it is wide, like
+     * the screen of a phone. Bigger than the 4-column grid it replaces.
+     */
+    private fun switcherColumns(): Int {
+        val widthDp = resources.displayMetrics.widthPixels / resources.displayMetrics.density
+        return if (widthDp >= 600f) 3 else 2
+    }
+
+    private fun cardHeight(): Int {
+        val usable = resources.displayMetrics.widthPixels - Ui.dp(this, 8f)
+        val slot = usable / switcherColumns()
+        val cardWidth = slot - Ui.dp(this, 4f)
+        return (cardWidth * PHONE_RATIO).toInt()
+    }
     private fun tabTopRadius(): Float = Ui.dp(this, 12f).toFloat()
     private fun tabBottomRadius(): Float = Ui.dp(this, 12f).toFloat()
     private fun folderRadius(): Float = Ui.dp(this, 12f).toFloat()

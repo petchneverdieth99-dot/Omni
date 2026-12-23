@@ -193,36 +193,50 @@ new Promise((resolve) => {
     }
   }
 
-  console.log('Page zoom (whole site)');
+  console.log('Page zoom (Chrome: the layout width changes)');
   {
     const ZOOM_KT = path.join(ROOT, 'app/src/main/java/com/omni/browser/browser/PageZoom.kt');
     const source = fs.readFileSync(ZOOM_KT, 'utf8');
-    const build = (pct) => {
-      const factor = Math.min(500, Math.max(25, pct)) / 100;
+    const build = (pct, screen) => {
       let script = source.slice(source.indexOf('return """') + 10);
       script = script.slice(0, script.indexOf('""".trimIndent()'));
-      script = script.replace('$factor', String(factor));
-      return script;
+      return script.replace('$level', String(Math.min(500, Math.max(25, pct))))
+        .replace('$screen', String(screen));
     };
-
-    const dom = new JSDOM('<!doctype html><html><body style="height:4000px">text</body></html>', {
+    const ORIGINAL = 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no';
+    const dom = new JSDOM('<!doctype html><html><head><meta name="viewport" content="' + ORIGINAL + '"></head>' +
+      '<body style="height:4000px">text</body></html>', {
       url: 'https://example.com/', runScripts: 'outside-only', pretendToBeVisual: true
     });
     const w = dom.window;
-    w.eval(build(150));
-    check('zoom scales the whole page body', w.document.body.style.zoom === '1.5',
-      w.document.body.style.zoom);
+    const meta = w.document.querySelector('meta[name="viewport"]');
+    w.eval(build(150, 411));
+    // base = 1024 CSS px (jsdom's innerWidth): layout 1024/1.5 = 683, initial scale 1.5 × 411 / 1024 = 0.6021
+    check('zoom 150 lays the page out in fewer CSS pixels (the width changes)',
+      meta.getAttribute('content').indexOf('width=683') >= 0, meta.getAttribute('content'));
+    check('zoom 150 sets the initial scale so the page still fills the screen',
+      meta.getAttribute('content').indexOf('initial-scale=0.6021') >= 0, meta.getAttribute('content'));
+    check('the page keeps its own other viewport settings',
+      meta.getAttribute('content').indexOf('user-scalable=no') >= 0, meta.getAttribute('content'));
+    check('the page\'s original viewport is kept for 100 %',
+      meta.getAttribute('data-omni-orig') === ORIGINAL, meta.getAttribute('data-omni-orig'));
     check('zoom remembers its factor', w.__omniZoom === '1.5', w.__omniZoom);
 
-    w.eval(build(100));
-    check('zoom 100 removes the zoom', w.document.body.style.zoom === '',
-      w.document.body.style.zoom);
+    w.eval(build(100, 411));
+    check('zoom 100 gives the page its own viewport back, exactly',
+      meta.getAttribute('content') === ORIGINAL && !meta.hasAttribute('data-omni-orig'), meta.getAttribute('content'));
+    check('zoom 100 does not scale the body any more', w.document.body.style.zoom === '', w.document.body.style.zoom);
 
-    let threw = null;
-    try { w.eval(build(250)); w.eval(build(25)); } catch (e) { threw = e; }
-    check('zoom clamps and re-applies without throwing', threw === null, threw && threw.message);
-    check('zoom half size applied last', w.document.body.style.zoom === '0.25',
-      w.document.body.style.zoom);
+    const bare = new JSDOM('<!doctype html><html><head></head><body>text</body></html>', {
+      url: 'https://example.com/', runScripts: 'outside-only', pretendToBeVisual: true
+    });
+    bare.window.eval(build(80, 411));
+    const made = bare.window.document.querySelector('meta[name="viewport"]');
+    check('a page with no viewport gets one while zoomed', made && made.getAttribute('data-omni-added') === '1',
+      made && made.getAttribute('content'));
+    bare.window.eval(build(100, 411));
+    check('and that one is taken away again at 100 %',
+      bare.window.document.querySelector('meta[name="viewport"]') === null);
   }
 
   {
@@ -389,122 +403,15 @@ new Promise((resolve) => {
     check('ad guard kept the normal iframe',
       frames.length === 1 && String(frames[0].src).indexOf('example.com/embed') >= 0);
     check('ad guard blocks a popunder without a tap', w.open('https://popads.net/x') === null);
-  }
-
-  // ------------------------------------------------------------------ 7.4
-  const YT_KT = path.join(ROOT, 'app/src/main/java/com/omni/browser/browser/YouTubeBlockScript.kt');
-  function buildYouTubeScript(blocks, url) {
-    return rawString(YT_KT, 'private val BODY =')
-      .replace('__BLOCKS__', JSON.stringify(blocks))
-      .replace('__URL__', JSON.stringify(url));
-  }
-  function ytWindow(html, url, blocks) {
-    const dom = new JSDOM(html, { url, runScripts: 'outside-only', pretendToBeVisual: true });
-    dom.window.eval(buildYouTubeScript(blocks, url));
-    return dom.window;
-  }
-
-  console.log('7.4: YouTube blocklist (the YTBlock job)');
-  {
-    const html = `<!doctype html><html><body>
-      <ytd-rich-item-renderer id="video1"><a href="/watch?v=AAA111bbb22"><img></a></ytd-rich-item-renderer>
-      <ytd-rich-item-renderer id="video2"><a href="/watch?v=ZZZ999yyy88"><img></a></ytd-rich-item-renderer>
-      <ytd-reel-item-renderer id="short1"><a href="/shorts/SHORTok123"><img></a></ytd-reel-item-renderer>
-      <ytd-reel-item-renderer id="short2"><a href="/shorts/SHORTno456"><img></a></ytd-reel-item-renderer>
-      <ytd-channel-renderer id="chan1"><a href="/@blockedcreator"><img></a></ytd-channel-renderer>
-      <ytd-channel-renderer id="chan2"><a href="/@nicecreator"><img></a></ytd-channel-renderer>
-      <ytd-compact-video-renderer id="side1"><a href="/watch?v=AAA111bbb22"><img></a></ytd-compact-video-renderer>
-    </body></html>`;
-    const w = ytWindow(html, 'https://www.youtube.com/', [
-      { t: 'video', i: 'aaa111bbb22', n: 'Blocked video' },
-      { t: 'short', i: 'shortok123', n: 'Blocked short' },
-      { t: 'channel', i: 'blockedcreator', n: 'Blocked channel' }
-    ]);
-    check('blocked video card hidden', w.document.getElementById('video1').style.display === 'none');
-    check('the sidebar copy of it hidden too', w.document.getElementById('side1').style.display === 'none');
-    check('other video untouched', w.document.getElementById('video2').style.display !== 'none');
-    check('blocked Short hidden', w.document.getElementById('short1').style.display === 'none');
-    check('other Short untouched', w.document.getElementById('short2').style.display !== 'none');
-    check('blocked channel card hidden', w.document.getElementById('chan1').style.display === 'none');
-    check('other channel untouched', w.document.getElementById('chan2').style.display !== 'none');
-    check('a clean page has no Omni overlay', w.document.getElementById('omni-ytblock-page') === null);
-  }
-
-  console.log('7.4: YouTube blocklist — the blocked page itself');
-  {
-    const watch = `<!doctype html><html><body>
-      <div id="player"><video id="v"></video></div>
-      <h1>Some video</h1>
-    </body></html>`;
-    const w = ytWindow(watch, 'https://www.youtube.com/watch?v=AAA111bbb22', [
-      { t: 'video', i: 'aaa111bbb22', n: 'Never again' }
-    ]);
-    const overlay = w.document.getElementById('omni-ytblock-page');
-    check('a blocked watch page gets the Omni panel', overlay !== null);
-    check('the panel names the video', w.document.getElementById('omni-ytblock-name').textContent === 'Never again');
-    check('the player is hidden', w.document.getElementById('player').style.visibility === 'hidden');
-    check('the video element is muted', w.document.getElementById('v').muted === true);
-    const undo = overlay && overlay.querySelector('a');
-    check('the panel offers Undo', undo !== null && undo.getAttribute('href').indexOf('omni://unblock?key=v%3A') === 0,
-      undo && undo.getAttribute('href'));
-
-    const open = ytWindow(watch, 'https://www.youtube.com/watch?v=OK99999zzz', [
-      { t: 'video', i: 'aaa111bbb22', n: 'Never again' }
-    ]);
-    check('an unblocked watch page is left alone',
-      open.document.getElementById('omni-ytblock-page') === null);
-  }
-
-  console.log('7.4: YouTube blocklist — Shorts and channels');
-  {
-    const shorts = `<!doctype html><html><body><div id="player"><video id="v"></video></div></body></html>`;
-    const w = ytWindow(shorts, 'https://www.youtube.com/shorts/SHORTok123', [
-      { t: 'short', i: 'shortok123', n: 'Blocked short' }
-    ]);
-    check('a blocked Short page is taken over',
-      w.document.getElementById('omni-ytblock-page') !== null);
-
-    const chan = ytWindow('<!doctype html><html><body><div id="page"></div></body></html>',
-      'https://www.youtube.com/@blockedcreator/videos', [
-        { t: 'channel', i: 'blockedcreator', n: 'Blocked channel' }
-      ]);
-    check('a blocked channel page is taken over',
-      chan.document.getElementById('omni-ytblock-page') !== null);
-
-    const hash = ytWindow('<!doctype html><html><body><div id="page"></div></body></html>',
-      'https://www.youtube.com/@someoneelse', [
-        { t: 'channel', i: 'blockedcreator', n: 'Blocked channel' }
-      ]);
-    check('another channel is not taken over',
-      hash.document.getElementById('omni-ytblock-page') === null);
-  }
-
-  console.log('7.4: YouTube blocklist — a new block applies to the open page');
-  {
-    const html = `<!doctype html><html><body>
-      <div id="feed">
-        <ytd-rich-item-renderer id="a"><a href="/watch?v=first0000aa"><img></a></ytd-rich-item-renderer>
-        <ytd-rich-item-renderer id="b"><a href="/watch?v=second000bb"><img></a></ytd-rich-item-renderer>
-      </div></body></html>`;
-    const dom = new JSDOM(html, {
-      url: 'https://www.youtube.com/', runScripts: 'outside-only', pretendToBeVisual: true
-    });
-    const w = dom.window;
-    w.eval(buildYouTubeScript([{ t: 'video', i: 'first0000aa', n: 'One' }], 'https://www.youtube.com/'));
-    check('the first block is applied', w.document.getElementById('a').style.display === 'none');
-    check('the second card is still there', w.document.getElementById('b').style.display !== 'none');
-    // the reader blocks one more video while the page is open
-    w.eval(buildYouTubeScript([
-      { t: 'video', i: 'first0000aa', n: 'One' },
-      { t: 'video', i: 'second000bb', n: 'Two' }
-    ], 'https://www.youtube.com/'));
-    check('a block added later hides the card already on screen',
-      w.document.getElementById('b').style.display === 'none',
-      w.document.getElementById('b').style.display);
-    // and an undo puts it back without a reload
-    w.eval(buildYouTubeScript([{ t: 'video', i: 'first0000aa', n: 'One' }], 'https://www.youtube.com/'));
-    check('undoing a block stops the panel covering the page',
-      w.document.getElementById('omni-ytblock-page') === null);
+    // 8.0: a tapped link into the pop-under chain is stopped on the page itself
+    const popLink = w.document.createElement('a');
+    popLink.href = 'https://www.hornystudents.com/?track=309513&click_id=pop20261223.6b2c3daf97cf33.27052708';
+    popLink.textContent = 'enter';
+    w.document.body.appendChild(popLink);
+    let popDefault = true;
+    popLink.addEventListener('click', (e) => { popDefault = e.defaultPrevented; }, false);
+    popLink.dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true }));
+    check('ad guard stops a tap on a pop-under link (click_id=pop)', popDefault === true, String(popDefault));
   }
 
   console.log('7.4: Chrome zoom ladder');
@@ -560,28 +467,6 @@ new Promise((resolve) => {
       }, 90);
     }, 90);
   }).then(() => new Promise((resolve) => {
-    // 7.4: the feed is infinite — a card streamed in after the first scan must be
-    // hidden by the MutationObserver, without a reload and without a timer loop.
-    console.log('7.4: YouTube blocklist — the feed keeps itself clean');
-    const w = ytWindow('<!doctype html><html><body><div id="feed"></div></body></html>',
-      'https://www.youtube.com/results?search_query=x', [
-        { t: 'video', i: 'late00000aa', n: 'Late arrival' }
-      ]);
-    const feed = w.document.getElementById('feed');
-    const card = w.document.createElement('ytd-video-renderer');
-    card.id = 'late';
-    card.innerHTML = '<a href="/watch?v=late00000aa"><img></a>';
-    feed.appendChild(card);
-    const ok = w.document.createElement('ytd-video-renderer');
-    ok.id = 'keep';
-    ok.innerHTML = '<a href="/watch?v=keep00000bb"><img></a>';
-    feed.appendChild(ok);
-    setTimeout(() => {
-      check('a card that arrives later is hidden', card.style.display === 'none', card.style.display);
-      check('the new ok card is kept', ok.style.display !== 'none');
-      resolve();
-    }, 160);
-  })).then(() => new Promise((resolve) => {
     // 7.6: the recorder reports a jump that no finger caused, names the DOM change
     // made just before it, and stays silent for a jump the reader made with a touch.
     console.log('7.6: scroll jump recorder');
@@ -791,6 +676,29 @@ new Promise((resolve) => {
       resolve();
     })();
   });
+}).then(() => {
+  // 8.0: a page that rewrites its viewport while zoomed is zoomed again
+  return (async () => {
+    console.log('8.0: a page that rewrites its viewport is zoomed again');
+    const src = fs.readFileSync(path.join(ROOT, 'app/src/main/java/com/omni/browser/browser/PageZoom.kt'), 'utf8');
+    let script = src.slice(src.indexOf('return """') + 10);
+    script = script.slice(0, script.indexOf('""".trimIndent()'));
+    script = script.replace('$level', '150').replace('$screen', '411');
+    const dom = new JSDOM('<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head>' +
+      '<body>x</body></html>', { url: 'https://example.com/', runScripts: 'outside-only', pretendToBeVisual: true });
+    const w = dom.window;
+    w.eval(script);
+    const meta = w.document.querySelector('meta[name="viewport"]');
+    const first = meta.getAttribute('content');
+    check('the first zoom is applied', first.indexOf('initial-scale=0.6021') >= 0, first);
+    meta.setAttribute('content', 'width=device-width, initial-scale=1, user-scalable=no');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    check('a page that rewrites its viewport while zoomed is zoomed again',
+      meta.getAttribute('content').indexOf('initial-scale=0.6021') >= 0, meta.getAttribute('content'));
+    check('the page\'s new viewport is the one kept for 100 %',
+      meta.getAttribute('data-omni-orig') === 'width=device-width, initial-scale=1, user-scalable=no',
+      meta.getAttribute('data-omni-orig'));
+  })();
 }).then(() => {
   console.log('');
   console.log((failures === 0 ? 'ALL ' + checks + ' CHECKS PASSED' : failures + ' of ' + checks + ' CHECKS FAILED'));

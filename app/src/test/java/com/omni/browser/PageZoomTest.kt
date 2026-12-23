@@ -25,41 +25,56 @@ class PageZoomTest {
     }
 
     @Test
-    fun scriptCarriesTheFactorAsANumber() {
-        assertTrue(PageZoom.script(150).contains("var z = 1.5;"))
-        assertTrue(PageZoom.script(25).contains("var z = 0.25;"))
-        assertTrue(PageZoom.script(100).contains("var z = 1.0;"))
+    fun scriptCarriesTheLevelAndTheScreenWidth() {
+        val script = PageZoom.script(150, 411.5f)
+        assertTrue(script.contains("var percent = 150;"))
+        assertTrue(script.contains("var screenDp = 411.5;"))
+        assertTrue(PageZoom.script(25, 360f).contains("var percent = 25;"))
+        assertTrue(PageZoom.script(100, 360f).contains("var percent = 100;"))
     }
 
     @Test
     fun scriptClampsItselfToo() {
-        // a stale zoom.json entry must not be able to print "50.0" or a negative
-        assertTrue(PageZoom.script(9000).contains("var z = 5.0;"))
-        assertTrue(PageZoom.script(0).contains("var z = 0.25;"))
+        // a stale zoom.json entry must not be able to print a level out of range
+        assertTrue(PageZoom.script(9000, 360f).contains("var percent = 500;"))
+        assertTrue(PageZoom.script(0, 360f).contains("var percent = 25;"))
     }
 
     @Test
-    fun scriptZoomsTheBodyAndKeepsTheScroll() {
-        val script = PageZoom.script(125)
-        // the body is scaled, not <html>: the root stays the scroll container
-        assertTrue(script.contains("document.body || document.documentElement"))
-        assertTrue(script.contains("root.style.zoom"))
+    fun zoomChangesTheLayoutWidthLikeChromeNotJustTheBox() {
+        val script = PageZoom.script(125, 360f)
+        // the page's viewport is what changes: its width (the layout) and its initial scale
+        assertTrue(script.contains("meta[name=\"viewport\"]"))
+        assertTrue(script.contains("'width=' + width"))
+        assertTrue(script.contains("'initial-scale=' + scale.toFixed(4)"))
+        // the body is no longer scaled: the root stays the scroll container
+        assertFalse(script.contains("root.style.zoom"))
         assertTrue(script.contains("window.scrollTo"))
         // no Kotlin interpolation survived and no template literal needs a `$`
-        assertFalse(script.contains("\$factor"))
+        assertFalse(script.contains("\$level"))
+        assertFalse(script.contains("\$screen"))
         assertFalse(script.contains("\${"))
     }
 
     @Test
-    fun scriptRemovesTheZoomAtOneHundredPercent() {
-        assertTrue(PageZoom.script(100).contains("removeProperty('zoom')"))
+    fun hundredPercentGivesThePagesOwnViewportBack() {
+        val script = PageZoom.script(100, 360f)
+        assertTrue(script.contains("data-omni-orig"))
+        assertTrue(script.contains("data-omni-added"))
     }
 
     @Test
-    fun retryVariantReassertsTheZoomOnce() {
-        val script = PageZoom.scriptWithRetry(150)
+    fun aPageThatRewritesItsViewportIsZoomedAgain() {
+        val script = PageZoom.script(150, 360f)
+        assertTrue(script.contains("MutationObserver"))
+        assertTrue(script.contains("attributeFilter: ['content', 'name']"))
+    }
+
+    @Test
+    fun retryVariantIsTheSameZoomWithAOneShotReassert() {
+        val script = PageZoom.scriptWithRetry(150, 360f)
         assertTrue(script.contains("setTimeout"))
-        assertTrue(script.contains("var z = 1.5;"))
+        assertTrue(script.contains("var percent = 150;"))
         assertEquals(1, Regex("setTimeout").findAll(script).count())
     }
 }

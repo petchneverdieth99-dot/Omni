@@ -1,4 +1,4 @@
-# Omni Browser 7.10
+# Omni Browser 8.0
 
 A small, private Android browser built around three ideas:
 
@@ -12,6 +12,19 @@ A small, private Android browser built around three ideas:
 Package `com.omni.browser` · minSdk 26 · targetSdk 35 · Kotlin + WebView.
 
 ---
+
+## 0. What is new in 8.0 — stronger ad blocking, YTBlock, Chrome zoom, tabs
+
+- **Ads:** the adult pop-under chain (`wantboobs.com`, `hornystudents.com`, and the
+  `click_id=pop…` tag) is refused on navigation and stopped on taps. No trash tabs.
+- **YouTube:** the built-in blocklist is removed. The app installs the **YTBlock** extension
+  once on first launch (Chrome Web Store id `nedcanggplmbbgmlpcjiafgjcpdimpea`).
+- **Zoom:** Chrome-style. Zoom changes the layout width, so columns re-flow as they do in Chrome.
+- **Switcher:** tabs and tab groups are bigger, phone-shaped cards (2 columns on a phone,
+  3 at 600 dp and wider).
+- **Tab strip:** Chrome-style drag. Neighbours slide, and the tab settles before the order is saved.
+- Not yet verified on a device: the zoom re-flow, the tab drag, and YTBlock's background worker.
+  See RELEASE_NOTES.md.
 
 ## 0. What is new in 7.10 — keep your place, and lock it
 

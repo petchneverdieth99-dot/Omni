@@ -281,3 +281,12 @@ Page-script suite: **108 checks**.
 The reader's position is kept per address (14 days) and put back after a reload or restart.
 A right-sidebar lock undoes upward jumps of 300 px or more. versionCode 21 / 7.10, tag `v7.10.0`.
 Page-script suite: **119 checks**.
+
+## 8.0 — ads, YTBlock, Chrome zoom, tabs
+
+Pop-under chain blocked (AdRules, AdGuardScript, filter list). The built-in YouTube blocklist is
+removed; YTBlock (`nedcanggplmbbgmlpcjiafgjcpdimpea`) is installed once from the Store on first
+launch (`YtBlockExtension`). Zoom changes the viewport layout width (`PageZoom`). The switcher
+uses 2/3 columns with phone-shaped cards. The tab strip drag was rewritten (`TabStrip`).
+versionCode 22 / 8.0, tag `v8.0.0`. Page-script suite: **104 checks**. Not compiled in this
+sandbox: CI builds the APKs. Zoom, tab drag and YTBlock are unverified on a device.

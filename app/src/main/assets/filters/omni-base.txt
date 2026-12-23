@@ -328,3 +328,8 @@
 0.0.0.0 mostbet.com
 0.0.0.0 betwinner.com
 0.0.0.0 melbet.com
+! 8.0: adult pop-under networks and their landing sites
+0.0.0.0 wantboobs.com
+0.0.0.0 hornystudents.com
+0.0.0.0 plugrush.com
+0.0.0.0 adultadworld.com

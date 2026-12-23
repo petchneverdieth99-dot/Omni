@@ -33,11 +33,14 @@ object AdGuardScript {
       // 6.0: the networks that kept forcing whole tabs away
       "clickaine", "adnium", "trafficfactory", "traffichaus", "adf.ly", "shorte.st",
       "ouo.io", "linkvertise", "safelinkconverter", "ad-maven", "pemsrv", "srvtrck",
-      "pub2srv", "dtscout", "adnxs", "taboola", "outbrain", "popunder", "pushnami"];
+      "pub2srv", "dtscout", "adnxs", "taboola", "outbrain", "popunder", "pushnami",
+      // 8.0: the adult pop-under chain (a tap opens a landing page, which forwards to a cam site)
+      "wantboobs", "hornystudents", "sexpops", "plugrush", "adultadworld"];
 
     function isBad(url) {
       if (!url) return false;
       var lower = String(url).toLowerCase();
+      if (/click_id=pop\d/.test(lower)) return true;
       for (var i = 0; i < bad.length; i++) {
         if (lower.indexOf(bad[i]) >= 0) return true;
       }

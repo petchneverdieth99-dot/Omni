@@ -92,4 +92,18 @@ class BlockerRulesTest {
         assertTrue(Rules.isJunkHost("http://185.234.219.17/x"))
         assertFalse(Rules.isJunkHost("http://10.0.0.1:8080/"))
     }
+
+    @Test
+    fun theReportedPopUnderTabIsRefused() {
+        // the page a pop-under opened, and the landing site it redirects to
+        assertTrue(Rules.isAdDestination("https://www.wantboobs.com/sexpops.html"))
+        assertTrue(Rules.isAdDestination(
+            "https://www.hornystudents.com/?track=309513&click_id=pop20261223.6b2c3daf97cf33.27052708"
+        ))
+        assertTrue(Rules.isPopClick("https://example.com/?x=1&click_id=pop123"))
+        // an ordinary page is still allowed
+        assertFalse(Rules.isAdDestination("https://www.reddit.com/r/all/"))
+        assertFalse(Rules.isPopClick("https://example.com/?click_id=abc"))
+        assertFalse(Rules.isPopClick("https://example.com/?click_id=popular"))
+    }
 }

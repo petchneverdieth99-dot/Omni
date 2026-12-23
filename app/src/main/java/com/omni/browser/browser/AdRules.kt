@@ -70,8 +70,19 @@ object AdRules {
         "pubmatic.com", "openx.net", "adnxs.com", "casalemedia.com", "33across.com",
         "sharethrough.com", "moatads.com", "serving-sys.com", "media.net",
         "zedo.com", "adroll.com", "smartadserver.com", "yieldmo.com", "triplelift.com",
-        "popunder.net", "popunderjs.com", "popunderx.com", "popunder.com"
+        "popunder.net", "popunderjs.com", "popunderx.com", "popunder.com",
+        // 8.0: the adult pop-under networks, and the landing sites their taps are sent to
+        "wantboobs.com", "hornystudents.com", "plugrush.com", "adultadworld.com"
     )
+
+    /**
+     * 8.0: the tag a pop-under network puts on every click it sends out (`click_id=pop`
+     * followed by a digit, as in `click_id=pop20261223.6b2c…`), and the landing page
+     * path `/sexpops`. A plain `click_id=popular` is not a match.
+     */
+    private val popClickPattern = Regex("click_id=pop\\d|/sexpops", RegexOption.IGNORE_CASE)
+
+    fun isPopClick(url: String): Boolean = popClickPattern.containsMatchIn(url)
 
     /**
      * Cheap throw-away TLDs popunders burn and discard. They are only refused for
@@ -173,6 +184,7 @@ object AdRules {
     /** True when [url] is a destination no reader ever means to open. */
     fun isAdDestination(url: String): Boolean {
         if (!url.startsWith("http")) return false
-        return isKnownAdHost(url) || isJunkHost(url) || isTrackerUrl(url) || isAdSubdomain(url)
+        return isKnownAdHost(url) || isJunkHost(url) || isTrackerUrl(url) || isAdSubdomain(url) ||
+            isPopClick(url)
     }
 }

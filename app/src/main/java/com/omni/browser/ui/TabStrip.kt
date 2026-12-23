@@ -9,6 +9,7 @@ import android.util.AttributeSet
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
+import android.view.animation.DecelerateInterpolator
 import android.view.View
 import android.view.ViewGroup
 import android.widget.HorizontalScrollView
@@ -81,6 +82,11 @@ class TabStripView @JvmOverloads constructor(
     private var dragTabId: String? = null
     private var dragChip: View? = null
     private var dropIndex = -1
+    // 8.0: a tab drag is a Chrome-style reorder: the neighbours slide aside as the tab
+    // passes them, and the tab settles into its slot before the order is saved.
+    private var dragOrigin = -1
+    private var dropping = false
+    private val slid = HashMap<View, Float>()
 
     private var dragGroupId: String? = null
     private var dragGroupChip: View? = null
@@ -360,6 +366,7 @@ class TabStripView @JvmOverloads constructor(
             private var downY = 0f
             private var downAt = 0L
             private var dragging = false
+            private var startScroll = 0
 
             private fun reset(chip: View) {
                 chip.alpha = 1f
@@ -378,10 +385,12 @@ class TabStripView @JvmOverloads constructor(
                 dragging = true
                 dragTabId = tabId
                 dragChip = chip
-                dropIndex = tabIndex(tabId)
-                chip.alpha = 0.85f
-                chip.scaleX = 1.08f
-                chip.scaleY = 1.08f
+                dragOrigin = tabIndex(tabId)
+                dropIndex = dragOrigin
+                startScroll = tabScroll.scrollX
+                chip.alpha = 0.92f
+                chip.scaleX = 1.03f
+                chip.scaleY = 1.03f
                 chip.elevation = dp(8f).toFloat()
                 try {
                     (chip.parent as? ViewGroup)?.requestDisallowInterceptTouchEvent(true)
@@ -398,6 +407,8 @@ class TabStripView @JvmOverloads constructor(
             override fun onTouch(view: View, event: MotionEvent): Boolean {
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
+                        // the last drop is still settling: wait for it, do not fight it
+                        if (dropping) return true
                         downX = event.rawX
                         downY = event.rawY
                         downAt = System.currentTimeMillis()
@@ -416,9 +427,12 @@ class TabStripView @JvmOverloads constructor(
                                 chip.removeCallbacks(startDrag)
                             }
                         } else {
-                            chip.translationX = event.rawX - downX
+                            // the finger's movement, plus whatever the row scrolled under it,
+                            // so the tab stays exactly under the finger while the row auto-scrolls
+                            chip.translationX = (event.rawX - downX) + (tabScroll.scrollX - startScroll)
                             autoScroll(event.rawX)
-                            updateDropIndex(event.rawX)
+                            updateDropIndex(chip)
+                            slideNeighbours(chip)
                         }
                         return true
                     }
@@ -427,13 +441,9 @@ class TabStripView @JvmOverloads constructor(
                         chip.removeCallbacks(startDrag)
                         if (dragging) {
                             dragging = false
-                            dragTabId = null
-                            dragChip = null
-                            val target = if (dropIndex >= 0) dropIndex else tabIndex(tabId)
-                            reset(chip)
-                            TabsRepository.moveTabInGroup(tabId, target)
-                            refresh()
-                            onTabMoved?.invoke()
+                            settleDrop(chip, tabId)
+                        } else if (dropping) {
+                            // the end of a drag that is still settling: not a tap
                         } else {
                             // a plain tap still selects the tab
                             val quick = System.currentTimeMillis() - downAt < 420L
@@ -449,10 +459,10 @@ class TabStripView @JvmOverloads constructor(
                         chip.removeCallbacks(startDrag)
                         if (dragging) {
                             dragging = false
-                            dragTabId = null
-                            dragChip = null
+                            cancelDrag(chip)
+                        } else {
+                            reset(chip)
                         }
-                        reset(chip)
                         return true
                     }
                 }
@@ -494,20 +504,112 @@ class TabStripView @JvmOverloads constructor(
         return -1
     }
 
-    private fun updateDropIndex(rawX: Float) {
+    /** The distance from one tab slot to the next (tab width plus its margin). */
+    private fun slotPitch(chips: List<View>, dragged: View): Int {
+        if (chips.size >= 2) return Math.abs(chips[1].left - chips[0].left)
+        return dragged.width
+    }
+
+    /**
+     * Where the dragged tab would land: the number of *other* tabs whose centre is
+     * before the dragged tab's centre. Layout positions are used, not screen
+     * positions, so the tabs that are already sliding do not feed back into it.
+     */
+    private fun updateDropIndex(dragged: View) {
         val chips = tabChips()
         if (chips.isEmpty()) return
-        val location = IntArray(2)
-        var index = chips.size - 1
-        for (i in chips.indices) {
-            chips[i].getLocationOnScreen(location)
-            val center = location[0] + chips[i].width / 2f
-            if (rawX < center) {
-                index = i
-                break
+        val draggedCentre = dragged.left + dragged.translationX + dragged.width / 2f
+        var before = 0
+        for (other in chips) {
+            if (other === dragged) continue
+            val centre = other.left + other.width / 2f
+            if (centre < draggedCentre) before++
+        }
+        dropIndex = before
+    }
+
+    /** Neighbours slide one slot to make room for the dragged tab, like Chrome's tab strip. */
+    private fun slideNeighbours(dragged: View) {
+        val chips = tabChips()
+        val origin = dragOrigin
+        val target = dropIndex
+        if (origin < 0 || target < 0) return
+        val pitch = slotPitch(chips, dragged).toFloat()
+        for (index in chips.indices) {
+            val other = chips[index]
+            if (other === dragged) continue
+            val want = when {
+                target > origin && index > origin && index <= target -> -pitch
+                target < origin && index >= target && index < origin -> pitch
+                else -> 0f
+            }
+            val current = slid[other] ?: 0f
+            if (current != want) {
+                slid[other] = want
+                other.animate().cancel()
+                other.animate().translationX(want).setDuration(160L).start()
             }
         }
-        dropIndex = index
+    }
+
+    /** The tab glides into the slot it will take, then the new order is saved. */
+    private fun settleDrop(chip: View, tabId: String) {
+        val chips = tabChips()
+        val origin = dragOrigin
+        val target = if (dropIndex >= 0) dropIndex else origin
+        val destination = chips.getOrNull(target)?.left ?: chip.left
+        val delta = (destination - chip.left).toFloat()
+        dropping = true
+        chip.animate().cancel()
+        chip.animate()
+            .translationX(delta)
+            .scaleX(1f)
+            .scaleY(1f)
+            .alpha(1f)
+            .setDuration(180L)
+            .setInterpolator(DecelerateInterpolator())
+            .withEndAction {
+                chip.elevation = 0f
+                dropping = false
+                dragTabId = null
+                dragChip = null
+                dragOrigin = -1
+                dropIndex = -1
+                slid.clear()
+                if (target >= 0 && target != origin) {
+                    TabsRepository.moveTabInGroup(tabId, target)
+                }
+                refresh()
+                onTabMoved?.invoke()
+            }
+            .start()
+    }
+
+    /** Puts every tab back where it was, with the same glide. */
+    private fun cancelDrag(chip: View) {
+        dropping = true
+        for ((other, _) in slid) {
+            other.animate().cancel()
+            other.animate().translationX(0f).setDuration(160L).start()
+        }
+        chip.animate().cancel()
+        chip.animate()
+            .translationX(0f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .alpha(1f)
+            .setDuration(160L)
+            .withEndAction {
+                chip.elevation = 0f
+                dropping = false
+                dragTabId = null
+                dragChip = null
+                dragOrigin = -1
+                dropIndex = -1
+                slid.clear()
+                refresh()
+            }
+            .start()
     }
 
     // ------------------------------------------------------------ drag: groups

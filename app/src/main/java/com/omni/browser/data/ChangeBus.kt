@@ -12,12 +12,9 @@ object ChangeBus {
     var tabsVersion: Int = 0
 
     /** 7.4: the YouTube blocklist changed (a block or an undo). */
-    var youtubeVersion: Int = 0
-
     fun rulesChanged() { rulesVersion++ }
     fun filtersChanged() { filtersVersion++ }
     fun extensionsChanged() { extensionsVersion++ }
     fun bookmarksChanged() { bookmarksVersion++ }
     fun tabsChanged() { tabsVersion++ }
-    fun youtubeBlocksChanged() { youtubeVersion++ }
 }
