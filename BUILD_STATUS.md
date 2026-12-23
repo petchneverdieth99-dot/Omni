@@ -97,3 +97,8 @@ failure can never be hidden.
 Changed: `ui/ChromeMenuSheet.kt` (new), `MainActivity.showContextMenu` now builds
 that sheet, `ui/LivePreviewSheet.kt` Chrome bar, `ui/TabsActivity.kt` 4-column
 Chrome cards, versionCode 9 / 6.1, workflow artifact names + tag `v6.1.0`.
+
+Red run 41 (`51337385740`, commit `4bafb0b`): `TabsActivity.kt:607:20 Unresolved
+reference 'mosaic'` — `bindTab` reset `holder.mosaic` while `TabHolder` (tab card)
+has no mosaic; only `GroupHolder` (folder card) does. Fixed in the next commit by
+dropping that line, same mistake as run 38 and recorded for the same reason.

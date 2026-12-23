@@ -604,7 +604,6 @@ class TabsActivity : BaseActivity() {
             holder.close.visibility = View.VISIBLE
             holder.close.setOnClickListener { closeTab(tab) }
 
-            holder.mosaic.visibility = View.GONE
             holder.icon.visibility = View.GONE
             holder.preview.visibility = View.VISIBLE
             holder.favicon.visibility = View.VISIBLE
