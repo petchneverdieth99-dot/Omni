@@ -31,11 +31,11 @@ import com.omni.browser.util.ThemeManager
 import com.omni.browser.util.Ui
 
 /**
- * Tabs & groups, five columns wide.
+ * Tabs & groups, four columns wide (Chrome's card style).
  *
  * Root view: one card per group plus one card per tab that lives outside a group,
  * so a plain tab looks exactly like a tab and no group is forced on it. A group
- * card opens that group in the same five column grid, where its tabs can be
+ * card opens that group in the same four column grid, where its tabs can be
  * rearranged by dragging.
  *
  * Drag and drop: a tab dropped on a group card joins it, a tab dropped on another
@@ -86,7 +86,7 @@ class TabsActivity : BaseActivity() {
         root.addView(empty, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         list = RecyclerView(this)
-        list.layoutManager = GridLayoutManager(this, 5)
+        list.layoutManager = GridLayoutManager(this, 4)
         list.setPadding(Ui.dp(this, 4f), Ui.dp(this, 4f), Ui.dp(this, 4f), Ui.dp(this, 12f))
         list.clipToPadding = false
         adapter = SwitcherAdapter()
@@ -432,6 +432,49 @@ class TabsActivity : BaseActivity() {
 
     // ----------------------------------------------------------------- views
 
+    // ------------------------------------------------------------------- cards
+    //
+    // Chrome's tab switcher is the reference: a rounded card with the screenshot on
+    // top, a footer strip with favicon + title underneath, a small ✕ over the
+    // picture, and folder cards that show the group colour, the group name and a
+    // mosaic of what is inside. 6.1 puts four of those in a row instead of five.
+
+    private fun cardCorner(): Float = Ui.dp(this, 12f).toFloat()
+    private fun cardHeight(): Int = Ui.dp(this, 118f)
+
+    private fun cardSlot(card: View, height: Int) {
+        card.layoutParams = RecyclerView.LayoutParams(
+            RecyclerView.LayoutParams.MATCH_PARENT,
+            height
+        ).apply {
+            setMargins(
+                Ui.dp(this@TabsActivity, 2f), Ui.dp(this@TabsActivity, 2f),
+                Ui.dp(this@TabsActivity, 2f), Ui.dp(this@TabsActivity, 2f)
+            )
+        }
+    }
+
+    /** The frame Chrome draws around every card: rounded surface plus a hairline. */
+    private fun cardFrame(): FrameLayout {
+        val frame = FrameLayout(this)
+        frame.background = Ui.roundedStroke(
+            panel(), divider(), Ui.dp(this, 1f).toFloat(), cardCorner()
+        )
+        frame.clipToOutline = true
+        return frame
+    }
+
+    /** Footer strip: favicon/colour dot + one line of text (+ optional trailing). */
+    private fun cardFooter(): LinearLayout {
+        val footer = LinearLayout(this)
+        footer.orientation = LinearLayout.HORIZONTAL
+        footer.gravity = Gravity.CENTER_VERTICAL
+        footer.setPadding(
+            Ui.dp(this, 5f), Ui.dp(this, 4f), Ui.dp(this, 5f), Ui.dp(this, 4f)
+        )
+        return footer
+    }
+
     private inner class SwitcherAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
         var rows: List<Row> = emptyList()
@@ -450,181 +493,390 @@ class TabsActivity : BaseActivity() {
 
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
             val row = rows.getOrNull(position) ?: return
-            if (holder is AddHolder) {
-                holder.tile.setOnClickListener { addTabFromTile(row.group?.id ?: "") }
-            } else if (holder is GroupHolder) {
-                val group = row.group ?: return
-                holder.tile.background = Ui.roundedStroke(
-                    ThemeManager.alpha(group.color, 18), group.color,
-                    Ui.dp(this@TabsActivity, 1.5f).toFloat(),
-                    Ui.dp(this@TabsActivity, 12f).toFloat()
-                )
+            when (holder) {
+                is AddHolder -> holder.tile.setOnClickListener {
+                    addTabFromTile(row.group?.id ?: "")
+                }
+
+                is GroupHolder -> bindGroup(holder, row.group ?: return)
+
+                is TabHolder -> bindTab(holder, row.tab ?: return)
+            }
+        }
+
+        private fun bindGroup(holder: GroupHolder, group: TabGroup) {
+            holder.card.setOnClickListener {
+                insideGroupId = group.id
+                reload()
+            }
+            holder.title.text = group.name
+            holder.title.setTypeface(ThemeManager.headingTypeface(), android.graphics.Typeface.BOLD)
+            holder.title.setTextColor(text())
+            holder.dot.background = Ui.rounded(group.color, Ui.dp(this@TabsActivity, 4f).toFloat())
+            val members = TabsRepository.tabsIn(group.id)
+            holder.count.text = members.size.toString()
+            holder.count.setTextColor(group.color)
+
+            // the group colour line along the top of a folder card
+            holder.accent.setBackgroundColor(ThemeManager.alpha(group.color, 120))
+
+            holder.frame.background = Ui.roundedStroke(
+                panel(), ThemeManager.alpha(group.color, 150),
+                Ui.dp(this@TabsActivity, 1f).toFloat(), cardCorner()
+            )
+
+            holder.preview.visibility = View.VISIBLE
+            holder.preview.setImageDrawable(null)
+            holder.favicon.visibility = View.GONE
+            if (members.isEmpty()) {
+                holder.mosaic.visibility = View.GONE
+                holder.icon.visibility = View.VISIBLE
                 holder.icon.text = "📁"
-                holder.icon.textSize = 26f
                 holder.icon.setTextColor(group.color)
-                holder.title.text = group.name
-                holder.title.typeface = ThemeManager.headingTypeface()
-                val count = TabsRepository.tabsIn(group.id).size
-                holder.count.text = "$count tab" + (if (count == 1) "" else "s")
-                holder.tile.contentDescription = "Folder " + group.name + ", " + count + " tabs"
-                holder.more.text = "⋮"
-                holder.thumb.visibility = View.GONE
-                // 6.0: a folder shows a mosaic of what is inside it, with a "+N"
-                // badge when the group is bigger than four tiles.
-                val members = TabsRepository.tabsIn(group.id)
-                holder.mosaic.visibility = View.VISIBLE
-                holder.mosaic.children.forEachIndexed { index, image ->
-                    val tab = members.getOrNull(index)
-                    if (tab == null) {
-                        image.setImageDrawable(null)
-                        image.setBackgroundColor(ThemeManager.alpha(group.color, 12))
-                        image.visibility = View.INVISIBLE
+                holder.overflow.visibility = View.GONE
+                holder.close.visibility = View.GONE
+                holder.more.visibility = View.VISIBLE
+                holder.more.setOnClickListener { showGroupMenu(group) }
+                holder.frame.contentDescription = "Empty group " + group.name
+                return
+            }
+            holder.mosaic.visibility = View.VISIBLE
+            holder.icon.visibility = View.GONE
+
+            holder.mosaic.children.forEachIndexed { index, image ->
+                val tab = members.getOrNull(index)
+                if (tab == null) {
+                    image.setImageDrawable(null)
+                    image.setBackgroundColor(ThemeManager.alpha(group.color, 10))
+                    image.visibility = View.INVISIBLE
+                } else {
+                    image.visibility = View.VISIBLE
+                    val thumb = Thumbnails.get(tab.id)
+                    if (thumb != null) {
+                        image.setImageBitmap(thumb)
+                        image.scaleType = ImageView.ScaleType.CENTER_CROP
+                        image.setBackgroundColor(Color.TRANSPARENT)
                     } else {
-                        image.visibility = View.VISIBLE
-                        val thumb = Thumbnails.get(tab.id)
-                        if (thumb != null) {
-                            image.setImageBitmap(thumb)
-                            image.scaleType = ImageView.ScaleType.CENTER_CROP
-                            image.setBackgroundColor(Color.TRANSPARENT)
-                        } else {
-                            image.setImageDrawable(
-                                Favicons.drawable(this@TabsActivity, tab.url, 18)
-                            )
-                            image.scaleType = ImageView.ScaleType.CENTER
-                            image.setBackgroundColor(
-                                ThemeManager.alpha(group.color, 16)
-                            )
-                        }
+                        image.setImageDrawable(Favicons.drawable(this@TabsActivity, tab.url, 16))
+                        image.scaleType = ImageView.ScaleType.CENTER
+                        image.setBackgroundColor(ThemeManager.alpha(group.color, 14))
                     }
                 }
-                if (members.size > 4) {
-                    holder.overflow.visibility = View.VISIBLE
-                    holder.overflow.text = "+" + (members.size - 4)
-                } else {
-                    holder.overflow.visibility = View.GONE
-                }
-                holder.card.setOnClickListener {
-                    insideGroupId = group.id
-                    reload()
-                }
-                holder.more.setOnClickListener { showGroupMenu(group) }
-            } else if (holder is TabHolder) {
-                val tab = row.tab ?: return
-                val title = when {
-                    SearchEngine.isHomeUrl(tab.url) -> "New tab"
-                    tab.title.isNotBlank() -> tab.title
-                    else -> Avatars.hostLabel(tab.url)
-                }
-                holder.title.text = title
-                holder.title.typeface = ThemeManager.headingTypeface()
-                val active = tab.id == TabsRepository.activeTabId
-                holder.tile.background = Ui.roundedStroke(
-                    if (active) ThemeManager.alpha(ThemeManager.accentColor(), 16) else panel(),
-                    if (active) ThemeManager.accentColor()
-                    else ThemeManager.alpha(ThemeManager.accentColor(), 22),
-                    Ui.dp(this@TabsActivity, if (active) 2f else 1f).toFloat(),
-                    Ui.dp(this@TabsActivity, 12f).toFloat()
-                )
-                val thumb = Thumbnails.get(tab.id)
-                holder.thumb.visibility = View.VISIBLE
-                if (thumb != null) {
-                    holder.thumb.setImageBitmap(thumb)
-                    holder.thumb.scaleType = ImageView.ScaleType.CENTER_CROP
-                } else {
-                    holder.thumb.setImageDrawable(Avatars.of(this@TabsActivity, title, 34))
-                    holder.thumb.scaleType = ImageView.ScaleType.CENTER
-                }
-                holder.icon.text = ""
-                holder.icon.visibility = View.GONE
-                holder.tile.contentDescription = "Tab " + title
-                holder.iconView.visibility = View.VISIBLE
-                holder.iconView.setImageDrawable(Favicons.drawable(this@TabsActivity, tab.url, 12))
-                holder.count.text = if (tab.groupId.isEmpty()) "no group" else ""
-                holder.more.visibility = View.VISIBLE
-                holder.more.text = "⋮"
-                holder.more.setOnClickListener { showTabMenu(tab) }
-                holder.card.setOnClickListener { openTab(tab) }
             }
+            if (members.size > 4) {
+                holder.overflow.visibility = View.VISIBLE
+                holder.overflow.text = "+" + (members.size - 4)
+            } else {
+                holder.overflow.visibility = View.GONE
+            }
+            holder.close.visibility = View.GONE
+            holder.more.visibility = View.VISIBLE
+            holder.more.setOnClickListener { showGroupMenu(group) }
+            holder.frame.contentDescription = "Group " + group.name + ", " + members.size + " tabs"
+        }
+
+        private fun bindTab(holder: TabHolder, tab: BrowserTab) {
+            val title = when {
+                SearchEngine.isHomeUrl(tab.url) -> "New tab"
+                tab.title.isNotBlank() -> tab.title
+                else -> Avatars.hostLabel(tab.url)
+            }
+            val active = tab.id == TabsRepository.activeTabId
+            holder.frame.background = Ui.roundedStroke(
+                if (active) ThemeManager.alpha(ThemeManager.accentColor(), 16) else panel(),
+                if (active) ThemeManager.accentColor()
+                else ThemeManager.alpha(ThemeManager.accentColor(), 22),
+                Ui.dp(this@TabsActivity, if (active) 1.5f else 1f).toFloat(),
+                cardCorner()
+            )
+            holder.accent.setBackgroundColor(
+                if (active) ThemeManager.accentColor()
+                else ThemeManager.alpha(ThemeManager.accentColor(), 40)
+            )
+            holder.title.text = title
+            holder.title.setTypeface(ThemeManager.headingTypeface())
+            holder.title.setTextColor(if (active) ThemeManager.text() else text())
+            holder.dot.background = Ui.rounded(
+                ThemeManager.accentColor(), Ui.dp(this@TabsActivity, 4f).toFloat()
+            )
+            holder.count.text = ""
+            holder.more.visibility = View.GONE
+            holder.close.visibility = View.VISIBLE
+            holder.close.setOnClickListener { closeTab(tab) }
+
+            holder.mosaic.visibility = View.GONE
+            holder.icon.visibility = View.GONE
+            holder.preview.visibility = View.VISIBLE
+            holder.favicon.visibility = View.VISIBLE
+            holder.favicon.setImageDrawable(Favicons.drawable(this@TabsActivity, tab.url, 10))
+            val thumb = Thumbnails.get(tab.id)
+            if (thumb != null) {
+                holder.preview.setImageBitmap(thumb)
+                holder.preview.scaleType = ImageView.ScaleType.CENTER_CROP
+                holder.preview.background = null
+            } else {
+                holder.preview.setImageDrawable(
+                    Favicons.drawable(this@TabsActivity, tab.url, 26)
+                )
+                holder.preview.scaleType = ImageView.ScaleType.CENTER
+                holder.preview.setBackgroundColor(ThemeManager.elevated())
+            }
+            holder.frame.contentDescription = "Tab " + title
+            holder.card.setOnClickListener { openTab(tab) }
         }
     }
 
+    // ------------------------------------------------------------- card holders
+
     private inner class GroupHolder(val card: View) : RecyclerView.ViewHolder(card) {
-        val tile: View = card.findViewById(R.id.groupTile)
+        val frame: FrameLayout = card.findViewWithTag("frame")
+        val accent: View = card.findViewWithTag("accent")
+        val preview: ImageView = card.findViewById(R.id.tabPreview)
         val icon: TextView = card.findViewById(R.id.groupIcon)
         val title: TextView = card.findViewById(R.id.groupName)
         val count: TextView = card.findViewById(R.id.groupMeta)
+        val dot: View = card.findViewWithTag("dot")
+        val favicon: ImageView = card.findViewById(R.id.tabIcon)
         val more: TextView = card.findViewById(R.id.btnGroupMore)
-        val thumb: ImageView = card.findViewById(R.id.tabPreview)
-        val mosaic: MosaicView = (card.findViewWithTag("mosaic") as? MosaicView)
-            ?: MosaicView(this@TabsActivity)
-        val overflow: TextView = (card.findViewWithTag("overflow") as? TextView)
-            ?: TextView(this@TabsActivity)
+        val close: TextView = card.findViewWithTag("close")
+        val mosaic: MosaicView = card.findViewWithTag("mosaic") as MosaicView
+        val overflow: TextView = card.findViewWithTag("overflow") as TextView
     }
 
-    /** The four little previews inside a group card. */
+    private inner class TabHolder(val card: View) : RecyclerView.ViewHolder(card) {
+        val frame: FrameLayout = card.findViewWithTag("frame")
+        val accent: View = card.findViewWithTag("accent")
+        val preview: ImageView = card.findViewById(R.id.tabPreview)
+        val icon: TextView = card.findViewById(R.id.groupIcon)
+        val title: TextView = card.findViewById(R.id.tabTitle)
+        val count: TextView = card.findViewById(R.id.groupMeta)
+        val dot: View = card.findViewWithTag("dot")
+        val favicon: ImageView = card.findViewById(R.id.tabIcon)
+        val more: TextView = card.findViewById(R.id.btnGroupMore)
+        val close: TextView = card.findViewWithTag("close")
+    }
+
+    private inner class AddHolder(val card: View) : RecyclerView.ViewHolder(card) {
+        val tile: View = card.findViewWithTag("addTile") ?: card
+    }
+
+    /** The four little previews inside a folder card. */
     private inner class MosaicView(context: android.content.Context) : LinearLayout(context) {
         val children = ArrayList<ImageView>(4)
 
         init {
             orientation = VERTICAL
             tag = "mosaic"
-            addView(LinearLayout(context).apply {
-                orientation = HORIZONTAL
-                for (i in 0 until 2) addView(tile(context), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-            addView(LinearLayout(context).apply {
-                orientation = HORIZONTAL
-                for (i in 0 until 2) addView(tile(context), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            for (row in 0 until 2) {
+                val line = LinearLayout(context)
+                line.orientation = LinearLayout.HORIZONTAL
+                for (cell in 0 until 2) {
+                    val image = ImageView(context)
+                    image.scaleType = ImageView.ScaleType.CENTER_CROP
+                    image.setPadding(
+                        Ui.dp(context, 0.5f), Ui.dp(context, 0.5f),
+                        Ui.dp(context, 0.5f), Ui.dp(context, 0.5f)
+                    )
+                    children.add(image)
+                    line.addView(
+                        image,
+                        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+                    )
+                }
+                addView(line, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            }
         }
-
-        private fun tile(context: android.content.Context): ImageView {
-            val image = ImageView(context)
-            image.scaleType = ImageView.ScaleType.CENTER_CROP
-            image.setPadding(Ui.dp(context, 1f), Ui.dp(context, 1f), Ui.dp(context, 1f), Ui.dp(context, 1f))
-            children.add(image)
-            return image
-        }
-    }
-
-    private inner class AddHolder(val card: View) : RecyclerView.ViewHolder(card) {
-        val tile: View = (card.findViewWithTag("addTile") as? View) ?: card
-    }
-
-    private inner class TabHolder(val card: View) : RecyclerView.ViewHolder(card) {
-        val tile: View = card.findViewById(R.id.tabCard)
-        val thumb: ImageView = card.findViewById(R.id.tabPreview)
-        val iconView: ImageView = card.findViewById(R.id.tabIcon)
-        val icon: TextView = card.findViewById(R.id.groupIcon)
-        val title: TextView = card.findViewById(R.id.tabTitle)
-        val count: TextView = card.findViewById(R.id.groupMeta)
-        val more: TextView = card.findViewById(R.id.btnGroupMore)
     }
 
     /**
-     * 6.0: the first cell of the grid is a big "＋ Add new tab" tile, exactly like
-     * the mock-up — tapping it opens a fresh tab in the folder you are looking at.
+     * Chrome-style card: a colour hairline at the top, the preview (or the folder
+     * mosaic) in the middle, then favicon + title + count in a footer strip, with
+     * the ✕ (tab) or ⋮ (group) floating over the picture.
      */
-    private fun addCard(): View {
+    private fun cardShell(group: Boolean): View {
         val card = FrameLayout(this)
-        card.layoutParams = RecyclerView.LayoutParams(
-            RecyclerView.LayoutParams.MATCH_PARENT,
-            Ui.dp(this, 108f)
-        ).apply {
-            setMargins(
-                Ui.dp(this@TabsActivity, 3f), Ui.dp(this@TabsActivity, 3f),
-                Ui.dp(this@TabsActivity, 3f), Ui.dp(this@TabsActivity, 3f)
+        cardSlot(card, cardHeight())
+
+        val frame = cardFrame()
+        frame.tag = "frame"
+        card.addView(
+            frame,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+
+        val column = LinearLayout(this)
+        column.orientation = LinearLayout.VERTICAL
+        frame.addView(
+            column,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+
+        val accent = View(this)
+        accent.tag = "accent"
+        column.addView(accent, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 3f)))
+
+        val previewArea = FrameLayout(this)
+        column.addView(
+            previewArea,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        )
+
+        val preview = ImageView(this)
+        preview.id = R.id.tabPreview
+        preview.scaleType = ImageView.ScaleType.CENTER_CROP
+        previewArea.addView(
+            preview,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+
+        val icon = TextView(this)
+        icon.id = R.id.groupIcon
+        icon.textSize = 26f
+        icon.gravity = Gravity.CENTER
+        previewArea.addView(
+            icon,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+
+        if (group) {
+            val mosaic = MosaicView(this)
+            mosaic.visibility = View.GONE
+            previewArea.addView(
+                mosaic,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            )
+            val overflow = TextView(this)
+            overflow.tag = "overflow"
+            overflow.textSize = 9f
+            overflow.gravity = Gravity.CENTER
+            overflow.setTextColor(Color.WHITE)
+            overflow.setPadding(Ui.dp(this, 3f), 0, Ui.dp(this, 3f), 0)
+            overflow.background = Ui.rounded(0xCC000000.toInt(), Ui.dp(this, 6f).toFloat())
+            overflow.visibility = View.GONE
+            previewArea.addView(
+                overflow,
+                FrameLayout.LayoutParams(
+                    Ui.dp(this, 22f), Ui.dp(this, 13f),
+                    Gravity.END or Gravity.BOTTOM
+                ).apply {
+                    marginEnd = Ui.dp(this@TabsActivity, 3f)
+                    bottomMargin = Ui.dp(this@TabsActivity, 3f)
+                }
             )
         }
+
+        // footer: dot · favicon · title · count
+        val footer = cardFooter()
+        column.addView(footer, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 22f)))
+
+        val dot = View(this)
+        dot.tag = "dot"
+        footer.addView(
+            dot,
+            LinearLayout.LayoutParams(Ui.dp(this, 7f), Ui.dp(this, 7f)).apply {
+                marginEnd = Ui.dp(this@TabsActivity, 4f)
+            }
+        )
+
+        val favicon = ImageView(this)
+        favicon.id = R.id.tabIcon
+        footer.addView(
+            favicon,
+            LinearLayout.LayoutParams(Ui.dp(this, 10f), Ui.dp(this, 10f)).apply {
+                marginEnd = Ui.dp(this@TabsActivity, 3f)
+            }
+        )
+
+        val title = TextView(this)
+        title.id = if (group) R.id.groupName else R.id.tabTitle
+        title.textSize = 9f
+        title.maxLines = 1
+        title.ellipsize = android.text.TextUtils.TruncateAt.END
+        title.setTextColor(text())
+        footer.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        val count = TextView(this)
+        count.id = R.id.groupMeta
+        count.textSize = 8.5f
+        count.setTextColor(muted())
+        footer.addView(count)
+
+        // the floating ✕ / ⋮ over the picture
+        val more = TextView(this)
+        more.id = R.id.btnGroupMore
+        more.text = "⋮"
+        more.textSize = 11f
+        more.gravity = Gravity.CENTER
+        more.setTextColor(Color.WHITE)
+        more.background = Ui.rounded(0xB3000000.toInt(), Ui.dp(this, 9f).toFloat())
+        previewArea.addView(
+            more,
+            FrameLayout.LayoutParams(
+                Ui.dp(this, 18f), Ui.dp(this, 18f),
+                Gravity.TOP or Gravity.END
+            ).apply {
+                topMargin = Ui.dp(this@TabsActivity, 3f)
+                marginEnd = Ui.dp(this@TabsActivity, 3f)
+            }
+        )
+
+        val close = TextView(this)
+        close.tag = "close"
+        close.text = "✕"
+        close.textSize = 9.5f
+        close.gravity = Gravity.CENTER
+        close.setTextColor(Color.WHITE)
+        close.background = Ui.rounded(0xB3000000.toInt(), Ui.dp(this, 9f).toFloat())
+        close.visibility = View.GONE
+        previewArea.addView(
+            close,
+            FrameLayout.LayoutParams(
+                Ui.dp(this, 18f), Ui.dp(this, 18f),
+                Gravity.TOP or Gravity.END
+            ).apply {
+                topMargin = Ui.dp(this@TabsActivity, 3f)
+                marginEnd = Ui.dp(this@TabsActivity, 3f)
+            }
+        )
+
+        if (group) {
+            // R.id.groupTile lives on the frame so old holders keep working
+            frame.id = R.id.groupTile
+        } else {
+            frame.id = R.id.tabCard
+        }
+        return card
+    }
+
+    /** The first cell of the grid: a big "＋ Add new tab" tile, like Chrome's. */
+    private fun addCard(): View {
+        val card = FrameLayout(this)
+        cardSlot(card, cardHeight())
+
         val tile = LinearLayout(this)
         tile.orientation = LinearLayout.VERTICAL
         tile.gravity = Gravity.CENTER
         tile.tag = "addTile"
         tile.background = Ui.roundedStroke(
             ThemeManager.alpha(ThemeManager.accentColor(), 30),
-            ThemeManager.accentColor(),
-            Ui.dp(this, 1.5f).toFloat(),
-            Ui.dp(this, 12f).toFloat()
+            ThemeManager.alpha(ThemeManager.accentColor(), 120),
+            Ui.dp(this, 1f).toFloat(),
+            cardCorner()
         )
         val plus = TextView(this)
         plus.text = "＋"
@@ -633,10 +885,10 @@ class TabsActivity : BaseActivity() {
         plus.setTextColor(ThemeManager.accentColor())
         tile.addView(plus)
         val label = TextView(this)
-        label.text = "Add new tab"
-        label.textSize = 9.5f
+        label.text = "New tab"
+        label.textSize = 9f
         label.gravity = Gravity.CENTER
-        label.setTextColor(text())
+        label.setTextColor(muted())
         tile.addView(label)
         card.addView(
             tile,
@@ -651,147 +903,6 @@ class TabsActivity : BaseActivity() {
     private fun groupCard(): View = cardShell(group = true)
 
     private fun tabCard(): View = cardShell(group = false)
-
-    private fun cardShell(group: Boolean): View {
-        val card = LinearLayout(this)
-        card.orientation = LinearLayout.VERTICAL
-        card.setPadding(
-            Ui.dp(this, 4f), Ui.dp(this, 4f), Ui.dp(this, 4f), Ui.dp(this, 4f)
-        )
-        card.layoutParams = RecyclerView.LayoutParams(
-            RecyclerView.LayoutParams.MATCH_PARENT,
-            Ui.dp(this, 108f)
-        ).apply {
-            setMargins(
-                Ui.dp(this@TabsActivity, 3f), Ui.dp(this@TabsActivity, 3f),
-                Ui.dp(this@TabsActivity, 3f), Ui.dp(this@TabsActivity, 3f)
-            )
-        }
-
-        val tile = LinearLayout(this)
-        tile.id = if (group) R.id.groupTile else R.id.tabCard
-        tile.orientation = LinearLayout.VERTICAL
-        tile.gravity = Gravity.CENTER
-        tile.setPadding(Ui.dp(this, 4f), Ui.dp(this, 4f), Ui.dp(this, 4f), Ui.dp(this, 4f))
-        tile.background = Ui.roundedStroke(
-            panel(), divider(), Ui.dp(this, 1f).toFloat(), Ui.dp(this, 12f).toFloat()
-        )
-        card.addView(
-            tile,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.MATCH_PARENT
-            )
-        )
-
-        val top = FrameLayout(this)
-        val thumb = ImageView(this)
-        thumb.id = R.id.tabPreview
-        thumb.scaleType = ImageView.ScaleType.CENTER_CROP
-        top.addView(
-            thumb,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
-        )
-        // 6.0: groups look like folders: a 2 × 2 mosaic of what is inside them
-        if (group) {
-            val mosaic = MosaicView(this)
-            mosaic.visibility = View.GONE
-            top.addView(
-                mosaic,
-                FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.MATCH_PARENT
-                )
-            )
-            val overflow = TextView(this)
-            overflow.tag = "overflow"
-            overflow.textSize = 9.5f
-            overflow.gravity = Gravity.CENTER
-            overflow.setTextColor(Color.WHITE)
-            overflow.setPadding(Ui.dp(this, 4f), 0, Ui.dp(this, 4f), 0)
-            overflow.background = Ui.rounded(0xCC000000.toInt(), Ui.dp(this, 7f).toFloat())
-            overflow.visibility = View.GONE
-            top.addView(
-                overflow,
-                FrameLayout.LayoutParams(
-                    Ui.dp(this, 24f),
-                    Ui.dp(this, 14f),
-                    Gravity.END or Gravity.BOTTOM
-                ).apply {
-                    marginEnd = Ui.dp(this@TabsActivity, 3f)
-                    bottomMargin = Ui.dp(this@TabsActivity, 3f)
-                }
-            )
-        }
-        val icon = TextView(this)
-        icon.id = R.id.groupIcon
-        icon.textSize = 22f
-        icon.gravity = Gravity.CENTER
-        top.addView(
-            icon,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
-        )
-        val favicon = ImageView(this)
-        favicon.id = R.id.tabIcon
-        favicon.visibility = View.GONE
-        top.addView(
-            favicon,
-            FrameLayout.LayoutParams(Ui.dp(this, 14f), Ui.dp(this, 14f), Gravity.TOP or Gravity.START)
-                .apply {
-                    topMargin = Ui.dp(this@TabsActivity, 3f)
-                    marginStart = Ui.dp(this@TabsActivity, 3f)
-                }
-        )
-        val more = TextView(this)
-        more.id = R.id.btnGroupMore
-        more.text = "⋮"
-        more.textSize = 12f
-        more.gravity = Gravity.CENTER
-        more.setTextColor(Color.WHITE)
-        more.background = Ui.rounded(0x99000000.toInt(), Ui.dp(this, 8f).toFloat())
-        top.addView(
-            more,
-            FrameLayout.LayoutParams(Ui.dp(this, 18f), Ui.dp(this, 18f), Gravity.TOP or Gravity.END)
-                .apply {
-                    topMargin = Ui.dp(this@TabsActivity, 3f)
-                    marginEnd = Ui.dp(this@TabsActivity, 3f)
-                }
-        )
-        tile.addView(
-            top,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                Ui.dp(this, 58f)
-            )
-        )
-
-        val title = TextView(this)
-        title.id = R.id.tabTitle
-        title.textSize = 9.5f
-        title.maxLines = 2
-        title.gravity = Gravity.CENTER
-        title.ellipsize = android.text.TextUtils.TruncateAt.END
-        title.setTextColor(text())
-        tile.addView(title)
-
-        val count = TextView(this)
-        count.id = R.id.groupMeta
-        count.textSize = 8.5f
-        count.gravity = Gravity.CENTER
-        count.setTextColor(muted())
-        tile.addView(count)
-
-        if (group) {
-            title.id = R.id.groupName
-        }
-        return card
-    }
 
     private fun background(): Int = ThemeManager.background()
     private fun panel(): Int = ThemeManager.panel()

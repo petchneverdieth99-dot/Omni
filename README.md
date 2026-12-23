@@ -1,4 +1,4 @@
-# Omni Browser 6.0
+# Omni Browser 6.1
 
 A small, private Android browser built around three ideas:
 
@@ -13,8 +13,17 @@ Package `com.omni.browser` · minSdk 26 · targetSdk 35 · Kotlin + WebView.
 
 ---
 
-## 0. What is new in 6.0
+## 0. What is new in 6.1 — the Chrome look
 
+- **The long-press menu is Chrome's bottom sheet**: drag handle, site icon, the
+  pressed text + address in the header, ✕ in the corner, and grouped icon rows
+  (*Open* / *Copy & share* / *Image* / *Video* / *Selected text*) instead of a
+  plain list dialog. "Open in incognito tab" is new.
+- **Tabs and groups are four columns** (was five) with Chrome's card anatomy: a
+  screenshot with a 22 dp footer (site dot, favicon, bold title, count) and a
+  floating ✕/⋮; groups are folders with a 2×2 mosaic and a `+N` badge; the active
+  tab wears an accent hairline.
+- **Preview Page** is Chrome's preview bar: bold title, host, hairline, `⤢` and ✕.
 - **No more stray box in the page corner, no more forced scroll to the top**: the
   element editor's frame and handles are native views now, and the bookmark strip
   only exists on the start page.

@@ -1668,7 +1668,7 @@ class MainActivity : BaseActivity() {
 
     private fun showAbout() {
         val version = try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "6.0"
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "6.1"
         } catch (t: Throwable) {
             "2.0"
         }
@@ -2492,6 +2492,13 @@ class MainActivity : BaseActivity() {
 
     private var lastNativeLongPress = 0L
 
+    /**
+     * 6.1: the long-press menu is Chrome's bottom sheet now.
+     *
+     * Same actions as before, but grouped the way Chrome groups them ("Open",
+     * "Copy & share", "Image", "Video", "Selection"), each row with an icon tile,
+     * and a header that shows the site icon, the text you pressed and its address.
+     */
     private fun showContextMenu(payload: JSONObject) {
         val now = System.currentTimeMillis()
         if (now - lastContextMenuAt < 450) return
@@ -2502,71 +2509,159 @@ class MainActivity : BaseActivity() {
         val selection = payload.optString("selection")
         val video = payload.optString("video")
         val isImage = payload.optBoolean("isImage")
+        val pageHost = Ui.hostOf(activeUrl())
 
-        val labels = ArrayList<String>()
-        val actions = ArrayList<() -> Unit>()
-
-        fun add(label: String, action: () -> Unit) {
-            labels.add(label)
-            actions.add(action)
+        fun copyText(label: String, value: String) {
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText(label, value))
+            Ui.toast(this, Ui.shortUrl(value).ifBlank { "Copied" } + " copied")
         }
+
+        val sections = ArrayList<com.omni.browser.ui.ChromeMenuSheet.Section>()
+        val headerText: String
+        val headerSub: String
 
         if (link.isNotBlank()) {
-            // 5.0: the plain "new tab" never joins the current group, and it never
-            // steals focus; "in this group" also stays in the background.
-            add("Open in new tab") { openInBackgroundOutsideGroup(link) }
-            add("Open in new tab in this group") { openInBackgroundInGroup(link) }
-            add("Preview Page") { openPreview(link) }
-            add("Copy link address") {
-                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText("link", link))
-                Ui.toast(this, "Link copied")
-            }
-            add("Copy link text") {
-                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(
-                    ClipData.newPlainText("link text", linkText.ifBlank { link })
+            headerText = linkText.ifBlank { Ui.hostOf(link) }
+                .replace(Regex("\\s+"), " ").trim().take(90)
+            headerSub = Ui.shortUrl(link)
+            sections.add(
+                com.omni.browser.ui.ChromeMenuSheet.Section(
+                    "Open",
+                    listOf(
+                        com.omni.browser.ui.ChromeMenuSheet.Row("⧉", "Open in new tab", "In the background, outside this group") {
+                            openInBackgroundOutsideGroup(link)
+                        },
+                        com.omni.browser.ui.ChromeMenuSheet.Row("▤", "Open in new tab in group", currentGroupName()) {
+                            openInBackgroundInGroup(link)
+                        },
+                        com.omni.browser.ui.ChromeMenuSheet.Row("◐", "Open in incognito tab") {
+                            openInIncognitoTab(link)
+                        },
+                        com.omni.browser.ui.ChromeMenuSheet.Row("◉", "Preview page", "Read it here without leaving the tab") {
+                            openPreview(link)
+                        }
+                    )
                 )
-                Ui.toast(this, "Link text copied")
+            )
+            sections.add(
+                com.omni.browser.ui.ChromeMenuSheet.Section(
+                    "Copy & share",
+                    listOf(
+                        com.omni.browser.ui.ChromeMenuSheet.Row("⎘", "Copy link address") {
+                            copyText("link", link)
+                        },
+                        com.omni.browser.ui.ChromeMenuSheet.Row("⎘", "Copy link text") {
+                            copyText("link text", linkText.ifBlank { link })
+                        },
+                        com.omni.browser.ui.ChromeMenuSheet.Row("↗", "Share link") {
+                            try {
+                                val send = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, link)
+                                }
+                                startActivity(Intent.createChooser(send, "Share link"))
+                            } catch (t: Throwable) {
+                                Ui.toast(this, "Nothing to share with")
+                            }
+                        }
+                    )
+                )
+            )
+        } else {
+            headerText = when {
+                selection.isNotBlank() -> selection.take(90)
+                isImage && image.isNotBlank() -> "Image"
+                video.isNotBlank() -> "Video"
+                else -> "Page"
             }
+            headerSub = pageHost
         }
+
         if (isImage && image.isNotBlank()) {
-            add("Download image") { startDownload(image, null, null, null) }
-            add("Open image in new tab") { openUrlInNewTab(image) }
-            add("Copy image address") {
-                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText("image", image))
-                Ui.toast(this, "Image address copied")
-            }
-            add("Translate text in image") { openUrlInNewTab(Translator.imageUrl(image)) }
+            sections.add(
+                com.omni.browser.ui.ChromeMenuSheet.Section(
+                    "Image",
+                    listOf(
+                        com.omni.browser.ui.ChromeMenuSheet.Row("⬇", "Download image") {
+                            startDownload(image, null, null, null)
+                        },
+                        com.omni.browser.ui.ChromeMenuSheet.Row("▣", "Open image in new tab") {
+                            openUrlInNewTab(image)
+                        },
+                        com.omni.browser.ui.ChromeMenuSheet.Row("⎘", "Copy image address") {
+                            copyText("image", image)
+                        },
+                        com.omni.browser.ui.ChromeMenuSheet.Row("文", "Translate text in image") {
+                            openUrlInNewTab(Translator.imageUrl(image))
+                        }
+                    )
+                )
+            )
         }
         if (video.isNotBlank()) {
-            add("Download video") { startDownload(video, null, null, "video/mp4") }
-            add("Open video in new tab") { openUrlInNewTab(video) }
-            add("Copy video address") {
-                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText("video", video))
-                Ui.toast(this, "Video address copied")
-            }
+            sections.add(
+                com.omni.browser.ui.ChromeMenuSheet.Section(
+                    "Video",
+                    listOf(
+                        com.omni.browser.ui.ChromeMenuSheet.Row("⬇", "Download video") {
+                            startDownload(video, null, null, "video/mp4")
+                        },
+                        com.omni.browser.ui.ChromeMenuSheet.Row("▣", "Open video in new tab") {
+                            openUrlInNewTab(video)
+                        },
+                        com.omni.browser.ui.ChromeMenuSheet.Row("⎘", "Copy video address") {
+                            copyText("video", video)
+                        }
+                    )
+                )
+            )
         }
         if (selection.isNotBlank()) {
-            add("Copy selected text") {
-                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText("selection", selection))
-                Ui.toast(this, "Selection copied")
-            }
-            add("Search for “${selection.take(24)}”") {
-                openUrlInNewTab(SettingsRepository.searchEngine().searchUrl(selection))
-            }
+            sections.add(
+                com.omni.browser.ui.ChromeMenuSheet.Section(
+                    "Selected text",
+                    listOf(
+                        com.omni.browser.ui.ChromeMenuSheet.Row("⎘", "Copy") {
+                            copyText("selection", selection)
+                        },
+                        com.omni.browser.ui.ChromeMenuSheet.Row("⌕", "Search for this text") {
+                            openUrlInNewTab(SettingsRepository.searchEngine().searchUrl(selection))
+                        }
+                    )
+                )
+            )
         }
-        if (labels.isEmpty()) {
+
+        if (sections.isEmpty()) {
             Ui.toast(this, "Nothing to do with this element")
             return
         }
-        MaterialAlertDialogBuilder(this)
-            .setTitle(if (link.isNotBlank()) Ui.shortUrl(link) else "Page element")
-            .setItems(labels.toTypedArray()) { _, which -> actions[which].invoke() }
-            .show()
+        com.omni.browser.ui.ChromeMenuSheet.show(
+            this,
+            headerText.ifBlank { pageHost.ifBlank { "Page element" } },
+            headerSub,
+            if (link.isNotBlank()) link else activeUrl(),
+            sections
+        )
+    }
+
+    /** Name of the group the current tab lives in, for the "in group" row. */
+    private fun currentGroupName(): String {
+        val group = TabsRepository.activeGroup()
+        return if (group == null) "This group" else "In “${group.name}”"
+    }
+
+    /** 6.1: Chrome's "Open in incognito tab". */
+    private fun openInIncognitoTab(url: String) {
+        val group = TabsRepository.groups.firstOrNull { it.incognito }
+            ?: TabsRepository.createGroup("Incognito", 0xFF37474F.toInt(), incognito = true)
+        val tab = TabsRepository.addTab(group.id, url, "Incognito")
+        TabsRepository.selectTab(tab.id)
+        ChangeBus.tabsChanged()
+        tabStrip.refresh()
+        showTab(tab.id)
+        Ui.toast(this, "Opened in the incognito group")
     }
 
     // ------------------------------------------------- 4.0 browser mechanics

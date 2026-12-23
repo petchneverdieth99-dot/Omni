@@ -80,20 +80,21 @@ class LivePreviewSheet(
         header.gravity = Gravity.CENTER_VERTICAL
         header.setPadding(dp(12), dp(8), dp(6), dp(6))
 
-        iconView.layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(8) }
+        iconView.layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(10) }
         iconView.setImageDrawable(Favicons.drawable(activity, url, 16))
         header.addView(iconView)
 
         val texts = LinearLayout(activity)
         texts.orientation = LinearLayout.VERTICAL
         titleView.text = Ui.hostOf(url)
-        titleView.textSize = 13f
+        titleView.textSize = 14f
+        titleView.setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
         titleView.maxLines = 1
         titleView.setTextColor(ThemeManager.text())
         titleView.ellipsize = android.text.TextUtils.TruncateAt.END
         texts.addView(titleView)
         domainView.text = Ui.hostOf(url)
-        domainView.textSize = 10.5f
+        domainView.textSize = 11f
         domainView.setTextColor(ThemeManager.accentColor())
         domainView.typeface = ThemeManager.headingTypeface()
         texts.addView(domainView)
@@ -123,6 +124,10 @@ class LivePreviewSheet(
         closeView.setOnClickListener { close() }
         header.addView(closeView)
         root.addView(header)
+
+        val hairline = android.view.View(activity)
+        hairline.setBackgroundColor(ThemeManager.alpha(ThemeManager.muted(), 45))
+        root.addView(hairline, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
 
         progress.max = 100
         progress.visibility = View.GONE

@@ -91,3 +91,9 @@ by green runs on the branch tip, their obsolete workflow runs were deleted. The
 successful runs, the release and `BUILD_INFO.md` were kept. If a build fails
 again, the workflow still writes `build-errors.md` and pushes it, so a real
 failure can never be hidden.
+
+## 6.1 — the Chrome look (pending CI)
+
+Changed: `ui/ChromeMenuSheet.kt` (new), `MainActivity.showContextMenu` now builds
+that sheet, `ui/LivePreviewSheet.kt` Chrome bar, `ui/TabsActivity.kt` 4-column
+Chrome cards, versionCode 9 / 6.1, workflow artifact names + tag `v6.1.0`.

@@ -1,4 +1,51 @@
-# Omni Browser 6.0 — the "stop fighting me" release
+# Omni Browser 6.1 — the Chrome look
+
+6.1 is a look-and-feel release on top of 6.0: the two places where Omni looked
+least like Google Chrome now look like Google Chrome. versionCode **9**,
+versionName **6.1**, package `com.omni.browser`, minSdk 26, target/compile 35,
+signed with the same committed key so it installs over 6.0.
+
+## 1. The long-press menu is Chrome's bottom sheet
+
+The old `setTitle` + `setItems` dialog is gone. Long-pressing a link, image, video
+or selection now opens `ui/ChromeMenuSheet.kt`, built to match Chrome for Android:
+
+- a **drag handle**, a rounded top, and a `62 %` peek height so it opens the way
+  Chrome's does and can be swiped further up;
+- a **header** with the site icon (20 dp), the thing you pressed in bold (the
+  anchor text, or the image/video/selection summary) and the address underneath,
+  middle-ellipsized — exactly the "site + target" pair Chrome shows;
+- a ✕ in the top-right corner for people who would rather tap than swipe;
+- **sections with icon rows**: *Open* (new tab, new tab in this group, incognito,
+  **Preview page**), *Copy & share* (copy link address, copy link text, share
+  link), *Image* (download, open in new tab, copy address, translate text),
+  *Video* (download, open, copy) and *Selected text* (copy, search). Every row is
+  a 34 dp accent-tinted glyph tile, a 13.5 sp label and an optional 10.5 sp hint,
+  with a ripple that fires the action and dismisses the sheet.
+- the same 450 ms guard as before, so a double long-press cannot open two sheets.
+
+Nothing was dropped from the old menu; the actions are the 5.0/6.0 ones, only
+grouped and drawn like Chrome. A new **Open in incognito tab** row creates or
+reuses the incognito group.
+
+## 2. Preview Page
+
+"Preview page" opens `LivePreviewSheet` with a Chrome-shaped bar: 18 dp favicon,
+**14 sp bold** title that fills in from the page once it loads, **11 sp** host,
+a hairline under the bar, `⤢` to push it into a full tab and ✕ to close it.
+
+## 3. Tabs and groups: four columns, Chrome cards
+
+- The switcher grid is **4 columns** (was 5).
+- A **tab card** is Chrome's: a screenshot-dominant preview with a 22 dp footer —
+  7 dp site dot, 10 dp favicon, 9 sp bold title and the tab count — plus a floating
+  18 dp ✕ (tab) or ⋮ (group) in the top-right, drawn on `0xB3000000`.
+- The **active tab** gets an accent hairline (1.5 dp) and a 6 % accent wash.
+- A **group card** is a folder: a 2×2 mosaic of its first four tabs (or a 📁 when
+  the group is empty) with a `+N` badge, and ⋮ instead of ✕.
+- The last slot is the **＋ New tab** tile.
+
+## 4. Everything from 6.0 is still here
 
 6.0 is driven by six things that still went wrong on a real phone after 5.0, plus
 two features that were asked for twice. versionCode **8**, versionName **6.0**,
