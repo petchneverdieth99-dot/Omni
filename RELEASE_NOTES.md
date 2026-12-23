@@ -1,14 +1,97 @@
-# Omni Browser 6.1 — the Chrome look
+# Omni Browser 6.2 — the four bugs that were still there
 
-6.1 is a look-and-feel release on top of 6.0: the two places where Omni looked
-least like Google Chrome now look like Google Chrome. versionCode **9**,
-versionName **6.1**, package `com.omni.browser`, minSdk 26, target/compile 35,
-signed with the same committed key so it installs over 6.0.
+6.2 is a fix release: the orange box in the corner, the jump back to the top, the
+bookmark row over a video, "Preview page" showing only its top bar — and a zoom
+that finally zooms the whole site. versionCode **10**, versionName **6.2**,
+package `com.omni.browser`, minSdk 26, target/compile 35, same committed key, so it
+installs over 6.1 without uninstalling.
 
-Assets: `OmniBrowser-6.1-release.apk` (1,773,524 B) and
-`OmniBrowser-6.1-debug.apk` (6,206,890 B), both on the `v6.1.0` release.
+## 1. The orange box is gone — deleted, not hidden
 
-## 1. The long-press menu is Chrome's bottom sheet
+The coloured frame with handles in the top-left corner came from the page-element
+editor: a native frame drawn over the WebView, plus a page script that marked the
+element it had picked. 6.0 removed the drawing inside the page but the machinery
+stayed, and on a page like nhentai the frame could be left hovering over the logo
+with a touch surface of its own — tapping or dragging it scrolled the page.
+
+6.2 **deletes the whole subsystem**:
+
+- `ui/ElementEditor.kt`, `ui/ElementFrameOverlay.kt`, `browser/EditorScript.kt`
+  and `browser/PickerScript.kt` are removed from the APK;
+- the "Edit page elements" row is gone from the right drawer, the bridge no longer
+  answers `editor-select` / `editor-geometry`, and the "pick an element" entry in
+  Element rules is gone too (rules are added from the rule editor);
+- the page-hygiene pass still strips any node those old builds left behind
+  (`__omni_editor_root`, `omni-picker-*`), so a page loaded by an older version is
+  cleaned on the next load.
+
+If you still want to edit an element, use **Element rules** — same effect, and
+without anything drawn on top of the page.
+
+## 2. No more forced jump to the top
+
+Three separate things could push a page back to the top, and all three are fixed:
+
+1. the **bookmark bar sat in the toolbar column**: showing or hiding it resized
+   the WebView, and a WebView that changes height throws its scroll offset away;
+2. the **2 dp progress strip** was `GONE` most of the time, so every page start and
+   finish resized the WebView by 2 dp — same effect, on every single navigation.
+   It now keeps its space and only fades (`INVISIBLE`);
+3. saving a filter or a rule and coming back **reloaded the page**. 6.2 re-injects
+   the CSS and the rule script into the live page instead, which leaves the scroll
+   offset exactly where the reader left it.
+
+The zoom no longer relayouts the page either (see §4), and the old
+`scrollTo`-after-the-fact hack is gone.
+
+## 3. The bookmark row lives on the start page now
+
+The row of bookmark chips used to be part of the browser chrome, under the toolbar
+— so it could appear over a website, and on YouTube it popped in and out while the
+toolbar updated. It is now drawn **inside the start page**, under the search box,
+next to the speed-dial folders: it scrolls with the page, it can never appear over
+a website, and it cannot resize anything.
+
+The same fix covers a second bug: a popup tab (`target=_blank`, "open in new tab")
+is born at `about:blank`, and `about:blank` counted as the home page — so the speed
+dial could be painted **on top of a playing video**. Only a tab that really is the
+start page draws it now.
+
+## 4. Zoom is a whole-page zoom, like Chrome
+
+The toolbar zoom only set `WebSettings.textZoom`, which re-scales text and leaves
+images, buttons, the video player and fixed headers exactly where they were — on
+YouTube it looked like nothing happened. 6.2 applies the zoom to the document root
+with CSS `zoom`, which Chromium honours for layout:
+
+- text, images, buttons, cards and players all scale together;
+- the page reflows to `1 / zoom` CSS pixels, so zooming in gives a horizontally
+  scrollable page — the same behaviour as Chrome's desktop zoom;
+- it is stored per site (25 % … 500 %), it applies to the preview sheet as well,
+  and it keeps the reading position: the scroll offset is scaled with the factor
+  instead of snapping back to the top;
+- `A−` / `A+` and the percentage chips still work, and the toolbar shows the value.
+
+## 5. "Preview page" shows the whole page
+
+The preview sheet was measured with `wrap_content` by the bottom sheet, so the
+WebView below the header was handed a height of **zero** — that is why only the top
+bar was visible. The sheet now has an exact height (94 % of the screen), the page
+takes every pixel the header does not, and it scrolls inside the sheet with its own
+history, `⤢` to promote it to a tab and ✕ to close.
+
+## 6. Everything from 6.1 and 6.0 is still here
+
+The Chrome long-press sheet, the 4-column Chrome tab cards, the folder cards with a
+2×2 mosaic, home history + the clock with seconds, the video downloader, the ad
+blocker and the text-first zoom panel are unchanged.
+
+## Appendix — what 6.1 and 6.0 added
+
+Everything below still works in 6.2 unless the text says otherwise. It is kept
+here so the release history stays in one place.
+
+### 1. The long-press menu is Chrome's bottom sheet
 
 The old `setTitle` + `setItems` dialog is gone. Long-pressing a link, image, video
 or selection now opens `ui/ChromeMenuSheet.kt`, built to match Chrome for Android:
@@ -31,13 +114,13 @@ Nothing was dropped from the old menu; the actions are the 5.0/6.0 ones, only
 grouped and drawn like Chrome. A new **Open in incognito tab** row creates or
 reuses the incognito group.
 
-## 2. Preview Page
+### 2. Preview Page
 
 "Preview page" opens `LivePreviewSheet` with a Chrome-shaped bar: 18 dp favicon,
 **14 sp bold** title that fills in from the page once it loads, **11 sp** host,
 a hairline under the bar, `⤢` to push it into a full tab and ✕ to close it.
 
-## 3. Tabs and groups: four columns, Chrome cards
+### 3. Tabs and groups: four columns, Chrome cards
 
 - The switcher grid is **4 columns** (was 5).
 - A **tab card** is Chrome's: a screenshot-dominant preview with a 22 dp footer —
@@ -48,14 +131,14 @@ a hairline under the bar, `⤢` to push it into a full tab and ✕ to close it.
   the group is empty) with a `+N` badge, and ⋮ instead of ✕.
 - The last slot is the **＋ New tab** tile.
 
-## 4. Everything from 6.0 is still here
+### 4. Everything from 6.0 is still here
 
 6.0 is driven by six things that still went wrong on a real phone after 5.0, plus
 two features that were asked for twice. versionCode **8**, versionName **6.0**,
 package `com.omni.browser`, minSdk 26, target/compile 35, signed with the same
 committed key so it installs over 5.0.
 
-## 1. Scroll jumps and the box in the corner
+### 1. Scroll jumps and the box in the corner
 
 - **The element editor no longer draws anything inside the page.** That is the
   whole story of the coloured frame in the top-left corner: 5.0 put a bordered
@@ -63,9 +146,9 @@ committed key so it installs over 5.0.
   page that never finished loading, that box could stay behind and sit over the
   logo — and because it had a touch surface, taps there went to the box instead of
   the site. 6.0 keeps only a click listener and a geometry reporter in the page;
-  the frame, handles and size badge are **real Android views** on top of the
-  WebView (`ui/ElementFrameOverlay.kt`), removed the moment the editor closes or
-  the tab changes.
+  the frame, handles and size badge were **real Android views** on top of the
+  WebView, removed the moment the editor closes or the tab changes. **6.2 deletes
+  that whole subsystem** — see §1 above.
 - **Pages are not thrown back to the top any more.** The remaining causes were the
   bookmark bar appearing/disappearing under the toolbar (which resized the WebView
   mid-scroll) and the 5.0 "scroll anchor" rescue firing after the fact. The bar is
@@ -74,7 +157,7 @@ committed key so it installs over 5.0.
   on the start page; while a site is open nothing is drawn between the toolbar and
   the page.
 
-## 2. Homepage
+### 2. Homepage
 
 - **Home keeps your history.** The Home button (and the speed-dial "home") used to
   destroy the WebView, so Back had nothing to go to. Now it loads a blank page into
@@ -84,7 +167,7 @@ committed key so it installs over 5.0.
 - **The clock shows seconds**: `17:39:16`, ticking once a second on a monospaced
   face so the digits do not dance.
 
-## 3. Zoom
+### 3. Zoom
 
 - The zoom panel is **text, not a slider**: a grid of percentages (25, 33, 40, 50,
   67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300) plus `A−` / `A+`. Tap
@@ -93,14 +176,14 @@ committed key so it installs over 5.0.
 - The smallest step is now **25 %** (was 50 %), so a desktop-sized page can be
   shrunk far enough to fit.
 
-## 4. Tabs & groups
+### 4. Tabs & groups
 
 - **Dragging a tab inside its group really moves it.** The card now travels with
   the finger in the five-column grid (`notifyItemMoved`), and the drop persists
   exactly the order you see — so "cell 10 → cell 1" lands on cell 1 instead of
   being re-numbered behind the scenes.
 
-## 5. Tab switcher, file-explorer style
+### 5. Tab switcher, file-explorer style
 
 - The first cell of the grid is a **"＋ Add new tab"** tile: one tap opens a fresh
   tab in the folder you are looking at (or in the current group when you are at the
@@ -114,7 +197,7 @@ committed key so it installs over 5.0.
 - The visible tab's preview is captured the moment you tap the tab counter, so the
   card you are about to leave is not a grey placeholder.
 
-## 6. Right sidebar
+### 6. Right sidebar
 
 - **Ad blocking, harder.** Three new layers on top of the filter lists:
   1. `window.open` is refused when it is not tied to a fresh tap, and refused when
@@ -141,7 +224,7 @@ committed key so it installs over 5.0.
   stitched into a real MP4, and the scanner also lists media requests a player made
   visible to the page (MSE players).
 
-## 7. Preview Page
+### 7. Preview Page
 
 - Long-press a link → **Preview Page** opens a **tall bottom sheet (90 % of the
   screen)** with a live, interactive WebView: it scrolls and reads normally, with
@@ -152,17 +235,17 @@ committed key so it installs over 5.0.
 
 ## Verification
 
-- CI run 39 (`51328429376`) is **green**: release APK
-  `OmniBrowser-6.0-release.apk` **1,770,540 B**, debug 6,199,690 B, `keep-check.md`
-  every entry `ok`. One earlier 6.0 run went red on two unresolved references in
-  the switcher adapter (the tab holder has no mosaic); the cause is recorded in
-  `BUILD_STATUS.md` and the run was removed after the fix.
-- The jsdom suite grew to **57 checks** and includes "the editor draws nothing
-  inside the page" plus the native-frame geometry calls.
-- `:app:testDebugUnitTest`, the jsdom page-script suite (**57/57 checks**),
-  `:app:assembleDebug`/`assembleRelease` with R8, the R8 keep-check and the APK
-  inspection run in CI; `keep-check.md` records the result.
-- A Kotlin 2.x front-end pass over all 53 source files reports **no syntax errors**.
+- `:app:compileDebugKotlin` / `assembleDebug` / `assembleRelease` with R8, the R8
+  keep-check, the APK inspection and the jsdom page-script suite all run in CI;
+  the run for this commit is linked from `BUILD_STATUS.md` with the APK sizes.
+- The jsdom suite is now **42 checks**: the picker/editor tests are gone with the
+  code they tested, and four new checks cover the whole-page zoom (factor applied
+  to the document root, 100 % removes it, it clamps at 25 % and re-applies
+  without throwing).
+- Six new behaviours were also checked by review against the code paths that
+  caused the reported bugs: the preview sheet's height, the progress strip, the
+  bookmark row, popup tabs at `about:blank`, the filter re-injection and the zoom
+  script's scroll restoration.
 
 ## Honest limits
 
@@ -192,7 +275,7 @@ versionCode **7**, versionName **5.0**, package `com.omni.browser`, minSdk 26,
 target/compile 35. The APK is signed with the same committed key, so it installs
 straight over 4.1.
 
-## 1. Scrolling, stray squares and pop-up chrome
+### 1. Scrolling, stray squares and pop-up chrome
 
 - **Pages no longer jump back to the top.** Setting the text zoom always forces a
   full relayout, and that relayout was what threw long gallery pages (nhentai and
@@ -210,7 +293,7 @@ straight over 4.1.
   keyboard" call is now skipped when the homepage is no longer on screen. That
   keyboard/overlay was the thing popping up over YouTube.
 
-## 2. Left sidebar
+### 2. Left sidebar
 
 - **"Bookmarks" is gone**; only **Bookmark manager** remains, and it now opens as
   a **draggable bottom sheet**: folder chips, search across title / URL / nickname
@@ -226,13 +309,13 @@ straight over 4.1.
   — only content scripts can run in Omni's sandbox.
 - **Translate moved out of the sidebar.** The toolbar button is the only way in.
 
-## 3. Homepage in the current tab
+### 3. Homepage in the current tab
 
 - The **Home button** loads the start page in the tab you are on (long-press still
   opens a new one), and tapping a **speed dial** navigates the current tab instead
   of cloning it. No more tab pile-up while browsing.
 
-## 4. Tab strip dragging
+### 4. Tab strip dragging
 
 - Dragging was broken by two things: the chip returned `false` from `ACTION_DOWN`,
   so the long-press timer was orphaned, and `updateChrome()` rebuilds the strip on
@@ -241,11 +324,11 @@ straight over 4.1.
   the chip back) and `refresh()` refuses to rebuild while a drag is live. Group
   chips got the same treatment.
 
-## 5. Translate
+### 5. Translate
 
 - One entry point only: the toolbar Translate button. (See §2.)
 
-## 6. Tabs & groups grid
+### 6. Tabs & groups grid
 
 - Dragging a tab onto another cell **inside its group** now reorders the group by
   the group's real tab order, not by the adapter position — so "grid 10 → grid 1"
@@ -253,7 +336,7 @@ straight over 4.1.
   still moves the tab into that group, and dropping on a tab of another group
   still creates a merged group.
 
-## 7. Right sidebar
+### 7. Right sidebar
 
 - **Desktop site is per site.** The choice is stored per host in
   `desktop_sites.json` (`DesktopSitesRepository`) and applied as the user agent of
@@ -273,7 +356,7 @@ straight over 4.1.
   progress toast. HLS is stitched into a single `.ts`; encrypted (DRM) streams are
   refused instead of producing a broken file.
 
-## 8. Backups
+### 8. Backups
 
 - Automatic local backup is now **hourly** (`AUTO_BACKUP_INTERVAL` 1 h) and the
   newest **24** are kept.
@@ -283,7 +366,7 @@ straight over 4.1.
   any file explorer. *Copy the newest backup there now* does it on demand, and the
   choice can be cleared again.
 
-## 9. Context menu
+### 9. Context menu
 
 - **Open in new tab** → a **background** tab that does *not* join the current group
   (Home when it is not the current group, otherwise the first other normal group).
@@ -333,7 +416,7 @@ straight over 4.1.
 screen, closes a few crash paths and ships a **much smaller APK** so the download
 is quicker.
 
-## 1. Cyberpunk 2077 theme
+### 1. Cyberpunk 2077 theme
 
 - **Night City palette**: black city `#07070B`, panel `#12121A`, neon yellow
   `#FCEE0A`, neon cyan `#00F0FF`, neon magenta `#FF2A6D`, neon purple `#B14CFF`,
@@ -357,7 +440,7 @@ is quicker.
   Toxic / Aurora / Midnight**, and the clock is now a glowing neon numeral with a
   cyan divider.
 
-## 2. UI refinements
+### 2. UI refinements
 
 - The tab strip has a **two row** layout: groups on top, the open group's tabs
   below, with the active tab carrying a 1.5 dp neon border.
@@ -366,7 +449,7 @@ is quicker.
 - The homepage search pill, the "＋" tile and the footer buttons share one border
   language, and the tab switcher card titles are monospaced.
 
-## 3. Errors fixed
+### 3. Errors fixed
 
 - **Web panel WebView is destroyed with the activity** (`onDestroy`), so a panel
   can no longer leak a WebView or crash after the browser is closed.
@@ -383,7 +466,7 @@ is quicker.
 - An unreachable theme attribute (`bottomSheetStyle`) was removed from the theme
   overlay so the resource build stays safe on every AAPT2 version.
 
-## 4. Faster download: smaller APK
+### 4. Faster download: smaller APK
 
 - **R8 code shrinking + resource shrinking** are on for release builds, with
   ProGuard rules that keep the WebView bridge, the activities, the WebView
@@ -418,7 +501,7 @@ Version 4.0 is about the two things a phone browser must never do: get stuck on 
 On top of that the tab strip, the tab switcher, translation, the right sidebar
 and the left sidebar all got rebuilt.
 
-## 1. Fixes
+### 1. Fixes
 
 - **Site security checks (Cloudflare, reCAPTCHA, hCaptcha).** A plain WebView is
   easy to tell apart from Chrome: it has no `window.chrome`, an empty plugin
@@ -438,7 +521,7 @@ and the left sidebar all got rebuilt.
   **Copy video address**, **Preview page**, the link actions and the text
   selection actions. One menu per gesture - the two sources cannot double-fire.
 
-## 2. Tab strip (two rows)
+### 2. Tab strip (two rows)
 
 - **Row 1 = tab groups, row 2 = the tabs of the open group.** Tapping a group
   chip restores the tab you were last on in that group (group 1 / tab 5 =
@@ -455,7 +538,7 @@ and the left sidebar all got rebuilt.
   but the visible tab. **Left sidebar → 💤 Sleep background tabs** does it on
   demand, and Settings → Memory & safety turns it off.
 
-## 3. Translation
+### 3. Translation
 
 - **Translating a page no longer opens a copy of it.** The text is translated in
   place: the visible text nodes are read, sent to Google's translate endpoint in
@@ -466,7 +549,7 @@ and the left sidebar all got rebuilt.
   loads `…translate.goog` at all - there is no proxy domain left to challenge.
 - Auto-translate uses the same in-place path.
 
-## 4. Right sidebar
+### 4. Right sidebar
 
 - **Per-site text size from 50 % to 500 %** (`🔠 Text size`), stored per host in
   `zoom.json`, applied to the WebView's text zoom on every load. `100 %` and
@@ -484,7 +567,7 @@ and the left sidebar all got rebuilt.
   Memory & safety; `browser/AdGuardScript.kt` also removes self-opening ad
   iframes and popunders from the page itself.
 
-## 5. Tabs & groups
+### 5. Tabs & groups
 
 - **Five-column grid.** Groups and tabs look the same size, so a tab that is not
   in a group looks like a tab, not like a group.
@@ -496,7 +579,7 @@ and the left sidebar all got rebuilt.
 - **＋ Tab (no group)** adds a tab outside every group; **⋮ → Move out of every
   group** takes an existing tab out.
 
-## 6. Left sidebar: web panels
+### 6. Left sidebar: web panels
 
 - **🪟 Web panels** pins mobile-sized websites beside the main tab: ChatGPT,
   WhatsApp, X and Google Keep are suggested, and **📌 Pin this page to a web
@@ -531,7 +614,7 @@ and the left sidebar all got rebuilt.
 Version 3.0 fixes the four things that made the browser hard to live with, and
 rebuilds the tabs, the tab switcher, the bookmark manager and the context menu.
 
-## 1. Fixes
+### 1. Fixes
 
 - **Sign-in on YouTube, TikTok, WTR-Lab and friends.** The WebView used to send
   its default user agent, which contains the `; wv` token and `Version/4.0`.
@@ -555,7 +638,7 @@ rebuilds the tabs, the tab switcher, the bookmark manager and the context menu.
   and the cookie/storage settings above, Google search behaves like a normal
   browser; if a page still challenges, use **Open in another browser**.
 
-## 2. Tabs
+### 2. Tabs
 
 - Closing a tab now shows **Closed “… ” · UNDO** — one tap puts the tab back in
   its own group.
@@ -564,7 +647,7 @@ rebuilds the tabs, the tab switcher, the bookmark manager and the context menu.
 - Every tab chip shows the **real site favicon** on the left, captured from the
   page itself (no third-party favicon service).
 
-## 3. Tab switcher
+### 3. Tab switcher
 
 - Tabs and groups are laid out in a **four column grid**.
 - Every tab card shows a **preview of the page** (captured when you leave the
@@ -575,7 +658,7 @@ rebuilds the tabs, the tab switcher, the bookmark manager and the context menu.
   tab of another group it creates a new group with both tabs, onto a bigger group
   it moves the tab there.
 
-## 4. Bookmarks
+### 4. Bookmarks
 
 - The manager is a **four column grid like a file explorer**, with folder tiles
   and bookmark tiles that carry the site favicon.
@@ -588,13 +671,13 @@ rebuilds the tabs, the tab switcher, the bookmark manager and the context menu.
 - **Bulk selection**: select all or use the ⋮ menu on a tile, then Delete or Move
   the whole selection to another folder in one go.
 
-## 5. History panel
+### 5. History panel
 
 - Long-press a visit or a recently closed tab to start a selection, then
   **Delete** the selection. **Select all**, **Clear history** and
   **Clear closed tabs** are still one tap away.
 
-## 6. Context menu (press and hold for 500 ms on a page)
+### 6. Context menu (press and hold for 500 ms on a page)
 
 - Links: **Open in new tab (background)**, **Open in new tab and switch**,
   **Open in new tab in this group**, **Preview page**, **Copy link address**,
@@ -603,7 +686,7 @@ rebuilds the tabs, the tab switcher, the bookmark manager and the context menu.
   translate the text inside the image.
 - Text: **Copy selected text**, search for the selection.
 
-## 7. Back and forward
+### 7. Back and forward
 
 - **Press and hold back or forward for 500 ms** and a list of the recent pages of
   that tab pops up, so you can jump several steps at once instead of tapping

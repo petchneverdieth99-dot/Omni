@@ -1671,9 +1671,18 @@ object Panels {
         val levels = intArrayOf(25, 33, 40, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300)
         val sheet = createSheet(
             activity,
-            "Zoom",
+            "Zoom · whole page",
             (host.ifBlank { "This page" }) + " · " + initial + " % now"
         )
+        val hint = Ui.label(
+            activity,
+            "Zooms the site itself — text, images, buttons and players — like Chrome.",
+            11.5f,
+            onColor()
+        )
+        hint.alpha = 0.7f
+        hint.setPadding(0, dp(activity, 2), 0, dp(activity, 4))
+        sheet.content.addView(hint)
         val label = Ui.label(activity, "$initial %", 30f, onColor(), bold = true)
         label.gravity = Gravity.CENTER_HORIZONTAL
         label.setPadding(0, dp(activity, 8), 0, dp(activity, 2))

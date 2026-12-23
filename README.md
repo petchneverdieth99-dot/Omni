@@ -1,4 +1,4 @@
-# Omni Browser 6.1
+# Omni Browser 6.2
 
 A small, private Android browser built around three ideas:
 
@@ -13,7 +13,24 @@ Package `com.omni.browser` · minSdk 26 · targetSdk 35 · Kotlin + WebView.
 
 ---
 
-## 0. What is new in 6.1 — the Chrome look
+## 0. What is new in 6.2 — bug fixes and a real zoom
+
+- **The orange box in the corner is deleted.** The page-element editor
+  (`ElementEditor`, `ElementFrameOverlay`, `EditorScript`, `PickerScript`) is gone
+  from the app; nothing is drawn over a page any more. Use **Element rules** to
+  hide or restyle parts of a site.
+- **No more jumps to the top**: the bookmark bar left the toolbar column (it lives
+  on the start page now), the progress strip keeps its 2 dp instead of resizing the
+  WebView, filter/rule changes re-inject CSS instead of reloading the page, and the
+  zoom no longer relayouts it.
+- **The speed dial can no longer be painted over a video**: only a tab that really
+  is the start page draws it (`about:blank` popups no longer count).
+- **Zoom zooms the whole site**, not just the text: CSS `zoom` on the document root,
+  per-site, 25–500 %, keeps the reading position, applies to the preview sheet too.
+- **"Preview page" shows the whole page**: the sheet has an exact height, so the
+  WebView below the header is no longer given zero pixels.
+
+## 0.1 What is new in 6.1 — the Chrome look
 
 - **The long-press menu is Chrome's bottom sheet**: drag handle, site icon, the
   pressed text + address in the header, ✕ in the corner, and grouped icon rows
@@ -129,7 +146,6 @@ Package `com.omni.browser` · minSdk 26 · targetSdk 35 · Kotlin + WebView.
 | `MainActivity` | Tab strip, toolbar, native homepage, page WebViews, both sidebars, find bar, editor, context menu |
 | `HomePageView` | Chrome-like new tab page: background, clock, search, speed dial |
 | `TabStripView` | Horizontal tabs and group chips |
-| `ElementEditor` | Native panel + page overlay for editing one element |
 | `PreviewSheet` | Bottom-sheet page preview |
 | `Panels` | Bookmarks, history, downloads, notes, translate, share/QR, video, zoom, install-app and homepage theme sheets |
 | `BookmarksActivity` | Full-tab bookmark manager with folders and search |
@@ -173,8 +189,7 @@ same version line can upgrade the previous install.
 ## 5. Tests
 
 The page-facing JavaScript lives in Kotlin raw strings
-(`browser/RuleScript.kt`, `ContextScript.kt`, `EditorScript.kt`,
-`PickerScript.kt`). `tools/rules-test` reads those strings from the source and
+(`browser/RuleScript.kt`, `ContextScript.kt`, `browser/PageZoom.kt`). `tools/rules-test` reads those strings from the source and
 runs them in jsdom:
 
 ```bash

@@ -119,3 +119,15 @@ the release APK*, *Check R8 kept the entry points* (11 entries, all `ok`), and
 `OmniBrowser-6.1-release.apk` **1,773,524 B**, `OmniBrowser-6.1-debug.apk`
 **6,206,890 B**, `versionCode 9` / `versionName 6.1`.
 
+## 6.2 — preview page, the orange frame, scroll jumps, the bookmark row, whole-page zoom
+
+Deleted the page-element editor (`ElementEditor`, `ElementFrameOverlay`,
+`EditorScript`, `PickerScript`) with its drawer row, its two bridge messages and the
+"pick an element" entry in Element rules. Removed the bookmark bar from the toolbar
+column and rebuilt it inside the start page. The progress strip is `INVISIBLE`
+instead of `GONE` so a navigation cannot resize the WebView. Filter/rule changes
+re-inject instead of reloading. `about:blank` popups no longer count as the start
+page. The preview sheet is given an exact height. Zoom is now CSS `zoom` on the
+document root (`browser/PageZoom.kt`) with per-site storage and scroll restoration.
+versionCode 10 / 6.2, tag `v6.2.0`.
+

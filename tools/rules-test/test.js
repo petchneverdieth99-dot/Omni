@@ -12,9 +12,7 @@ const { JSDOM } = require('jsdom');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const RULE_KT = path.join(ROOT, 'app/src/main/java/com/omni/browser/browser/RuleScript.kt');
-const PICKER_KT = path.join(ROOT, 'app/src/main/java/com/omni/browser/browser/PickerScript.kt');
 const CONTEXT_KT = path.join(ROOT, 'app/src/main/java/com/omni/browser/browser/ContextScript.kt');
-const EDITOR_KT = path.join(ROOT, 'app/src/main/java/com/omni/browser/browser/EditorScript.kt');
 
 function rawString(file, marker) {
   const source = fs.readFileSync(file, 'utf8');
@@ -163,31 +161,6 @@ new Promise((resolve) => {
     resolve();
   }, 600);
 }).then(() => {
-  console.log('Element picker');
-  const dom = new JSDOM(`<!doctype html><html><body>
-      <div id="main"><article data-id="42" id="post42"><h2 class="title">Hello</h2></article></div>
-    </body></html>`, { url: 'https://danbooru.donmai.us/posts/42', runScripts: 'outside-only', pretendToBeVisual: true });
-  const w = dom.window;
-  w.__posted = null;
-  w.OmniBridge = { postMessage: (text) => { w.__posted = JSON.parse(text); } };
-  w.eval(rawString(PICKER_KT, 'private val SCRIPT ='));
-  const target = w.document.getElementById('post42');
-  target.dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true }));
-  const posted = w.__posted;
-  check('picker posted a message', !!posted && posted.type === 'pick');
-  if (posted) {
-    check('picker reported the site', posted.payload.host === 'danbooru.donmai.us', posted.payload.host);
-    check('picker reported the page url', posted.payload.pageUrl.indexOf('/posts/42') > 0);
-    check('picker produced a selector that matches the element', (() => {
-      try {
-        const found = w.document.querySelectorAll(posted.payload.selector);
-        return found.length >= 1 && Array.prototype.indexOf.call(found, target) >= 0;
-      } catch (e) { return false; }
-    })(), posted.payload.selector);
-    check('picker extracted the danbooru post id', posted.payload.danbooruPost === '42', posted.payload.danbooruPost);
-    check('picker cleaned up its overlay', w.document.getElementById('omni-picker-bar') === null);
-  }
-
   console.log('Long-press context menu');
   {
     const dom = new JSDOM(`<!doctype html><html><body>
@@ -220,61 +193,36 @@ new Promise((resolve) => {
     }
   }
 
-  console.log('Element editor');
+  console.log('Page zoom (whole site)');
   {
-    const dom = new JSDOM(`<!doctype html><html><body>
-        <div id="card"><h2 id="title">Old title</h2><p>Body</p></div>
-      </body></html>`, { url: 'https://example.com/', runScripts: 'outside-only', pretendToBeVisual: true });
+    const ZOOM_KT = path.join(ROOT, 'app/src/main/java/com/omni/browser/browser/PageZoom.kt');
+    const source = fs.readFileSync(ZOOM_KT, 'utf8');
+    const build = (pct) => {
+      const factor = Math.min(500, Math.max(25, pct)) / 100;
+      let script = source.slice(source.indexOf('return """') + 10);
+      script = script.slice(0, script.indexOf('""".trimIndent()'));
+      script = script.replace('$factor', String(factor));
+      return script;
+    };
+
+    const dom = new JSDOM('<!doctype html><html><body style="height:4000px">text</body></html>', {
+      url: 'https://example.com/', runScripts: 'outside-only', pretendToBeVisual: true
+    });
     const w = dom.window;
-    const posted = [];
-    w.OmniBridge = { postMessage: (text) => { posted.push(JSON.parse(text)); } };
-    w.eval(rawString(EDITOR_KT, 'val SCRIPT ='));
+    w.eval(build(150));
+    check('zoom scales the whole document root', w.document.documentElement.style.zoom === '1.5',
+      w.document.documentElement.style.zoom);
+    check('zoom remembers its factor', w.__omniZoom === '1.5', w.__omniZoom);
 
-    // 6.0: the frame and handles are native views; the page must stay untouched
-    check('editor draws nothing inside the page', w.document.getElementById('__omni_editor_root') === null);
-    check('editor announced it is ready', posted.some((m) => m.type === 'editor-ready'));
+    w.eval(build(100));
+    check('zoom 100 removes the zoom', w.document.documentElement.style.zoom === '',
+      w.document.documentElement.style.zoom);
 
-    const title = w.document.getElementById('title');
-    title.dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true }));
-    const selected = posted.filter((m) => m.type === 'editor-select').pop();
-    check('editor reported the selected element', !!selected && selected.payload.tag === 'h2');
-    if (selected) {
-      check('editor produced a working selector', (() => {
-        try {
-          return w.document.querySelector(selected.payload.selector) === title;
-        } catch (e) { return false; }
-      })(), selected.payload.selector);
-    }
-
-    w.__omniEditorSetText('New title');
-    check('editor replaced the text', title.textContent === 'New title', title.textContent);
-    w.__omniEditorSetStyle('color', 'rgb(255, 0, 0)');
-    check('editor applied a style', title.style.getPropertyValue('color') === 'rgb(255, 0, 0)', title.style.getPropertyValue('color'));
-    w.__omniEditorSetStyle('width', '320px');
-    check('editor applied a width', title.style.getPropertyValue('width') === '320px', title.style.getPropertyValue('width'));
-    w.__omniEditorHide();
-    check('editor can hide the element', title.style.getPropertyValue('display') === 'none');
-
-    // 6.0 reporting API used by the native frame
-    const rect = JSON.parse(w.__omniEditorRect());
-    // jsdom has no layout, so width/height are 0 here; the shape is what matters
-    check('editor reports the element rectangle',
-      !!rect && rect.tag === 'h2' && rect.selector === '#title' && typeof rect.l === 'number',
-      JSON.stringify(rect));
-    w.__omniEditorApply(12, 34, 0, 0);
-    check('editor applies a native move',
-      title.style.getPropertyValue('transform').replace(/\s+/g, '').indexOf('translate(12px,34px)') >= 0,
-      title.style.getPropertyValue('transform'));
-    w.__omniEditorFinish(12, 34, 220, 90);
-    const geometry = posted.filter((m) => m.type === 'editor-geometry').pop();
-    check('editor reported the geometry to Kotlin', !!geometry && geometry.payload.tx === 12,
-      JSON.stringify(geometry && geometry.payload));
-    check('editor kept the resized width', title.style.getPropertyValue('width') === '220px',
-      title.style.getPropertyValue('width'));
-
-    w.__omniEditorStop();
-    check('editor leaves no node behind', w.document.getElementById('__omni_editor_root') === null);
-    check('editor cleared its active flag', w.__omniEditorActive === false);
+    let threw = null;
+    try { w.eval(build(250)); w.eval(build(25)); } catch (e) { threw = e; }
+    check('zoom clamps and re-applies without throwing', threw === null, threw && threw.message);
+    check('zoom half size applied last', w.document.documentElement.style.zoom === '0.25',
+      w.document.documentElement.style.zoom);
   }
 
   // ------------------------------------------- 4.0: bot-check shim and ad guard

@@ -90,11 +90,6 @@
 
             <TextView
                 style="@style/DrawerRow"
-                android:id="@+id/btnEditElements"
-                android:text="✎   Edit page elements" />
-
-            <TextView
-                style="@style/DrawerRow"
                 android:id="@+id/btnIncognito"
                 android:text="🕶   Incognito tab" />
 

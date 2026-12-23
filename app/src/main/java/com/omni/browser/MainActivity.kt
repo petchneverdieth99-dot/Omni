@@ -36,7 +36,6 @@ import android.webkit.WebHistoryItem
 import android.webkit.WebViewClient
 import android.widget.EditText
 import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.Switch
@@ -52,6 +51,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import com.omni.browser.browser.AdGuardScript
 import com.omni.browser.browser.Blocker
+import com.omni.browser.browser.PageZoom
 import com.omni.browser.browser.ContextScript
 import com.omni.browser.browser.ExtensionsRepository
 import com.omni.browser.browser.RuleScript
@@ -73,7 +73,6 @@ import com.omni.browser.data.TabsRepository
 import com.omni.browser.data.WebPanelsRepository
 import com.omni.browser.data.ZoomRepository
 import com.omni.browser.ui.BookmarksActivity
-import com.omni.browser.ui.ElementEditor
 import com.omni.browser.ui.LivePreviewSheet
 import com.omni.browser.ui.FiltersActivity
 import com.omni.browser.ui.HomePageView
@@ -100,7 +99,6 @@ class MainActivity : BaseActivity() {
 
     companion object {
         const val EXTRA_PREVIEW_RULE = "preview_rule"
-        const val EXTRA_ARM_PICK = "arm_pick"
 
         /** 6.0: an empty WebView page, so "go home" still leaves a Back entry. */
         const val BLANK_PAGE = "about:blank"
@@ -147,8 +145,6 @@ class MainActivity : BaseActivity() {
     private lateinit var findBar: LinearLayout
     private lateinit var findInput: EditText
     private lateinit var findCount: TextView
-    private lateinit var bookmarkBar: HorizontalScrollView
-    private lateinit var bookmarkBarRow: LinearLayout
     private lateinit var switchAdBlock: Switch
     private lateinit var switchDesktop: Switch
 
@@ -166,7 +162,6 @@ class MainActivity : BaseActivity() {
     private var pendingHighlightRuleId: String? = null
     private var noteImageCallback: ((Uri) -> Unit)? = null
     private var homeImageCallback: ((Uri) -> Unit)? = null
-    private var editor: ElementEditor? = null
     private var displayedTabId: String? = null
     private var seenRulesVersion = ChangeBus.rulesVersion
     private var seenFiltersVersion = ChangeBus.filtersVersion
@@ -286,8 +281,12 @@ class MainActivity : BaseActivity() {
         }
         homePage.refresh()
         if (rulesChanged || filtersChanged || extensionsChanged) {
+            // 6.2: re-inject instead of reloading. A reload to pick up a filter put
+            // every open page back at the top, which felt like the browser yanking
+            // the reader upwards out of nowhere.
             currentWebView()?.let { view ->
-                if ((view.url ?: "").startsWith("http")) view.reload()
+                val live = view.url ?: ""
+                if (live.startsWith("http")) injectForPage(view, live, "end")
             }
         }
     }
@@ -311,8 +310,6 @@ class MainActivity : BaseActivity() {
     }
 
     override fun onDestroy() {
-        editor?.stop()
-        editor = null
         if (this::webPanels.isInitialized) {
             try {
                 webPanels.destroy()
@@ -388,8 +385,6 @@ class MainActivity : BaseActivity() {
         findBar = findViewById(R.id.findBar)
         findInput = findViewById(R.id.findInput)
         findCount = findViewById(R.id.findCount)
-        bookmarkBar = findViewById(R.id.bookmarkBar)
-        bookmarkBarRow = findViewById(R.id.bookmarkBarRow)
         switchAdBlock = findViewById(R.id.switchAdBlock)
         switchDesktop = findViewById(R.id.switchDesktop)
     }
@@ -443,6 +438,11 @@ class MainActivity : BaseActivity() {
         homePage.onFolderMenu = { folder -> folderMenu(folder) }
         homePage.onCustomize = { customizeHome() }
         homePage.onManager = { startActivity(Intent(this, BookmarksActivity::class.java)) }
+        homePage.onBarBookmark = { bookmark -> loadInActive(bookmark.url) }
+        homePage.onBarMenu = { bookmark -> tileMenu(bookmark) }
+        homePage.onBarMore = {
+            Panels.bookmarks(this, { url -> openUrlInNewTab(url) }, { bookmark -> editBookmark(bookmark) })
+        }
 
         // toolbar
         findViewById<TextView>(R.id.btnDrawerLeft).setOnClickListener {
@@ -631,10 +631,6 @@ class MainActivity : BaseActivity() {
                 Panels.share(this, url, TabsRepository.activeTab()?.title ?: url)
             }
         }
-        findViewById<TextView>(R.id.btnEditElements).setOnClickListener {
-            drawerLayout.closeDrawers()
-            startElementEditor()
-        }
         findViewById<TextView>(R.id.btnIncognito).setOnClickListener {
             drawerLayout.closeDrawers()
             openIncognito()
@@ -685,11 +681,6 @@ class MainActivity : BaseActivity() {
                     drawerLayout.isDrawerOpen(GravityCompat.END)
                 ) {
                     drawerLayout.closeDrawers()
-                    return
-                }
-                if (editor?.isOpen() == true) {
-                    editor?.stop()
-                    editor = null
                     return
                 }
                 if (findActive) {
@@ -754,7 +745,6 @@ class MainActivity : BaseActivity() {
         switchAdBlock.isChecked = SettingsRepository.adBlockEnabled
         switchDesktop.isChecked = desktopFor(activeUrl() ?: "")
         tabStrip.refresh()
-        refreshBookmarkBar()
         if (group?.incognito == true) {
             btnTabs.setTextColor(ThemeManager.PURPLE)
         } else {
@@ -769,69 +759,12 @@ class MainActivity : BaseActivity() {
         }
     }
 
-    private var bookmarkBarSignature = ""
-
-    private fun refreshBookmarkBar() {
-        if (!::bookmarkBar.isInitialized) return
-        // 6.0: the bar is a start-page decoration. Showing it over a website resized
-        // the WebView mid-scroll (which also threw long pages back to the top) and
-        // it sat under the toolbar over every video.
-        val onStartPage = homePage.visibility == View.VISIBLE ||
-            SearchEngine.isHomeUrl(activeUrl()) || activeUrl() == BLANK_PAGE
-        val items = BookmarksRepository.bookmarksIn(BookmarksRepository.FOLDER_BAR)
-        val signature = SettingsRepository.bookmarkBarVisible.toString() + "|" +
-            onStartPage.toString() + "|" +
-            items.joinToString("|") { it.id + it.title + it.url }
-        if (signature == bookmarkBarSignature) return
-        bookmarkBarSignature = signature
-        bookmarkBarRow.removeAllViews()
-        if (!SettingsRepository.bookmarkBarVisible || !onStartPage || items.isEmpty()) {
-            bookmarkBar.visibility = View.GONE
-            return
-        }
-        bookmarkBar.visibility = View.VISIBLE
-        items.forEach { bookmark ->
-            val chip = TextView(this)
-            chip.text = bookmark.title.ifBlank { Avatars.hostLabel(bookmark.url) }
-            chip.textSize = 11.5f
-            chip.maxLines = 1
-            chip.ellipsize = android.text.TextUtils.TruncateAt.END
-            chip.setPadding(Ui.dp(this, 8f), Ui.dp(this, 4f), Ui.dp(this, 8f), Ui.dp(this, 4f))
-            chip.setTextColor(ThemeManager.text())
-            chip.background = com.omni.browser.util.Ui.roundedStroke(
-                ThemeManager.elevated(), ThemeManager.alpha(ThemeManager.accentColor(), 40),
-                Ui.dp(this, 1f).toFloat(), Ui.dp(this, 10f).toFloat()
-            )
-            chip.setOnClickListener { loadInActive(bookmark.url) }
-            chip.setOnLongClickListener {
-                tileMenu(bookmark)
-                true
-            }
-            bookmarkBarRow.addView(
-                chip,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { marginEnd = Ui.dp(this@MainActivity, 4f) }
-            )
-        }
-        val more = TextView(this)
-        more.text = "»"
-        more.textSize = 14f
-        more.setPadding(Ui.dp(this, 8f), Ui.dp(this, 2f), Ui.dp(this, 8f), Ui.dp(this, 2f))
-        more.setTextColor(ThemeManager.accentColor())
-        more.setOnClickListener {
-            Panels.bookmarks(this, { url -> openUrlInNewTab(url) }, { bookmark -> editBookmark(bookmark) })
-        }
-        bookmarkBarRow.addView(more)
-    }
-
     private fun reloadOrStop() {
         val view = currentWebView() ?: return
         if (isLoading) {
             view.stopLoading()
             isLoading = false
-            progress.visibility = View.GONE
+            progress.visibility = View.INVISIBLE
             updateChrome()
         } else {
             view.reload()
@@ -1122,7 +1055,7 @@ class MainActivity : BaseActivity() {
             homePage.visibility = View.VISIBLE
             homePage.refresh()
             isLoading = false
-            progress.visibility = View.GONE
+            progress.visibility = View.INVISIBLE
             updateChrome()
         } catch (t: Throwable) {
             android.util.Log.e("OmniHome", "could not show the start page", t)
@@ -1190,19 +1123,13 @@ class MainActivity : BaseActivity() {
             }
         }
         TabsRepository.selectTab(tabId)
-        // 6.0: the element editor's frame lives above the WebView, so switching tabs
-        // must close it — otherwise its handles hover over the new page.
-        if (editor?.isOpen() == true) {
-            editor?.stop()
-            editor = null
-        }
-        if (SearchEngine.isHomeUrl(tab.url)) {
+        if (SearchEngine.isStartPage(tab.url)) {
             webViews.values.forEach { it.visibility = View.GONE }
             homePage.visibility = View.VISIBLE
             homePage.refresh()
             displayedTabId = tabId
             isLoading = false
-            progress.visibility = View.GONE
+            progress.visibility = View.INVISIBLE
             updateChrome()
             return
         }
@@ -1377,7 +1304,7 @@ class MainActivity : BaseActivity() {
             openNewTab(url)
             return
         }
-        if (SearchEngine.isHomeUrl(url)) {
+        if (SearchEngine.isStartPage(url)) {
             // 6.0: going home no longer destroys the WebView. It loads about:blank,
             // which pushes one history entry, and the start page is drawn on top —
             // so the Back arrow returns to the page you left and Forward comes back.
@@ -1479,14 +1406,12 @@ class MainActivity : BaseActivity() {
                 ChangeBus.bookmarksChanged()
                 homePage.refresh()
                 updateChrome()
-                refreshBookmarkBar()
             }
         } else {
             Panels.editBookmark(this, null, url) {
                 ChangeBus.bookmarksChanged()
                 homePage.refresh()
                 updateChrome()
-                refreshBookmarkBar()
                 Ui.toast(this, "Bookmarked")
             }
         }
@@ -1570,13 +1495,34 @@ class MainActivity : BaseActivity() {
         )
     }
 
+    /**
+     * 6.2: zoom is a **whole-page** zoom, like Chrome's.
+     *
+     * The panel stores a percentage per site and this applies it to the live page
+     * immediately — no reload, no loss of scroll position.
+     */
     private fun showZoom() {
         val host = Ui.hostOf(activeUrl())
         Panels.zoom(this, host, ZoomRepository.get(host)) { percent ->
             val view = currentWebView() ?: return@zoom
             val group = TabsRepository.activeGroup()
             if (group?.incognito != true) ZoomRepository.save()
-            view.settings.textZoom = percent
+            applyPageZoom(view, percent, announce = false)
+            btnZoom.text = percent.toString() + "%"
+        }
+    }
+
+    /** Applies a full-page zoom to one WebView. */
+    private fun applyPageZoom(view: WebView, percent: Int, announce: Boolean = true) {
+        val clamped = PageZoom.clamp(percent)
+        try {
+            // textZoom stays neutral: the CSS zoom already scales the letters, and
+            // doing both would double the size of text inside images and buttons.
+            if (view.settings.textZoom != 100) view.settings.textZoom = 100
+            view.evaluateJavascript(PageZoom.scriptWithRetry(clamped), null)
+            if (announce) Ui.toast(this, "Zoom " + clamped + "%")
+        } catch (t: Throwable) {
+            // a page that refuses scripts keeps its current size
         }
     }
 
@@ -1668,7 +1614,7 @@ class MainActivity : BaseActivity() {
 
     private fun showAbout() {
         val version = try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "6.1"
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "6.2"
         } catch (t: Throwable) {
             "2.0"
         }
@@ -1852,7 +1798,7 @@ class MainActivity : BaseActivity() {
             mediaPlaybackRequiresUserGesture = false
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             cacheMode = WebSettings.LOAD_DEFAULT
-            textZoom = ZoomRepository.get(Ui.hostOf(tab.url))
+            textZoom = 100
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 safeBrowsingEnabled = true
             }
@@ -1971,9 +1917,11 @@ class MainActivity : BaseActivity() {
             }
             val tabId = view.tag as? String ?: return
             val clean = normalizeUrl(url)
-            // the blank "go home" page belongs to the start page, not to the tab url
-            val storedStart = if (clean == BLANK_PAGE) SearchEngine.START_PAGE else clean
-            TabsRepository.updateTab(tabId, url = storedStart, touch = true)
+            // The blank "go home" page belongs to the start page — but a popup tab
+            // is born at about:blank too, and that one is not the start page.
+            val wasStartPage = SearchEngine.isStartPage(TabsRepository.tab(tabId)?.url.orEmpty())
+            val storedUrl = if (clean == BLANK_PAGE && wasStartPage) SearchEngine.START_PAGE else clean
+            TabsRepository.updateTab(tabId, url = storedUrl, touch = true)
             if (TabsRepository.activeTabId == tabId) {
                 if (!SearchEngine.isHomeUrl(clean) && clean != BLANK_PAGE &&
                     homePage.visibility == View.VISIBLE
@@ -2000,18 +1948,26 @@ class MainActivity : BaseActivity() {
             val tabId = view.tag as? String ?: return
             val clean = normalizeUrl(url)
             // 6.0: the blank page used by "go home" belongs to the start page
-            val stored = if (clean == BLANK_PAGE) SearchEngine.START_PAGE else clean
-            TabsRepository.updateTab(tabId, url = stored)
             if (clean == BLANK_PAGE) {
+                // 6.2: a popup tab also starts at about:blank. Only a tab that really
+                // is the start page may paint the speed dial, otherwise the start
+                // page was drawn on top of a video (YouTube's "open in new tab").
+                val tabUrl = TabsRepository.tab(tabId)?.url.orEmpty()
+                if (!SearchEngine.isStartPage(tabUrl)) {
+                    TabsRepository.updateTab(tabId, url = BLANK_PAGE, touch = false)
+                    return
+                }
+                TabsRepository.updateTab(tabId, url = SearchEngine.START_PAGE)
                 if (TabsRepository.activeTabId == tabId) showHomeOverlay()
                 return
             }
+            TabsRepository.updateTab(tabId, url = clean)
             applyZoom(view, clean)
             injectForPage(view, clean, "end")
             recordHistory(tabId, clean, view.title ?: "")
             if (TabsRepository.activeTabId == tabId) {
                 isLoading = false
-                progress.visibility = View.GONE
+                progress.visibility = View.INVISIBLE
                 updateChrome()
                 maybeHighlight(view)
             }
@@ -2022,7 +1978,9 @@ class MainActivity : BaseActivity() {
             super.doUpdateVisitedHistory(view, url, isReload)
             val tabId = view.tag as? String ?: return
             if (url == BLANK_PAGE) {
-                TabsRepository.updateTab(tabId, url = SearchEngine.START_PAGE, touch = false)
+                val tabUrl = TabsRepository.tab(tabId)?.url.orEmpty()
+                val target = if (SearchEngine.isStartPage(tabUrl)) SearchEngine.START_PAGE else BLANK_PAGE
+                TabsRepository.updateTab(tabId, url = target, touch = false)
             } else if (!url.startsWith("about:")) {
                 TabsRepository.updateTab(tabId, url = url, touch = false)
             }
@@ -2086,7 +2044,9 @@ class MainActivity : BaseActivity() {
             if (view.tag != TabsRepository.activeTabId) return
             progress.progress = newProgress
             isLoading = newProgress < 100
-            progress.visibility = if (newProgress in 1..99) View.VISIBLE else View.GONE
+            // INVISIBLE, not GONE: a 2dp strip appearing would resize the WebView,
+            // and that resize is what threw long pages back to the top.
+            progress.visibility = if (newProgress in 1..99) View.VISIBLE else View.INVISIBLE
             if (newProgress >= 100) btnReload.text = "⟳"
         }
 
@@ -2232,28 +2192,19 @@ class MainActivity : BaseActivity() {
     // ------------------------------------------------------------- blocking
 
     /**
-     * 5.0: setting textZoom always forces a full relayout, and on long pages that
-     * relayout was what threw the reader back to the top while scrolling up. Now
-     * the value is applied only when it actually differs, and the scroll offset is
-     * restored around the change.
+     * 6.2: the per-site zoom is applied when a page finishes loading.
+     *
+     * It no longer touches `textZoom` (which relayouts the whole page and used to
+     * throw the reader back to the top); the CSS zoom is injected instead and it
+     * keeps the scroll position by itself.
      */
     private fun applyZoom(view: WebView, url: String) {
         try {
             val host = Ui.hostOf(url)
             if (host.isEmpty()) return
             val target = ZoomRepository.get(host)
-            if (view.settings.textZoom == target) return
-            val scroll = view.scrollY
-            view.settings.textZoom = target
-            if (scroll > 0) {
-                view.postDelayed({
-                    try {
-                        if (view.scrollY != scroll) view.scrollTo(view.scrollX, scroll)
-                    } catch (t: Throwable) {
-                        // the view may already be gone
-                    }
-                }, 90L)
-            }
+            if (target == 100) return
+            applyPageZoom(view, target, announce = false)
         } catch (t: Throwable) {
             // ignore
         }
@@ -2289,10 +2240,10 @@ class MainActivity : BaseActivity() {
     /**
      * 5.0: pages get a small, permanent hygiene pass.
      *
-     * It removes overlay nodes a previous editor or picker session may have left
-     * behind (the stray blue square in the top-left corner was the WebView tap
-     * highlight painted over such a node), disables that tap highlight, and
-     * stops the page from stealing the scroll offset on its own.
+     * It removes overlay nodes older builds may have left behind (the stray
+     * coloured square in the top-left corner was one of those nodes, painted over
+     * by the WebView tap highlight), disables that tap highlight, and stops the
+     * page from stealing the scroll offset on its own.
      */
     private val pageHygieneScript = """
 (function () {
@@ -2370,36 +2321,7 @@ class MainActivity : BaseActivity() {
             JSONObject.quote(css) +
             ";(document.head||document.documentElement).appendChild(s);}catch(e){}})();"
 
-    private fun applyRulesNow() {
-        val view = currentWebView() ?: return
-        val url = view.url ?: return
-        applyRules(view, url)
-        applyBlockerCss(view, url)
-    }
-
-    // --------------------------------------------------------------- editor
-
-    private fun startElementEditor() {
-        val view = currentWebView()
-        val url = activeUrl()
-        if (view == null || !url.startsWith("http") || homePage.visibility == View.VISIBLE) {
-            Ui.toast(this, "Open a website first, then tap an element")
-            return
-        }
-        if (!androidx.webkit.WebViewFeature.isFeatureSupported(
-                androidx.webkit.WebViewFeature.WEB_MESSAGE_LISTENER
-            )
-        ) {
-            Ui.toast(this, "The element editor needs Android System WebView 88 or newer")
-            return
-        }
-        editor?.stop()
-        val host = Ui.hostOf(url)
-        val instance = ElementEditor(this, view, host) { applyRulesNow() }
-        editor = instance
-        instance.start()
-        Ui.toast(this, "Tap an element · drag the handles to resize it")
-    }
+    // ------------------------------------------------------------ rule preview
 
     private fun maybeHighlight(view: WebView) {
         val ruleId = pendingHighlightRuleId ?: return
@@ -2428,7 +2350,7 @@ class MainActivity : BaseActivity() {
             }
             androidx.webkit.WebViewCompat.addWebMessageListener(view, "OmniBridge", setOf("*"), listener)
         } catch (t: Throwable) {
-            // Older WebView builds: extensions and the editor stay disabled safely.
+            // Older WebView builds: extensions stay disabled, nothing else changes.
         }
     }
 
@@ -2450,14 +2372,6 @@ class MainActivity : BaseActivity() {
             "context" -> {
                 val payload = json.optJSONObject("payload") ?: return
                 mainHandler.post { showContextMenu(payload) }
-            }
-            "editor-select" -> {
-                val payload = json.optJSONObject("payload") ?: return
-                mainHandler.post { editor?.onSelect(payload) }
-            }
-            "editor-geometry" -> {
-                val payload = json.optJSONObject("payload") ?: return
-                mainHandler.post { editor?.onGeometry(payload) }
             }
             "ext-storage-get", "ext-storage-set", "ext-storage-remove", "ext-runtime-message" -> {
                 val requestId = json.optString("id")
@@ -2910,12 +2824,6 @@ class MainActivity : BaseActivity() {
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
-        if (intent.getBooleanExtra(EXTRA_ARM_PICK, false)) {
-            intent.removeExtra(EXTRA_ARM_PICK)
-            intent.data = null
-            mainHandler.postDelayed({ startElementEditor() }, 400)
-            return
-        }
         val previewRuleId = intent.getStringExtra(EXTRA_PREVIEW_RULE)
         val data = intent.dataString
         when {

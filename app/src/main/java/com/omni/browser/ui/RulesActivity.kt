@@ -44,7 +44,6 @@ class RulesActivity : BaseActivity() {
         binding.list.adapter = adapter
 
         binding.btnAddRule.setOnClickListener { openEditor(null, null) }
-        binding.btnPickFromPage.setOnClickListener { armPicker() }
     }
 
     override fun onResume() {
@@ -61,10 +60,6 @@ class RulesActivity : BaseActivity() {
         when (item.itemId) {
             R.id.action_add_rule -> {
                 openEditor(null, null)
-                return true
-            }
-            R.id.action_pick_rule -> {
-                armPicker()
                 return true
             }
         }
@@ -88,14 +83,6 @@ class RulesActivity : BaseActivity() {
         binding.empty.visibility = if (isEmpty) View.VISIBLE else View.GONE
         binding.list.visibility = if (isEmpty) View.GONE else View.VISIBLE
         binding.note.visibility = if (isEmpty) View.GONE else View.VISIBLE
-    }
-
-    private fun armPicker() {
-        val intent = Intent(this, MainActivity::class.java)
-        intent.putExtra(MainActivity.EXTRA_ARM_PICK, true)
-        intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-        startActivity(intent)
-        Ui.toast(this, "Tap the crosshair, then tap the element in the page")
     }
 
     private fun openEditor(ruleId: String?, prefill: String?) {

@@ -153,6 +153,16 @@ data class SearchEngine(
             url.isBlank() || url == START_PAGE || url == LEGACY_START_PAGE ||
                 url == "about:blank" || url.startsWith("data:text/html")
 
+        /**
+         * 6.2: only the start page itself draws the speed dial.
+         *
+         * [isHomeUrl] also answers true for `about:blank`, which is what a popup or
+         * a `target=_blank` tab starts as — and the start page was being painted on
+         * top of such a tab, so the speed dial appeared over YouTube videos.
+         */
+        fun isStartPage(url: String): Boolean =
+            url.isBlank() || url == START_PAGE || url == LEGACY_START_PAGE
+
         val ALL = listOf(
             SearchEngine("duckduckgo", "DuckDuckGo", "https://duckduckgo.com/", "q"),
             SearchEngine("google", "Google", "https://www.google.com/search", "q"),

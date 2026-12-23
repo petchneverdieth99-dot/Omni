@@ -46,6 +46,11 @@ class HomePageView @JvmOverloads constructor(
     var onFolderMenu: ((String) -> Unit)? = null
     var onCustomize: (() -> Unit)? = null
     var onManager: (() -> Unit)? = null
+    // 6.2: the bookmark row lives on the start page itself (it used to be a strip
+    // in the browser chrome, which resized the page and showed up over websites).
+    var onBarBookmark: ((Bookmark) -> Unit)? = null
+    var onBarMenu: ((Bookmark) -> Unit)? = null
+    var onBarMore: (() -> Unit)? = null
 
     private val background = ImageView(context)
     private val scrim = View(context)
@@ -168,6 +173,11 @@ class HomePageView @JvmOverloads constructor(
             searchCard,
             LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(54f)).apply { topMargin = dp(14f) }
         )
+
+        if (SettingsRepository.bookmarkBarVisible) {
+            val bar = bookmarkRow(foreground)
+            if (bar != null) content.addView(bar)
+        }
 
         content.addView(folderRow(foreground))
 
@@ -340,6 +350,63 @@ class HomePageView @JvmOverloads constructor(
         searchField.setText("")
         searchField.clearFocus()
         onSearch?.invoke(value)
+    }
+
+    /**
+     * 6.2: the "bookmarks bar" as part of the start page.
+     *
+     * It only ever exists inside the start page, so it can no longer appear under
+     * the toolbar over a website, and showing/hiding it cannot resize a WebView
+     * (which is what used to throw long pages back to the top).
+     */
+    private fun bookmarkRow(foreground: Int): View? {
+        val items = BookmarksRepository.bookmarksIn(BookmarksRepository.FOLDER_BAR)
+        if (items.isEmpty()) return null
+
+        val strip = HorizontalScrollView(context)
+        strip.isHorizontalScrollBarEnabled = false
+        strip.setPadding(0, dp(12f), 0, 0)
+        strip.clipToPadding = false
+
+        val chips = LinearLayout(context)
+        chips.orientation = LinearLayout.HORIZONTAL
+        chips.gravity = Gravity.CENTER_VERTICAL
+        strip.addView(chips, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+
+        items.forEach { bookmark ->
+            val chip = TextView(context)
+            chip.text = bookmark.title.ifBlank { Avatars.hostLabel(bookmark.url) }
+            chip.textSize = 11.5f
+            chip.maxLines = 1
+            chip.ellipsize = TextUtils.TruncateAt.END
+            chip.setPadding(dp(10f), dp(5f), dp(10f), dp(5f))
+            chip.setTextColor(foreground)
+            chip.background = Ui.roundedStroke(
+                ThemeManager.alpha(ThemeManager.panel(), 210),
+                ThemeManager.alpha(ThemeManager.accentColor(), 60),
+                dp(1f).toFloat(),
+                dp(12f).toFloat()
+            )
+            chip.setOnClickListener { onBarBookmark?.invoke(bookmark) }
+            chip.setOnLongClickListener {
+                onBarMenu?.invoke(bookmark)
+                true
+            }
+            chips.addView(
+                chip,
+                LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+                    .apply { marginEnd = dp(5f) }
+            )
+        }
+
+        val more = TextView(context)
+        more.text = "»"
+        more.textSize = 14f
+        more.setPadding(dp(8f), dp(2f), dp(8f), dp(2f))
+        more.setTextColor(ThemeManager.accentColor())
+        more.setOnClickListener { onBarMore?.invoke() }
+        chips.addView(more)
+        return strip
     }
 
     private fun folderRow(foreground: Int): View {

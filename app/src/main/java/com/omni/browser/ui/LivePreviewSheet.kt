@@ -18,6 +18,8 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.omni.browser.R
+import com.omni.browser.browser.PageZoom
+import com.omni.browser.data.ZoomRepository
 import com.omni.browser.util.Favicons
 import com.omni.browser.util.ThemeManager
 import com.omni.browser.util.Ui
@@ -63,9 +65,25 @@ class LivePreviewSheet(
     @SuppressLint("SetJavaScriptEnabled")
     fun show() {
         val sheet = BottomSheetDialog(activity)
-        val root = LinearLayout(activity)
-        root.orientation = LinearLayout.VERTICAL
-        root.setBackgroundColor(ThemeManager.panel())
+        val screenHeight = activity.resources.displayMetrics.heightPixels
+        val sheetHeight = (screenHeight * 0.94f).toInt()
+
+        // 6.2: the sheet's height is fixed in pixels. A bottom sheet measures its
+        // content with wrap_content, so the WebView below the header used to be
+        // given a height of zero — that is why "Preview page" only showed its top
+        // bar. With an exact height on the column, the weight below resolves.
+        val holder = FrameLayout(activity)
+        holder.setBackgroundColor(ThemeManager.panel())
+        val body = LinearLayout(activity)
+        body.orientation = LinearLayout.VERTICAL
+        body.setBackgroundColor(ThemeManager.panel())
+        holder.addView(
+            body,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                sheetHeight - dp(24)
+            )
+        )
 
         // ---- header: favicon · title · domain · expand · close
         val handle = android.view.View(activity)
@@ -73,7 +91,7 @@ class LivePreviewSheet(
         val handleParams = LinearLayout.LayoutParams(dp(38), dp(4))
         handleParams.gravity = Gravity.CENTER_HORIZONTAL
         handleParams.topMargin = dp(8)
-        root.addView(handle, handleParams)
+        body.addView(handle, handleParams)
 
         val header = LinearLayout(activity)
         header.orientation = LinearLayout.HORIZONTAL
@@ -123,16 +141,16 @@ class LivePreviewSheet(
         closeView.setTextColor(ThemeManager.muted())
         closeView.setOnClickListener { close() }
         header.addView(closeView)
-        root.addView(header)
+        body.addView(header)
 
         val hairline = android.view.View(activity)
         hairline.setBackgroundColor(ThemeManager.alpha(ThemeManager.muted(), 45))
-        root.addView(hairline, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
+        body.addView(hairline, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
 
         progress.max = 100
         progress.visibility = View.GONE
         progress.progressTintList = android.content.res.ColorStateList.valueOf(ThemeManager.accentColor())
-        root.addView(progress, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)))
+        body.addView(progress, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)))
 
         val view = WebView(activity)
         view.settings.apply {
@@ -162,6 +180,15 @@ class LivePreviewSheet(
                 titleView.text = w.title ?: Ui.hostOf(u ?: url)
                 domainView.text = Ui.hostOf(u ?: url)
                 iconView.setImageDrawable(Favicons.drawable(activity, u ?: url, 16))
+                // the preview honours the same whole-page zoom as a real tab
+                val target = ZoomRepository.get(Ui.hostOf(u ?: url))
+                if (target != 100) {
+                    try {
+                        w.evaluateJavascript(PageZoom.scriptWithRetry(target), null)
+                    } catch (t: Throwable) {
+                        // a page that refuses scripts keeps its size
+                    }
+                }
             }
 
             override fun shouldOverrideUrlLoading(
@@ -182,16 +209,19 @@ class LivePreviewSheet(
             }
         }
         view.loadUrl(url)
-        root.addView(
+        // weight 1 inside a column of exact height: the page gets every pixel the
+        // header does not use and scrolls inside the sheet.
+        body.addView(
             view,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         )
 
-        sheet.setContentView(root)
-        // 6.0: a tall sheet that does not fight the page for vertical drags. The page
-        // inside scrolls like a page; ✕ (or Back) closes it.
-        sheet.behavior.peekHeight = (activity.resources.displayMetrics.heightPixels * 0.9f).toInt()
+        sheet.setContentView(holder)
+        // A tall, fixed sheet: the page inside scrolls like a page, so the sheet
+        // itself must not steal vertical drags. ✕, ⤢ or Back closes it.
+        sheet.behavior.peekHeight = sheetHeight
         sheet.behavior.isDraggable = false
+        sheet.behavior.skipCollapsed = true
         try {
             sheet.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
         } catch (t: Throwable) {
