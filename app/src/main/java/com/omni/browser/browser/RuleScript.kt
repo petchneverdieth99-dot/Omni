@@ -184,6 +184,7 @@ object RuleScript {
       el.setAttribute('data-omni-preview', '1');
       if (!el.dataset || !el.dataset.omniTagged) {
         var badge = document.createElement('div');
+        badge.setAttribute('data-omni-badge', '1');
         badge.textContent = 'Omni match';
         badge.style.cssText = 'position:absolute;z-index:2147483647;background:#00e5a0;' +
           'color:#00251a;font:600 11px sans-serif;padding:2px 6px;border-radius:4px;' +
@@ -248,8 +249,36 @@ object RuleScript {
       }
     }
 
+    /**
+     * 7.1: a preview is a *temporary* mark. It used to stay on the page after the
+     * editor was closed — that is where the "frame and its handles never go away"
+     * report came from. Clearing is now one function, it runs on a timer after a
+     * preview, and the app can call it at any time.
+     */
+    function clearMarks() {
+      try {
+        var badges = document.querySelectorAll('[data-omni-badge]');
+        for (var b = 0; b < badges.length; b++) {
+          if (badges[b].parentNode) { badges[b].parentNode.removeChild(badges[b]); }
+        }
+        var marked = document.querySelectorAll('[data-omni-preview]');
+        for (var i = 0; i < marked.length; i++) {
+          var el = marked[i];
+          try {
+            el.style.removeProperty('outline');
+            el.style.removeProperty('outline-offset');
+            el.style.removeProperty('background-color');
+            el.removeAttribute('data-omni-preview');
+            el.removeAttribute('data-omni-tagged');
+          } catch (e) { }
+        }
+      } catch (e) { }
+    }
+
+    window.__omniClearMarks = clearMarks;
     window.__omniApplyRules = applyAll;
     applyAll();
+    if (MODE === 'highlight') { setTimeout(clearMarks, 6000); }
 
     if (MODE === 'apply') {
       document.addEventListener('DOMContentLoaded', applyAll);

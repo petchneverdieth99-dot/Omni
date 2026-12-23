@@ -157,3 +157,14 @@ keep-check, artifact upload, GitHub release. Latest assets:
 `OmniBrowser-7.0-release.apk` **1,775,532 B**, `OmniBrowser-7.0-debug.apk`
 **6,208,070 B**.
 
+
+## 7.1 — page guard, sidebar pin, no empty ad tab, file-explorer grid
+
+New `browser/PageGuard.kt` (skip-link hiding, stray-overlay scrub, scroll-jump
+guard), `Ui.shaped()` per-corner rectangles, `popupPending` in MainActivity (popups
+open in the background and are closed if they never navigate), `syncRightDrawer()`
+plus `btnPinTab` in `drawer_right.xml`, `RuleScript.clearMarks()` with a six-second
+self-clear for previews, and a rebuilt `ui/TabsActivity.kt` (folder cards with a
+colour flap and mosaic, Chrome-shaped vertical tab cards with a `📁 folder` path line,
+158 dp cells in the same four-column grid). versionCode 12 / 7.1, tag `v7.1.0`.
+Page-script suite: **59 checks** (ten new ones for the page guard).

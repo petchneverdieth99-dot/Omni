@@ -1,4 +1,4 @@
-# Omni Browser 7.0
+# Omni Browser 7.1
 
 A small, private Android browser built around three ideas:
 
@@ -13,7 +13,22 @@ Package `com.omni.browser` · minSdk 26 · targetSdk 35 · Kotlin + WebView.
 
 ---
 
-## 0. What is new in 7.0 — store extensions, pinned tabs, no ad tabs
+## 0. What is new in 7.1 — a quiet page, a pin in the sidebar, a file-explorer grid
+
+- **The blue "Skip to content" square, the coloured frames and the jump to the top
+  are gone.** `browser/PageGuard.kt` hides every site skip link, keeps the blue focus
+  ring off, deletes old editor overlays and accent-coloured outlines on load and on
+  every mutation, and undoes a scroll that teleports to the top with no finger on the
+  screen.
+- **📌 Pin this tab** is the first row of the right sidebar, and flips to *Unpin*.
+- **Ads cannot leave an empty tab:** popups open in the background, ad popups are
+  closed where they stand, a popup that never navigates is closed after six seconds,
+  and a refused ad never empties the page you are reading.
+- **Tabs & groups is a file explorer:** folders (colour flap, name, N tabs, mosaic)
+  and files (Chrome-shaped vertical tabs with a `📁 Group` / `📄 no folder` path line)
+  in a four-column grid.
+
+## 0.1 What is new in 7.0 — store extensions, pinned tabs, no ad tabs
 
 - **Chrome Web Store inside Omni** (Extensions → *Chrome Web Store*, or *Install
   from link*): browse the store with a desktop user agent, and install the
@@ -172,6 +187,7 @@ Package `com.omni.browser` · minSdk 26 · targetSdk 35 · Kotlin + WebView.
 | `StoreActivity` | In-app Chrome Web Store |
 | `CrxInstaller` | Store link → CRX → unpacked extension |
 | `KeepAliveScript` | Keeps a pinned tab's page running |
+| `PageGuard` | Skip-link hiding, overlay scrub, scroll-jump guard |
 | `RulesActivity` / `RuleEditorActivity` | Review and hand-edit the rules the editor produces |
 | `ExtensionsActivity`, `FiltersActivity`, `SettingsActivity` | Extensions, filter lists, app settings |
 

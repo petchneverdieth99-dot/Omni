@@ -53,6 +53,7 @@ import com.omni.browser.browser.AdGuardScript
 import com.omni.browser.browser.Blocker
 import com.omni.browser.browser.CrxInstaller
 import com.omni.browser.browser.KeepAliveScript
+import com.omni.browser.browser.PageGuard
 import com.omni.browser.browser.PageZoom
 import com.omni.browser.browser.ContextScript
 import com.omni.browser.browser.ExtensionsRepository
@@ -146,6 +147,13 @@ class MainActivity : BaseActivity() {
     private val popupOwner = HashMap<String, String>()
     /** 7.0: when a popup was created, so duplicates are only killed early. */
     private val popupBornAt = HashMap<String, Long>()
+    /**
+     * 7.1: a popup tab exists but has not navigated anywhere yet. It is *not*
+     * shown and it is closed again if it never gets a real page, so an ad can no
+     * longer leave an empty "New tab" behind (and can no longer steal the tab you
+     * were reading).
+     */
+    private val popupPending = HashSet<String>()
     private var preview: LivePreviewSheet? = null
     private lateinit var btnTranslate: TextView
     private lateinit var btnBack: TextView
@@ -469,6 +477,7 @@ class MainActivity : BaseActivity() {
             drawerLayout.openDrawer(GravityCompat.START)
         }
         findViewById<TextView>(R.id.btnDrawerRight).setOnClickListener {
+            syncRightDrawer()
             drawerLayout.openDrawer(GravityCompat.END)
         }
         findViewById<TextView>(R.id.btnHome).setOnClickListener {
@@ -637,6 +646,16 @@ class MainActivity : BaseActivity() {
         switchDesktop.setOnCheckedChangeListener { _, checked ->
             if (checked != desktopFor(activeUrl())) toggleDesktopMode()
         }
+        findViewById<TextView>(R.id.btnPinTab).setOnClickListener {
+            drawerLayout.closeDrawers()
+            val tabId = TabsRepository.activeTabId
+            if (tabId.isBlank() || TabsRepository.tab(tabId) == null) {
+                Ui.toast(this, "No tab to pin")
+            } else {
+                togglePin(tabId)
+                syncRightDrawer()
+            }
+        }
         findViewById<TextView>(R.id.btnRightClose).setOnClickListener { drawerLayout.closeDrawers() }
         findViewById<TextView>(R.id.btnVideo).setOnClickListener {
             drawerLayout.closeDrawers()
@@ -748,6 +767,7 @@ class MainActivity : BaseActivity() {
     }
 
     private fun applyChrome() {
+        syncRightDrawer()
         val tab = TabsRepository.activeTab()
         val url = tab?.url ?: ""
         if (!urlInput.hasFocus()) {
@@ -906,6 +926,15 @@ class MainActivity : BaseActivity() {
     }
 
     // ------------------------------------------------------------- session
+
+    /** 7.1: the right sidebar's pin row always shows what it will do. */
+    private fun syncRightDrawer() {
+        val row: TextView = findViewById(R.id.btnPinTab) ?: return
+        val tab = TabsRepository.activeTab()
+        val pinned = tab?.pinned == true
+        row.text = if (pinned) "📌   Unpin this tab" else "📌   Pin this tab"
+        row.alpha = if (tab == null) 0.5f else 1f
+    }
 
     private fun openSession() {
         val group = TabsRepository.ensureDefaultGroup()
@@ -1204,6 +1233,7 @@ class MainActivity : BaseActivity() {
         lastSafeUrl.remove(tabId)
         popupOwner.remove(tabId)
         popupBornAt.remove(tabId)
+        popupPending.remove(tabId)
         val error = TabsRepository.closeTab(tabId)
         if (error != null) {
             Ui.toast(this, error)
@@ -1710,7 +1740,7 @@ class MainActivity : BaseActivity() {
 
     private fun showAbout() {
         val version = try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "7.0"
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "7.1"
         } catch (t: Throwable) {
             "2.0"
         }
@@ -2010,6 +2040,18 @@ class MainActivity : BaseActivity() {
                 offerStoreInstall(target)
                 return true
             }
+            // 7.1: this popup is loading its first real page — now it earns a place
+            // on screen. Everything above (ads, duplicates) never gets this far, so
+            // an ad popup is closed by its timer instead of being shown and undone.
+            val popupId = view.tag as? String
+            if (request.isForMainFrame && target.startsWith("http") && popupId != null &&
+                popupPending.remove(popupId)
+            ) {
+                mainHandler.post {
+                    TabsRepository.selectTab(popupId)
+                    showTab(popupId)
+                }
+            }
             return openExternallyIfNeeded(target)
         }
 
@@ -2036,6 +2078,21 @@ class MainActivity : BaseActivity() {
             // meta refresh, which never reach shouldOverrideUrlLoading. If the tab
             // is now sitting on an ad destination, put the last good page back.
             val rescueId = view.tag as? String
+            if (rescueId != null && url.startsWith("http") && Blocker.isAdDestination(url) &&
+                (popupPending.contains(rescueId) || popupOwner.containsKey(rescueId))
+            ) {
+                // an ad popup that slipped through: it never becomes a visible tab
+                popupPending.remove(rescueId)
+                popupOwner.remove(rescueId)
+                popupBornAt.remove(rescueId)
+                try {
+                    view.stopLoading()
+                } catch (t: Throwable) {
+                    // ignore
+                }
+                mainHandler.post { discardPopupTab(rescueId) }
+                return
+            }
             if (rescueId != null && url.startsWith("http") && Blocker.isAdDestination(url) &&
                 System.currentTimeMillis() - lastTouchAt > 900 && !lastTouchWasAnchor
             ) {
@@ -2268,7 +2325,10 @@ class MainActivity : BaseActivity() {
                 TabsRepository.ensureDefaultGroup().id
             }
             val ownerTabId = view.tag as? String
-            val tab = TabsRepository.addTab(groupId, "about:blank", "New tab")
+            val group = TabsRepository.activeGroupId.ifBlank {
+                TabsRepository.ensureDefaultGroup().id
+            }
+            val tab = TabsRepository.insertTab(group, ownerTabId ?: "", "about:blank", "New tab")
             val popupView = createTabWebView(tab, loadNow = false)
             webViews[tab.id] = popupView
             webContainer.addView(popupView)
@@ -2276,13 +2336,31 @@ class MainActivity : BaseActivity() {
             // came from is an ad, not a new tab (see isDuplicatePopup).
             if (ownerTabId != null) popupOwner[tab.id] = ownerTabId
             popupBornAt[tab.id] = System.currentTimeMillis()
+            popupPending.add(tab.id)
             val transport = resultMsg.obj as WebView.WebViewTransport
             transport.webView = popupView
             resultMsg.sendToTarget()
-            mainHandler.post {
-                TabsRepository.selectTab(tab.id)
-                showTab(tab.id)
-            }
+            // 7.1: the tab is created in the background. The reader keeps the page
+            // they were on; when the popup really loads something, shouldOverride
+            // UrlLoading brings it to the front. A popup that never navigates is
+            // closed here, so a blocked ad leaves no empty tab behind.
+            ChangeBus.tabsChanged()
+            tabStrip.refresh()
+            mainHandler.postDelayed({
+                if (!popupPending.remove(tab.id)) return@postDelayed
+                // a popup that wrote its own document (a payment window, an OAuth
+                // box) still counts as content; only an empty one is closed again
+                val popupNow = webViews[tab.id]
+                val landed = popupNow?.url.orEmpty()
+                if (popupNow != null && landed.startsWith("http") &&
+                    !Blocker.isAdDestination(landed)
+                ) {
+                    TabsRepository.selectTab(tab.id)
+                    showTab(tab.id)
+                } else {
+                    discardPopupTab(tab.id)
+                }
+            }, 6000L)
             return true
         }
 
@@ -2394,77 +2472,12 @@ class MainActivity : BaseActivity() {
     }
 
     /**
-     * 5.0: pages get a small, permanent hygiene pass.
-     *
-     * It removes overlay nodes older builds may have left behind (the stray
-     * coloured square in the top-left corner was one of those nodes, painted over
-     * by the WebView tap highlight), disables that tap highlight, and stops the
-     * page from stealing the scroll offset on its own.
+     * 7.1: the page scrubber is [PageGuard] now — one script that hides the
+     * site's skip-navigation links (the blue "Skip to content" square in the
+     * corner), removes any overlay an older element-editor or a rule preview left
+     * behind, and stops a page from jumping back to the top on its own.
      */
-    /**
-     * The page-side scrubber.
-     *
-     * 5.0 added this to clean up after the element picker. 7.0 makes it the last
-     * word on the "coloured frame in the corner": the editor is gone from the app,
-     * so anything it (or an older build of it) left in a page is removed here, and
-     * any inline outline / border painted in Omni's old accent colours is dropped
-     * as well. Removing those nodes also gives the page its scrolling back.
-     */
-    private val pageHygieneScript = """
-(function () {
-  try {
-    var ids = ['__omni_editor_root', 'omni-picker-overlay', 'omni-picker-label',
-               'omni-picker-bar', 'omni-picker-style', 'omni-zoom-badge'];
-    for (var i = 0; i < ids.length; i++) {
-      var node = document.getElementById(ids[i]);
-      if (node && node.parentNode) { node.parentNode.removeChild(node); }
-    }
-
-    // old marker attributes
-    var marks = ['data-omni-preview', 'data-omni-rule', 'data-omni-editor'];
-    for (var m = 0; m < marks.length; m++) {
-      var tagged = document.querySelectorAll('[' + marks[m] + ']');
-      for (var t = 0; t < tagged.length; t++) {
-        tagged[t].removeAttribute(marks[m]);
-      }
-    }
-
-    // inline outlines/borders in the accented colours old builds used
-    var bad = ['#fcee0a', 'rgb(252, 238, 10)', 'rgb(252,238,10)', '#00e5a0',
-               'rgb(0, 229, 160)', 'rgb(0,229,160)'];
-    function scrub(el) {
-      try {
-        if (!el || !el.style || !el.style.cssText) { return; }
-        var text = el.style.cssText.toLowerCase();
-        var hit = false;
-        for (var b = 0; b < bad.length; b++) {
-          if (text.indexOf(bad[b]) >= 0) { hit = true; break; }
-        }
-        if (!hit) { return; }
-        el.style.removeProperty('outline');
-        el.style.removeProperty('outline-offset');
-        el.style.removeProperty('border');
-        el.style.removeProperty('border-color');
-        el.style.removeProperty('box-shadow');
-      } catch (e) { }
-    }
-    scrub(document.documentElement);
-    scrub(document.body);
-    var all = document.querySelectorAll('[style]');
-    for (var a = 0; a < all.length; a++) { scrub(all[a]); }
-
-    if (!document.getElementById('__omni_hygiene')) {
-      var style = document.createElement('style');
-      style.id = '__omni_hygiene';
-      style.textContent = '*{-webkit-tap-highlight-color:transparent !important}' +
-        'html{overscroll-behavior-y:contain}' +
-        // the page keeps its own scrolling; nothing here may freeze it
-        'html,body{touch-action:auto}';
-      (document.head || document.documentElement).appendChild(style);
-    }
-  } catch (e) {}
-})();
-    """.trimIndent()
+    private val pageHygieneScript: String get() = PageGuard.SCRIPT
 
     private fun injectForPage(view: WebView, url: String, phase: String) {
         if (!url.startsWith("http")) return
@@ -2481,6 +2494,7 @@ class MainActivity : BaseActivity() {
             }
             applyRules(view, url)
             applyBlockerCss(view, url)
+            view.evaluateJavascript(pageHygieneScript, null)
             view.evaluateJavascript(ContextScript.SCRIPT, null)
             if (SettingsRepository.adBlockEnabled) {
                 view.evaluateJavascript(AdGuardScript.SCRIPT, null)
@@ -2872,15 +2886,41 @@ class MainActivity : BaseActivity() {
      */
     private fun blockAdNavigation(view: WebView, target: String) {
         val tabId = view.tag as? String
+        // a popup that goes straight to an ad is closed where it stands: the tab
+        // you were reading is never switched away from, and no empty tab is left
+        if (tabId != null && (popupPending.contains(tabId) || popupOwner.containsKey(tabId))) {
+            popupPending.remove(tabId)
+            popupOwner.remove(tabId)
+            popupBornAt.remove(tabId)
+            mainHandler.post { discardPopupTab(tabId) }
+            Ui.toast(this, "Closed an ad popup")
+            return
+        }
         val safe = if (tabId != null) lastSafeUrl[tabId] else null
         val current = view.url ?: ""
-        if (safe != null && safe != current && Blocker.isAdDestination(current)) {
+        val tabIsBlank = current.isBlank() || current.startsWith("about:") ||
+            current == BLANK_PAGE
+        if (!tabIsBlank) {
+            // the page the reader is on is still loaded: just refuse the new one
+            Ui.toast(this, "Blocked an ad page: " + Ui.hostOf(target))
+            return
+        }
+        // the tab was already emptied by the ad — put the last good page back
+        if (safe != null && safe != target) {
             try {
                 view.stopLoading()
                 view.loadUrl(safe)
             } catch (t: Throwable) {
                 // ignore
             }
+            Ui.toast(this, "Blocked an ad and kept your page")
+            return
+        }
+        try {
+            view.stopLoading()
+            view.goBack()
+        } catch (t: Throwable) {
+            // ignore
         }
         Ui.toast(this, "Blocked an ad page: " + Ui.hostOf(target))
     }
@@ -2926,12 +2966,16 @@ class MainActivity : BaseActivity() {
             }
         }
         Thumbnails.drop(tabId)
+        popupPending.remove(tabId)
+        popupOwner.remove(tabId)
+        popupBornAt.remove(tabId)
+        lastSafeUrl.remove(tabId)
         TabsRepository.closeTab(tabId)
-        if (TabsRepository.activeTabId == tabId) {
-            val fallback = TabsRepository.activeTabId.ifBlank {
-                TabsRepository.tabs.firstOrNull()?.id.orEmpty()
-            }
-            if (fallback.isNotBlank()) showTab(fallback)
+        if (TabsRepository.activeTabId == tabId || TabsRepository.activeTab() == null) {
+            val fallback = TabsRepository.activeTabId
+                .takeIf { it.isNotBlank() && it != tabId && TabsRepository.tab(it) != null }
+                ?: TabsRepository.tabs.firstOrNull()?.id
+            if (fallback != null) showTab(fallback)
         }
         ChangeBus.tabsChanged()
         updateChrome()

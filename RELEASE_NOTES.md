@@ -1,100 +1,86 @@
-# Omni Browser 7.0 — extensions, pinned tabs, and the end of the ad tab
+# Omni Browser 7.1 — the page stops moving, and the tab grid looks like a file explorer
 
-7.0 is the release where the browser starts behaving like a desktop one: the
-Chrome Web Store installs inside Omni, a pinned tab keeps working while you read
-something else, an ad can no longer take a tab away, and the last piece of the
-coloured frame is removed from the top of a page. versionCode **11**,
-versionName **7.0**, package `com.omni.browser`, minSdk 26, target/compile 35,
-same committed key — it installs straight over 6.2.
+7.1 is a "what is still on my screen" release: the blue "Skip to content" square in
+the corner, the frames an old element edit used to leave behind, and the page
+jumping back to the top are all gone; the sidebar can pin the tab you are on; an ad
+can no longer leave you on an empty page; and *Tabs & groups* now reads like a file
+explorer — folders and files in a four-column grid of vertical Chrome-shaped tabs.
+versionCode **12**, versionName **7.1**, same key, installs over 7.0.
 
-## 1. The orange frame, for real this time
+## 1. Nothing that should not be on the page stays on the page
 
-6.2 deleted the element editor from the app. Two things could still paint a frame
-over a page, and both are handled now:
+The blue square with **"Skip to content"** is not Omni's — it is the *site's*
+skip-navigation link. It is meant to be invisible until a keyboard focuses it, but
+inside a WebView it often ends up painted in the top-left corner with the browser's
+blue focus ring around it, and its entire job is to move the page. `PageGuard` now:
 
-- **Rules the old editor wrote are retired.** An "Edit <tag>" / "Remove <tag>" rule
-  saved by the editor was still being applied on every page load — with an accent
-  (`#FCEE0A`, i.e. orange-yellow) outline and, when it had a width/height, a box.
-  On first start 7.0 disables every such rule that carries an outline, a border or
-  a move/resize, and says so in a toast. They stay in *Element rules*, off, so you
-  can turn one back on deliberately.
-- **The page-side scrubber is stronger.** On every page load it removes the old
-  editor nodes (`__omni_editor_root`, `omni-picker-*`), the old marker attributes,
-  and any *inline* outline / border / box-shadow painted in the two colours the old
-  picker used (`#fcee0a`, `#00e5a0`). It also stops forcing `touch-action`, so a
-  page keeps its own scrolling.
+- hides every skip link (`a[href^="#"]` whose class, id, text or `aria-label` says
+  skip / screen-reader / sr-only / visually-hidden), takes it out of the tab order
+  and blurs it if it somehow has focus;
+- removes the blue focus ring (`*:focus:not(:focus-visible)` keeps the ring for real
+  keyboard focus, which is what it is for);
+- deletes any overlay the deleted element editor or a rule preview left behind —
+  `__omni_editor_root`, the `omni-picker-*` nodes, `data-omni-*` markers, the
+  "Omni match" chip — and strips inline outlines, borders and box-shadows painted in
+  the old accent colours (`#fcee0a`, `#00e5a0`) on load, on every mutation, and four
+  more times over the first nine seconds;
+- **undoes a teleport to the top.** A scroll that jumps more than 150 px upwards in
+  one event, lands near the top with no finger on the screen for 700 ms, is treated
+  as the page moving itself and the previous offset is restored. A fling, a swipe, a
+  wheel or a key press always counts as "the reader meant it" — so scrolling up to
+  the start of a chapter still works.
 
-The zoom moved from `<html>` to `<body>` as well (`PageZoom`). Zooming the root
-element replaces the scroll container on pages that scroll a custom element, which
-is a way to end up "unable to scroll down"; scaling the body cannot do that.
+## 2. Pin the current tab from the right sidebar
 
-## 2. Chrome Web Store, like Vivaldi
+The right sidebar now opens with **📌 Pin this tab**. It toggles the tab you are
+reading, then changes itself to **📌 Unpin this tab**; the row also reflects the
+state whenever the sidebar is opened or the chrome refreshes. Same mechanism as the
+tab long-press: the tab moves to the front of its folder, keeps its WebView alive,
+is skipped by sleep and by "close all", and survives a restart.
 
-- **Extensions → Chrome Web Store** opens a real store browser
-  (`ui/StoreActivity.kt`): address bar, back, reload, and a desktop user agent so
-  the store actually renders. Whenever the page is an extension page
-  (`/detail/<name>/<id>`), an **Install** bar appears at the bottom; one tap
-  downloads the official CRX from Google, strips the CRX3 header and unpacks it.
-- **Install from link** takes any store URL, `chrome.google.com/webstore/...` URL,
-  `.crx` link or bare 32-letter id.
-- A store link opened in a *tab* now offers **Install / Open store / Just show the
-  page** instead of silently going nowhere.
-- The file picker accepts `.crx` as well as `.zip` now.
-- Honest limit, still stated on every installed extension: content scripts and
-  `chrome.storage` run; background service workers, `webRequest` /
-  `declarativeNetRequest` and most other `chrome.*` APIs cannot run inside Android
-  WebView. For ad blocking, the filter engine is the better tool.
+## 3. An ad can no longer leave you on an empty tab
 
-## 3. Pinned tabs that keep working
+7.0 blocked the ad *page*; 7.1 fixes what was left on screen afterwards:
 
-- Long-press a tab → **Pin tab**. It moves to the front of its group, wears a 📌,
-  loses its ✕, survives "close all", and is never put to sleep for memory.
-- A pinned tab is **never hidden**: its WebView stays attached and visible, drawn
-  behind the active tab, so Chromium does not treat it as a background page.
-- `browser/KeepAliveScript.kt` removes the remaining page-level "you are hidden"
-  signals: `document.hidden`/`visibilityState` always report visible, the
-  `visibilitychange` event is swallowed, and `requestAnimationFrame` falls back to
-  a 16 ms timer when the compositor stops. A 20-second heartbeat re-asserts it.
-- Pinned pages are loaded again when the app starts, so a pinned Arena/coding tab
-  is running before you switch to it.
-- Honest limit: nothing inside a WebView can force Chromium to *paint* an offscreen
-  page. Timer-driven work (requests, sockets, editors that save on a timer, loops
-  built on setTimeout/rAF) keeps running; a page that only advances while it is
-  being painted still needs to be looked at — but it no longer freezes the moment
-  you look away.
+- **A popup is not a tab any more.** `window.open` now creates its tab in the
+  background: you keep the page you were reading. The tab comes to the front only
+  when it actually loads a real page.
+- **An ad popup is closed where it stands** — no empty "New tab" is left behind, and
+  you are never switched to it.
+- **A popup that never navigates is closed** after six seconds, so a blocked ad
+  cannot leave a dangling tab at all. A popup that wrote its own document (a payment
+  window, an OAuth box) counts as content and is kept.
+- **The tab you are on is never emptied.** When an ad navigation is refused while
+  your page is still loaded, nothing happens except a one-line toast. Only if the ad
+  had already wiped the tab is the last good page restored — and if there is none,
+  history goes back one step instead of showing a blank page.
 
-## 4. No more duplicate tab
+## 4. A finished edit leaves nothing behind
 
-A popunder calls `window.open(location.href)` or re-opens the chapter you are
-reading; that is the "another tab appeared, identical to this one" bug (wtr-lab was
-the reported one). Omni now remembers which tab opened a popup: if the popup's
-first navigation repeats the page it came from — or any tab that is already open —
-the popup is closed again before it loads anything, and Omni switches to the tab
-that already had that page. So a `target=_blank` link to the page you are reading
-simply selects the tab you are reading; the window itself is blocked, so there is
-not even a flash of a new tab.
+The element editor itself was deleted in 6.2; what could still survive an edit was
+*page-side*: a rule preview outline and its "Omni match" chip stayed until the next
+reload, and an old editor overlay could be re-created by the page. Now the preview
+clears itself after six seconds, `window.__omniClearMarks()` clears it on demand,
+`PageGuard` sweeps the same nodes and markers on every load and every mutation, and
+the eight resize handles an older build drew can no longer come back — their host
+node and their accent colour are both removed.
 
-## 5. Ad blocking that cannot trash a tab
+## 5. Tabs & groups, as a file explorer with Chrome-shaped tabs
 
-Three new layers on top of the filter lists:
+The switcher keeps its four-column grid and now speaks the same language as a file
+manager:
 
-1. **Ad destinations are refused.** `Blocker.isAdDestination()` combines the known
-   networks, ad-only URL shapes (`/api/v1/direct/`, `/register?inviteCode=`,
-   `/offer/`, `/vignette`, …) and burn-domain TLDs (`.cyou`, `.cfd`, `.icu`, …).
-   The three reported hosts — `tsyndicate.com`, `routhskabaka.cyou`, `pm8club.com`
-   — are in the built-in list, together with the rest of the popunder trade.
-2. **Redirects are judged too.** A 302 chain into an ad network used to pass
-   because "the user tapped a link". A known ad host reached by redirect is now
-   blocked as well.
-3. **The tab is rescued.** Some ads navigate with a meta refresh or a history
-   trick that never reaches `shouldOverrideUrlLoading`. If a tab lands on an ad
-   destination anyway, `onPageStarted` puts the last good page back and says
-   "Rescued this tab from an ad page" — the tab keeps its history instead of
-   becoming an ad.
-
-The built-in list grew to 289 hosts plus cosmetic rules for the ad slots that stay
-after the network filter (`.adsbygoogle`, `div-gpt-ad`, `data-ad-slot`,
-`taboola-*`, `outbrain_widget`, …).
+- **A group is a folder**: a colour flap at the top-left, the folder name, "N tabs",
+  and a two-by-two mosaic of what is inside, in a **vertical rectangle** cell.
+- **A tab is a file**: the Chrome tab shape — rounded at the top, nearly square at
+  the bottom — with the favicon and title in the tab bar, the page preview in the
+  body, and a path line at the bottom: `📁 Group name`, `📄 no folder`, or
+  `📌 pinned`.
+- The toolbar says *N folders · M tabs outside folders*, and inside a folder
+  *N tabs in this folder*. Menus follow: *Open folder*, *Move to folder…*,
+  *Pin this tab*, and a long-press on any card opens the same menu the ⋮ does.
+- Cards are taller (158 dp) so a tab really is a vertical rectangle; the "＋ New tab"
+  tile is drawn in the same tab shape.
 
 ## Appendix — what 6.1 and 6.0 added
 

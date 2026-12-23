@@ -253,6 +253,61 @@ new Promise((resolve) => {
     })());
   }
 
+  console.log('7.1: page guard (skip links, stray overlay, scroll jumps)');
+  {
+    const GUARD_KT = path.join(ROOT, 'app/src/main/java/com/omni/browser/browser/PageGuard.kt');
+    const html =
+      '<!doctype html><html><body>' +
+      '<a class="skip-link screen-reader-text" href="#content">Skip to content</a>' +
+      '<div class="page">Reading the novel</div>' +
+      '<div id="__omni_editor_root"><div class="handle"></div></div>' +
+      '<div data-omni-preview="1" style="outline:3px solid #fcee0a">picked</div>' +
+      '<div id="keep" style="color:red">keep me</div>' +
+      '</body></html>';
+    const dom = new JSDOM(html, {
+      url: 'https://wtr-lab.example/en/novel/1/chapter-1',
+      runScripts: 'outside-only',
+      pretendToBeVisual: true
+    });
+    const w = dom.window;
+    let threw = null;
+    try { w.eval(rawString(GUARD_KT, 'val SCRIPT: String =')); } catch (e) { threw = e; }
+    check('page guard runs without throwing', threw === null, threw && threw.message);
+
+    const skip = w.document.querySelector('.skip-link');
+    check('page guard hides the "Skip to content" link',
+      skip !== null && skip.style.display === 'none', skip && skip.style.display);
+    check('page guard takes the skip link out of the tab order',
+      skip.getAttribute('tabindex') === '-1' && skip.getAttribute('aria-hidden') === 'true');
+    check('page guard removed the old editor overlay',
+      w.document.getElementById('__omni_editor_root') === null);
+    check('page guard removed the preview mark of a rule',
+      w.document.querySelector('[data-omni-preview]') === null);
+    check('page guard dropped the accent-coloured outline',
+      (w.document.querySelector('[data-omni-preview]') === null));
+    check('page guard kept the page itself', w.document.getElementById('keep') !== null);
+    check('page guard added its stylesheet',
+      w.document.getElementById('__omni_guard_css') !== null);
+
+    // the scroll guard: a teleport to the top without a finger is undone
+    let y = 900;
+    Object.defineProperty(w, 'pageYOffset', { configurable: true, get: () => y });
+    Object.defineProperty(w, 'scrollY', { configurable: true, get: () => y });
+    const scrolled = [];
+    w.scrollTo = (opts) => {
+      const top = typeof opts === 'number' ? opts : (opts && opts.top) || 0;
+      scrolled.push(top);
+      y = top;
+    };
+    const fire = () => w.dispatchEvent(new w.Event('scroll'));
+    fire();              // records 900
+    y = 0;
+    fire();              // a teleport to the top with no gesture
+    check('scroll guard puts the reading position back', scrolled.length === 1 && scrolled[0] === 900,
+      JSON.stringify(scrolled));
+    check('scroll guard did not leave the page at the top', y === 900, y);
+  }
+
   // ------------------------------------------- 4.0: bot-check shim and ad guard
   const STEALTH_KT = path.join(ROOT, 'app/src/main/java/com/omni/browser/browser/StealthScript.kt');
   const ADGUARD_KT = path.join(ROOT, 'app/src/main/java/com/omni/browser/browser/AdGuardScript.kt');

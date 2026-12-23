@@ -142,6 +142,29 @@ object Ui {
             cornerRadius = radius
         }
 
+    /**
+     * 7.1: a rectangle with per-corner radii, in dp, clockwise from the top-left.
+     *
+     * Used for the tab shape (rounded top, nearly square bottom) and for the
+     * folder silhouette in the tab switcher.
+     */
+    fun shaped(
+        fill: Int,
+        stroke: Int,
+        width: Float,
+        topLeft: Float,
+        topRight: Float,
+        bottomRight: Float,
+        bottomLeft: Float
+    ): GradientDrawable = GradientDrawable().apply {
+        setColor(fill)
+        if (stroke != 0) setStroke(width.toInt().coerceAtLeast(1), stroke)
+        cornerRadii = floatArrayOf(
+            topLeft, topLeft, topRight, topRight,
+            bottomRight, bottomRight, bottomLeft, bottomLeft
+        )
+    }
+
     fun withAlpha(color: Int, alpha: Int): Int =
         Color.argb(alpha.coerceIn(0, 255), Color.red(color), Color.green(color), Color.blue(color))
 
