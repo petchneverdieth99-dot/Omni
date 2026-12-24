@@ -6,7 +6,8 @@ package com.omni.browser.browser
  * page the reader pressed is the one described, wherever the page is scrolled.
  *
  * The result is a JSON object: `href`, `text` (the link's words), `src`, `alt`, `video`,
- * `videoTitle`, `selection`, `pageUrl`, `pageTitle`. Only the parts that exist are present.
+ * `videoTitle`, `isVideo` (a video was under the finger, even one without a plain address),
+ * `selection`, `pageUrl`, `pageTitle`. Only the parts that exist are present.
  */
 object LongPressScript {
 
@@ -53,6 +54,7 @@ object LongPressScript {
         if (source) { vsrc = String(source.src || ''); }
       }
       out.video = vsrc;
+      out.isVideo = true;
       out.videoTitle = clean(video.getAttribute('aria-label') || video.getAttribute('title') || '');
     }
     var selection = window.getSelection ? String(window.getSelection()).trim() : '';

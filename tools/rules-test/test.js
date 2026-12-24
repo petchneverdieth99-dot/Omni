@@ -161,36 +161,28 @@ new Promise((resolve) => {
     resolve();
   }, 600);
 }).then(() => {
-  console.log('Long-press context menu');
+  console.log('Long-press: the page menu is suppressed, the app answers once');
   {
     const dom = new JSDOM(`<!doctype html><html><body>
-        <a id="link" href="https://example.com/page">Read the page</a>
-        <img id="pic" src="https://example.com/pic.png" alt="pic">
+        <a id=\"link\" href=\"https://example.com/page\">Read the page</a>
+        <img id=\"pic\" src=\"https://example.com/pic.png\" alt=\"pic\">
+        <video id=\"clip\" src=\"blob:clip\"></video>
+        <p id=\"plain\">words</p>
       </body></html>`, { url: 'https://example.com/', runScripts: 'outside-only', pretendToBeVisual: true });
     const w = dom.window;
     const posted = [];
     w.OmniBridge = { postMessage: (text) => { posted.push(JSON.parse(text)); } };
     w.eval(rawString(CONTEXT_KT, 'val SCRIPT ='));
-
-    w.document.getElementById('link').dispatchEvent(
-      new w.MouseEvent('contextmenu', { bubbles: true, cancelable: true })
-    );
-    const linkMessage = posted.length ? posted[posted.length - 1] : null;
-    check('context script reported a long press', !!linkMessage && linkMessage.type === 'context');
-    if (linkMessage) {
-      check('context script reported the link', linkMessage.payload.href === 'https://example.com/page', linkMessage.payload.href);
-      check('context script reported the link text', linkMessage.payload.text === 'Read the page', linkMessage.payload.text);
-      check('context script reported it is not an image', linkMessage.payload.isImage === false);
-    }
-
-    w.document.getElementById('pic').dispatchEvent(
-      new w.MouseEvent('contextmenu', { bubbles: true, cancelable: true })
-    );
-    const imageMessage = posted.length ? posted[posted.length - 1] : null;
-    check('context script reported the image', !!imageMessage && imageMessage.payload.isImage === true);
-    if (imageMessage) {
-      check('context script reported the image address', imageMessage.payload.src === 'https://example.com/pic.png', imageMessage.payload.src);
-    }
+    const press = (id) => {
+      const event = new w.MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+      w.document.getElementById(id).dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    check('a link keeps the native menu off', press('link') === true);
+    check('a picture keeps the native menu off', press('pic') === true);
+    check('a video keeps the native menu off', press('clip') === true);
+    check('plain text keeps the native menu', press('plain') === false);
+    check('the page reports nothing: the app asks for the element itself', posted.length === 0, JSON.stringify(posted));
   }
 
   console.log('Page zoom (Chrome: the layout width changes)');

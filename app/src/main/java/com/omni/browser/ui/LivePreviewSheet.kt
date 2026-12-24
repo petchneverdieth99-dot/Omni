@@ -19,6 +19,7 @@ import android.widget.TextView
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.omni.browser.R
 import com.omni.browser.browser.PageZoom
+import com.omni.browser.browser.SiteIdentity
 import com.omni.browser.data.ZoomRepository
 import com.omni.browser.util.Favicons
 import com.omni.browser.util.ThemeManager
@@ -104,14 +105,14 @@ class LivePreviewSheet(
 
         val texts = LinearLayout(activity)
         texts.orientation = LinearLayout.VERTICAL
-        titleView.text = Ui.hostOf(url)
+        titleView.text = SiteIdentity.headerUrl(url)
         titleView.textSize = 14f
         titleView.setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
         titleView.maxLines = 1
         titleView.setTextColor(ThemeManager.text())
         titleView.ellipsize = android.text.TextUtils.TruncateAt.END
         texts.addView(titleView)
-        domainView.text = Ui.hostOf(url)
+        domainView.text = SiteIdentity.headerUrl(url)
         domainView.textSize = 11f
         domainView.setTextColor(ThemeManager.accentColor())
         domainView.typeface = ThemeManager.headingTypeface()
@@ -167,18 +168,22 @@ class LivePreviewSheet(
         }
         CookieManager.getInstance().setAcceptThirdPartyCookies(view, true)
         view.overScrollMode = View.OVER_SCROLL_NEVER
+        // 10.0: the header names the page the preview shows: its title, and its own address
+        // on the second line (not just the host, which is what every site shares).
+        fun showAddress(title: String?, address: String) {
+            titleView.text = if (title.isNullOrBlank()) SiteIdentity.headerUrl(address) else title.trim()
+            domainView.text = SiteIdentity.headerUrl(address)
+        }
         view.webViewClient = object : WebViewClient() {
             override fun onPageStarted(w: WebView, u: String?, favicon: Bitmap?) {
                 super.onPageStarted(w, u, favicon)
                 if (u != null && u.startsWith("http")) Favicons.put(activity, u, favicon)
-                titleView.text = w.title ?: Ui.hostOf(u ?: url)
-                domainView.text = Ui.hostOf(u ?: url)
+                showAddress(w.title, u ?: url)
             }
 
             override fun onPageFinished(w: WebView, u: String?) {
                 super.onPageFinished(w, u)
-                titleView.text = w.title ?: Ui.hostOf(u ?: url)
-                domainView.text = Ui.hostOf(u ?: url)
+                showAddress(w.title, u ?: url)
                 iconView.setImageDrawable(Favicons.drawable(activity, u ?: url, 16))
                 // the preview honours the same whole-page zoom as a real tab
                 val target = ZoomRepository.get(Ui.hostOf(u ?: url))
@@ -203,12 +208,12 @@ class LivePreviewSheet(
             override fun onProgressChanged(w: WebView, newProgress: Int) {
                 progress.progress = newProgress
                 progress.visibility = if (newProgress in 1..99) View.VISIBLE else View.GONE
-                if (w.title != null) titleView.text = w.title
+                if (!w.title.isNullOrBlank()) titleView.text = w.title
             }
 
             override fun onReceivedTitle(w: WebView, title: String?) {
                 super.onReceivedTitle(w, title)
-                if (!title.isNullOrBlank()) titleView.text = title
+                if (!title.isNullOrBlank()) titleView.text = title.trim()
             }
         }
         view.loadUrl(url)

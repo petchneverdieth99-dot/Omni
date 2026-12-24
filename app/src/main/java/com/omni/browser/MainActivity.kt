@@ -146,6 +146,10 @@ class MainActivity : BaseActivity() {
     private var lastTouchWasAnchor = false
     private var touchDownX = 0f
     private var touchDownY = 0f
+    // 10.0: one touch makes at most one long-press menu. The touch timer and the WebView's
+    // own long-click both ask for the press; the first one served for a touch wins.
+    private var touchSerial = 0L
+    private var longPressServedFor = -1L
     private var lastContextMenuAt = 0L
     /** 7.0: the last URL a tab showed that was not an ad destination. */
     private val lastSafeUrl = HashMap<String, String>()
@@ -1929,7 +1933,7 @@ class MainActivity : BaseActivity() {
 
     private fun showAbout() {
         val version = try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "9.0"
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "10.0"
         } catch (t: Throwable) {
             "2.0"
         }
@@ -2138,6 +2142,7 @@ class MainActivity : BaseActivity() {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     lastTouchAt = System.currentTimeMillis()
+                    touchSerial++
                     touchDownX = event.x
                     touchDownY = event.y
                     webView.removeCallbacks(longPressRunnable)
@@ -2798,10 +2803,6 @@ class MainActivity : BaseActivity() {
             "scroll-memory" -> if (json.has("y")) {
                 ScrollMemory.save(applicationContext, currentUrl, json.optInt("y"))
             }
-            "context" -> {
-                val payload = json.optJSONObject("payload") ?: return
-                mainHandler.post { showContextMenu(payload) }
-            }
             "ext-storage-get", "ext-storage-set", "ext-storage-remove", "ext-runtime-message" -> {
                 val requestId = json.optString("id")
                 val response = ExtensionsRepository.handleBridgeMessage(
@@ -2855,7 +2856,6 @@ class MainActivity : BaseActivity() {
         val selection = payload.optString("selection")
         val video = payload.optString("video")
         val isImage = payload.optBoolean("isImage")
-        val pageHost = Ui.hostOf(activeUrl())
 
         fun copyText(label: String, value: String) {
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -2870,6 +2870,7 @@ class MainActivity : BaseActivity() {
         val pageTitle = payload.optString("pageTitle")
         val alt = payload.optString("alt")
         val videoTitle = payload.optString("videoTitle")
+        val isVideo = video.isNotBlank() || payload.optBoolean("isVideo")
         val headerText: String
         val headerSub: String
         when {
@@ -2877,7 +2878,7 @@ class MainActivity : BaseActivity() {
                 headerText = linkText.ifBlank { alt }.ifBlank { Ui.hostOf(link) }.oneLine()
                 headerSub = SiteIdentity.headerUrl(link)
             }
-            video.isNotBlank() -> {
+            isVideo -> {
                 headerText = videoTitle.ifBlank { pageTitle }.ifBlank { "Video" }.oneLine()
                 headerSub = SiteIdentity.headerUrl(if (video.startsWith("http")) video else pageUrl)
             }
@@ -2998,7 +2999,7 @@ class MainActivity : BaseActivity() {
         }
         com.omni.browser.ui.ChromeMenuSheet.show(
             this,
-            headerText.ifBlank { pageHost.ifBlank { "Page element" } },
+            headerText,
             headerSub,
             if (link.isNotBlank()) link else activeUrl(),
             sections
@@ -3042,6 +3043,8 @@ class MainActivity : BaseActivity() {
      * test fills in what the script could not see.
      */
     private fun longPressAt(view: WebView) {
+        if (longPressServedFor == touchSerial) return
+        longPressServedFor = touchSerial
         val scale = try {
             view.scale.takeIf { it > 0f } ?: 1f
         } catch (t: Throwable) {
@@ -3178,7 +3181,9 @@ class MainActivity : BaseActivity() {
         val born = popupBornAt[popupId] ?: 0L
         if (System.currentTimeMillis() - born > 8000L) return false
         val owner = TabsRepository.tab(ownerId) ?: return false
-        if (!SiteIdentity.sameSite(owner.url, target)) return false
+        // the live address first: the stored one lags until the owner finishes loading
+        val ownerUrl = webViews[ownerId]?.url?.takeIf { it.startsWith("http") } ?: owner.url
+        if (!SiteIdentity.sameSite(ownerUrl, target)) return false
         popupOwner.remove(popupId)
         popupBornAt.remove(popupId)
         mainHandler.post {
