@@ -144,17 +144,15 @@ object ThemeManager {
         border: Int = accentColor(),
         borderPercent: Int = 35,
         radius: Float = 14f
-    ): GradientDrawable = GradientDrawable().apply {
+    ): GradientDrawable = Ui.newShape(radius).apply {
         setColor(fill)
         setStroke(2, alpha(border, borderPercent))
-        cornerRadius = radius
     }
 
     /** Shape with no border - for quiet surfaces. */
     fun softCard(fill: Int = panel(), radius: Float = 14f): GradientDrawable =
-        GradientDrawable().apply {
+        Ui.newShape(radius).apply {
             setColor(fill)
-            cornerRadius = radius
         }
 
     fun headingTypeface(): Typeface = Typeface.MONOSPACE

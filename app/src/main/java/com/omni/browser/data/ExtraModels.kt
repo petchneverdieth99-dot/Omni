@@ -81,12 +81,15 @@ data class DownloadEntry(
     var startedAt: Long = 0L,
     var downloadId: Long = -1L,
     var status: String = "pending",
-    var sizeBytes: Long = 0L
+    var sizeBytes: Long = 0L,
+    /** 12.0: the MediaStore content link of a video saved by the video downloader (empty otherwise). */
+    var contentUri: String = ""
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id); put("url", url); put("fileName", fileName)
         put("mimeType", mimeType); put("startedAt", startedAt)
         put("downloadId", downloadId); put("status", status); put("sizeBytes", sizeBytes)
+        if (contentUri.isNotEmpty()) put("contentUri", contentUri)
     }
 
     companion object {
@@ -98,7 +101,8 @@ data class DownloadEntry(
             startedAt = o.optLong("startedAt"),
             downloadId = o.optLong("downloadId", -1L),
             status = o.optString("status", "pending"),
-            sizeBytes = o.optLong("sizeBytes")
+            sizeBytes = o.optLong("sizeBytes"),
+            contentUri = o.optString("contentUri")
         )
     }
 }

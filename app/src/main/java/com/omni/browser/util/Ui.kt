@@ -130,16 +130,21 @@ object Ui {
         return host
     }
 
-    fun rounded(color: Int, radius: Float): GradientDrawable = GradientDrawable().apply {
+    /**
+     * 12.0: the shape every panel and button is drawn with. In the Cyberpunk theme the corners
+     * are cut at 45 degrees ([ChamferShape]); otherwise they are rounded as before.
+     */
+    fun newShape(radius: Float): GradientDrawable =
+        if (ThemeManager.cyberpunk()) ChamferShape(radius) else GradientDrawable().apply { cornerRadius = radius }
+
+    fun rounded(color: Int, radius: Float): GradientDrawable = newShape(radius).apply {
         setColor(color)
-        cornerRadius = radius
     }
 
     fun roundedStroke(fill: Int, stroke: Int, width: Float, radius: Float): GradientDrawable =
-        GradientDrawable().apply {
+        newShape(radius).apply {
             setColor(fill)
             setStroke(width.toInt().coerceAtLeast(1), stroke)
-            cornerRadius = radius
         }
 
     /**
@@ -180,6 +185,8 @@ object Ui {
     ): GradientDrawable {
         val t = dp(context, top).toFloat()
         val b = dp(context, bottom).toFloat()
+        // 12.0: in the Cyberpunk theme a panel is cut at its corners, not rounded
+        if (ThemeManager.cyberpunk()) return newShape(maxOf(t, b)).apply { setColor(fill) }
         return shaped(fill, 0, 0f, t, t, b, b)
     }
 

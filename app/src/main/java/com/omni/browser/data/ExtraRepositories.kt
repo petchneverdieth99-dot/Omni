@@ -289,6 +289,25 @@ object DownloadsRepository {
         return entry
     }
 
+    /** 12.0: records a video the video downloader saved (no DownloadManager id; the content link opens it). */
+    fun addSaved(url: String, fileName: String, contentUri: String, sizeBytes: Long): DownloadEntry {
+        load()
+        val entry = DownloadEntry(
+            id = UUID.randomUUID().toString().replace("-", "").substring(0, 12),
+            url = url,
+            fileName = fileName,
+            mimeType = "video/mp4",
+            startedAt = System.currentTimeMillis(),
+            downloadId = -1L,
+            status = "done",
+            sizeBytes = sizeBytes,
+            contentUri = contentUri
+        )
+        entries.add(0, entry)
+        save()
+        return entry
+    }
+
     fun remove(id: String) {
         load()
         entries.removeAll { it.id == id }
@@ -343,6 +362,13 @@ object DownloadsRepository {
     }
 
     fun contentUri(context: Context, entry: DownloadEntry): android.net.Uri? {
+        if (entry.contentUri.isNotEmpty()) {
+            return try {
+                android.net.Uri.parse(entry.contentUri)
+            } catch (t: Throwable) {
+                null
+            }
+        }
         if (entry.downloadId <= 0) return null
         val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager ?: return null
         return try {

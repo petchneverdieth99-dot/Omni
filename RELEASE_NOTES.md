@@ -1,3 +1,55 @@
+# Omni Browser 12.0 — keyboard, video downloader, Cyberpunk panels, top of page
+
+versionCode **26**, versionName **12.0**, same key, installs over 11.0.
+
+## What is new
+
+- **The keyboard opens only when you tap a text box.** Closing a tab or switching tabs no longer
+  brings the keyboard up in the address bar. Focus alone does not open it. While you type, the
+  keyboard stays open; it closes when you press Done/Go or tap the screen outside the box.
+- **Video downloader rewritten.** It finds videos the page plays and also the video streams the page
+  asks for while it loads, so a stream that is not in the page source can still be found. Saves go
+  to Movies/Omni and are listed under Downloads. They are `.mp4` whenever the video can be converted
+  (see below).
+  - HLS streams: the chosen quality is downloaded (the best one by default, not the first listed),
+    segments are fetched four at a time and written in order, and AES-128 encrypted segments are
+    decrypted.
+  - Other containers (WebM, MKV, MOV, FLV, MPEG-TS) are copied into MP4 **without re-encoding**. This
+    only works when the codecs fit MP4 (H.264/H.265/MPEG-4 video, AAC sound). When it does not, the
+    original file is kept under its own extension and the message says so. Nothing is renamed to
+    `.mp4` while it is still another format.
+  - Progressive MP4 files resume after a dropped connection when the server allows it.
+  - Not supported: DRM-protected streams (Widevine, FairPlay, SAMPLE-AES) and DASH (`.mpd`). They are
+    listed with a reason and are not saved as broken files.
+- **Cyberpunk 2077 look.** Panels, cards and tab chips have 45-degree cut corners, and the sheet
+  headers have a short neon rule. The tab switcher keeps its 4 columns.
+- **Every new page starts at the top**, on every site, like a new tab. Back and forward return to
+  the place you left that page. Reload keeps the place. A page that changes its address by itself
+  (an infinite feed) does not jump to the top while you read it.
+- **Release workflow.** Each release is named for its own version from `app/build.gradle.kts`
+  (`v12.0.0`, `OmniBrowser-12.0-*.apk`). A new version no longer overwrites an older release.
+- **Cleanup.** The unused second video panel and its scan script were removed.
+
+## Limits to know about
+
+- The downloader does not work like 1DM for every site. Sites that hide their video behind DRM or
+  a custom player with no stream the browser can see cannot be saved.
+- The chamfered corners apply to panels, cards, chips and the new-tab buttons. Tab shapes with
+  different top and bottom corners stay rounded.
+
+## Not yet verified on a device
+
+- The keyboard behaviour when closing tabs, and the address-bar focus after a tab change.
+- The downloader: real HLS streams, encrypted streams, the MP4 conversion, and the Downloads entries.
+- The Cyberpunk look on a real screen.
+- The top-of-page behaviour on sites that restore their own scroll position, and back/forward
+  returning to the saved place.
+
+## Tests
+
+- `tools/rules-test` (jsdom page scripts): all 152 checks pass.
+- `app/src/test`: unit tests for the HLS playlist parser and the video request sniffer, run by CI.
+
 # Omni Browser 11.0 — search suggestions and feed pages
 
 versionCode **25**, versionName **11.0**, same key, installs over 10.0.

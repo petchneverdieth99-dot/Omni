@@ -21,6 +21,7 @@ import com.omni.browser.data.TabGroup
 import com.omni.browser.data.TabsRepository
 import com.omni.browser.util.Favicons
 import com.omni.browser.util.ThemeManager
+import com.omni.browser.util.Ui
 
 /**
  * Chrome style tab strip in two rows.
@@ -155,7 +156,7 @@ class TabStripView @JvmOverloads constructor(
         // the pinned ＋ lives outside the scrolling rows, so it is re-styled here
         (newTab as? TextView)?.let { plus ->
             plus.setTextColor(accent())
-            plus.background = GradientDrawable().apply {
+            plus.background = Ui.newShape(0f).apply {
                 setColor(ThemeManager.elevated())
                 setStroke(dp(1f).coerceAtLeast(1), neon(accent(), 45))
                 cornerRadius = dp(9f).toFloat()
@@ -202,14 +203,14 @@ class TabStripView @JvmOverloads constructor(
         chip.setPadding(dp(9f), 0, dp(9f), 0)
         chip.tag = "group:" + group.id
         chip.background = if (active) {
-            GradientDrawable().apply {
+            Ui.newShape(0f).apply {
                 setColor(neon(group.color, 26))
                 setStroke(dp(1f).coerceAtLeast(1),
                     if (group.color == Color.WHITE || group.color == 0) accent() else group.color)
                 cornerRadius = dp(9f).toFloat()
             }
         } else {
-            GradientDrawable().apply {
+            Ui.newShape(0f).apply {
                 setColor(ThemeManager.elevated())
                 setStroke(dp(1f).coerceAtLeast(1), neon(accent(), 30))
                 cornerRadius = dp(9f).toFloat()
@@ -260,7 +261,7 @@ class TabStripView @JvmOverloads constructor(
         add.textSize = 13f
         add.gravity = Gravity.CENTER
         add.setTextColor(accent())
-        add.background = GradientDrawable().apply {
+        add.background = Ui.newShape(0f).apply {
             setColor(ThemeManager.elevated())
             setStroke(dp(1f).coerceAtLeast(1), neon(accent(), 45))
             cornerRadius = dp(9f).toFloat()
@@ -282,13 +283,13 @@ class TabStripView @JvmOverloads constructor(
         val active = tabId == TabsRepository.activeTabId
         val pinned = TabsRepository.tab(tabId)?.pinned == true
         chip.background = if (active) {
-            GradientDrawable().apply {
+            Ui.newShape(0f).apply {
                 setColor(ThemeManager.elevated())
                 setStroke(dp(1.5f).coerceAtLeast(1), accent())
                 cornerRadius = dp(9f).toFloat()
             }
         } else {
-            GradientDrawable().apply {
+            Ui.newShape(0f).apply {
                 setColor(ThemeManager.alpha(ThemeManager.text(), 6))
                 setStroke(dp(1f).coerceAtLeast(1), neon(accent(), 18))
                 cornerRadius = dp(9f).toFloat()
@@ -749,7 +750,7 @@ class TabStripView @JvmOverloads constructor(
         add.textSize = 17f
         add.gravity = Gravity.CENTER
         add.setTextColor(accent())
-        add.background = GradientDrawable().apply {
+        add.background = Ui.newShape(0f).apply {
             setColor(ThemeManager.elevated())
             setStroke(dp(1f).coerceAtLeast(1), neon(accent(), 45))
             cornerRadius = dp(9f).toFloat()
@@ -766,7 +767,7 @@ class TabStripView @JvmOverloads constructor(
 
     private fun neon(colour: Int, percent: Int): Int = ThemeManager.alpha(colour, percent)
 
-    private fun rounded(color: Int, radius: Int): GradientDrawable = GradientDrawable().apply {
+    private fun rounded(color: Int, radius: Int): GradientDrawable = Ui.newShape(0f).apply {
         setColor(color)
         cornerRadius = radius.toFloat()
     }

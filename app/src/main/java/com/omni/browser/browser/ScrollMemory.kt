@@ -78,6 +78,9 @@ object ScrollMemory {
     fun lockCall(on: Boolean): String =
         "window.__omniScrollLock && window.__omniScrollLock($on)"
 
+    /** 12.0: a page that was not restored starts at its top, and is held there for a moment. */
+    fun startAtTopCall(): String = "window.__omniScrollTop && window.__omniScrollTop()"
+
     val SCRIPT: String = """
 (function () {
   if (window.__omniScrollMemory) { return; }
@@ -89,6 +92,9 @@ object ScrollMemory {
   // 11.0: counts the page changes, so a put-back that is still running gives up at once
   var generation = 0;
   var tapAt = 0;
+  // 12.0: a page that has just started is held at the top until the reader touches it
+  var holdUntil = 0;
+  var readerTouched = false;
 
   function post(obj) {
     try {
@@ -122,22 +128,44 @@ object ScrollMemory {
   // web app or a single-page site) starts at the top, like a new page does. Only a page
   // change that follows the reader's own tap or back/forward counts: an infinite-scroll
   // site that rewrites its address while the reader scrolls does not move the page.
-  document.addEventListener('click', function () { tapAt = Date.now(); }, true);
-  document.addEventListener('touchend', function () { tapAt = Date.now(); }, true);
-  var lastPath = location.pathname;
+  // Only a tap on a link counts as a reader's page change. A scroll ends with a touch too, so
+  // touches are not counted: an infinite feed that rewrites its address while being read
+  // does not jump to the top.
+  document.addEventListener('click', function (event) {
+    var target = event.target;
+    if (target && target.closest && target.closest('a[href]')) { tapAt = Date.now(); }
+  }, true);
+  // the reader's own touches end the hold below
+  ['touchstart', 'wheel', 'keydown', 'mousedown'].forEach(function (name) {
+    window.addEventListener(name, function () { readerTouched = true; }, { passive: true, capture: true });
+  });
+  // The address of the page, without its #fragment: a path or a query change (?page=2) is a
+  // new page. A page that rewrites its address while the reader scrolls is not, which is why
+  // only a change that follows the reader's own tap or back/forward counts.
+  var lastAddress = location.pathname + location.search;
   function pageChanged(byReader) {
-    var path = location.pathname;
-    if (path === lastPath) { return; }
-    lastPath = path;
-    if (!byReader && Date.now() - tapAt > 1500) { return; }
+    var address = location.pathname + location.search;
+    if (address === lastAddress) { return; }
+    lastAddress = address;
+    if (!byReader && Date.now() - tapAt > 3000) { return; }
     generation++;
     restoring = false;
+    startAtTop();
+  }
+
+  // Puts the page at its top and holds it there for 2.5 s, so a page that scrolls itself
+  // to an old place while it loads does not carry the reader down. A #fragment (a jump to a
+  // section) is not held, and any touch by the reader releases the hold at once.
+  function startAtTop() {
     locked = false;
+    readerTouched = false;
+    holdUntil = location.hash ? 0 : Date.now() + 2500;
     lastSent = -1;
     try { window.scrollTo({ top: 0, left: 0, behavior: 'instant' }); } catch (e) { window.scrollTo(0, 0); }
     lastY = lastGoodY = 0;
     save();
   }
+  window.__omniScrollTop = function () { startAtTop(); };
   var pushStateOrig = history.pushState;
   var replaceStateOrig = history.replaceState;
   history.pushState = function () {
@@ -200,6 +228,11 @@ object ScrollMemory {
 
   window.addEventListener('scroll', function () {
     var now = window.pageYOffset || 0;
+    if (Date.now() < holdUntil && !readerTouched && now > 0 && !restoring) {
+      try { window.scrollTo({ top: 0, left: 0, behavior: 'instant' }); } catch (e) { window.scrollTo(0, 0); }
+      lastY = lastGoodY = 0;
+      return;
+    }
     if (locked && location.href !== lockHref) { locked = false; }   // a new page is not held
     if (locked && !restoring && lastY - now >= 300) {
       window.scrollTo({ top: lastGoodY, left: 0, behavior: 'instant' });

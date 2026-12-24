@@ -99,10 +99,12 @@ import com.omni.browser.ui.TabsActivity
 import com.omni.browser.util.Avatars
 import com.omni.browser.util.Favicons
 import com.omni.browser.util.MediaSaver
+import com.omni.browser.browser.MediaSniffer
 import com.omni.browser.util.PageTranslator
 import com.omni.browser.util.ThemeManager
 import com.omni.browser.util.Thumbnails
 import com.omni.browser.util.Translator
+import com.omni.browser.util.Keyboard
 import com.omni.browser.util.Ui
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -174,6 +176,7 @@ class MainActivity : BaseActivity() {
     private lateinit var btnReload: TextView
     private lateinit var findBar: LinearLayout
     private lateinit var findInput: EditText
+    private lateinit var btnScrollLock: TextView
     private lateinit var findCount: TextView
     private lateinit var switchAdBlock: Switch
     private lateinit var switchDesktop: Switch
@@ -187,7 +190,12 @@ class MainActivity : BaseActivity() {
     // 11.0: the tabs whose next finished load may put the reader back where they were: the
     // tabs restored at app start, and a reload. Any other load (a link, a next-page button,
     // a typed address) starts at the top of the page.
-    private val restoreOnNextLoad = HashSet<String>()
+    /**
+     * 12.0: the tabs whose next load is a reload or a restart, and the address each one was
+     * for. Only the load of that same address puts the reader back; any other page starts at
+     * its top.
+     */
+    private val restoreOnNextLoad = HashMap<String, String>()
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var desktopMode = false
@@ -247,7 +255,7 @@ class MainActivity : BaseActivity() {
             // ignore: the manifest value is used instead
         }
         TabsRepository.load()
-        TabsRepository.tabs.forEach { restoreOnNextLoad.add(it.id) }
+        TabsRepository.tabs.forEach { restoreOnNextLoad[it.id] = it.url }
         RulesRepository.load()
         BookmarksRepository.load()
         ExtensionsRepository.load()
@@ -523,7 +531,7 @@ class MainActivity : BaseActivity() {
         }
         btnBack.setOnClickListener {
             val view = currentWebView()
-            if (view != null && view.canGoBack()) view.goBack()
+            if (view != null && view.canGoBack()) goHistory(view, -1)
             else Ui.toast(this, "No page to go back to")
         }
         btnBack.setOnLongClickListener {
@@ -532,7 +540,7 @@ class MainActivity : BaseActivity() {
         }
         btnForward.setOnClickListener {
             val view = currentWebView()
-            if (view != null && view.canGoForward()) view.goForward()
+            if (view != null && view.canGoForward()) goHistory(view, 1)
             else Ui.toast(this, "No page to go forward to")
         }
         btnForward.setOnLongClickListener {
@@ -590,6 +598,8 @@ class MainActivity : BaseActivity() {
             }
             startActivity(Intent(this, TabsActivity::class.java))
         }
+        // 12.0: focus never opens the keyboard; only a tap on the address bar does
+        Keyboard.quiet(urlInput)
         urlInput.setOnEditorActionListener { _, _, _ ->
             navigateToInput()
             true
@@ -739,13 +749,16 @@ class MainActivity : BaseActivity() {
             showScrollLog()
         }
         // 7.10: lock the reader's place where it is, so a jump nobody made is undone.
-        findViewById<TextView>(R.id.btnScrollLock).setOnClickListener {
+        btnScrollLock = findViewById(R.id.btnScrollLock)
+        btnScrollLock.setOnClickListener {
             drawerLayout.closeDrawers()
             toggleScrollLock()
         }
         findViewById<TextView>(R.id.btnVideo).setOnClickListener {
             drawerLayout.closeDrawers()
-            Panels.videos(this, currentWebView()) { url, name -> downloadVideo(url, name) }
+            Panels.videos(this, currentWebView(), MediaSniffer.listFor(TabsRepository.activeTabId)) { url, name ->
+                downloadVideo(url, name)
+            }
         }
         findViewById<TextView>(R.id.btnShare).setOnClickListener {
             drawerLayout.closeDrawers()
@@ -781,7 +794,7 @@ class MainActivity : BaseActivity() {
         findViewById<TextView>(R.id.btnReloadPage).setOnClickListener {
             drawerLayout.closeDrawers()
             currentWebView()?.let { view ->
-                restoreOnNextLoad.add(TabsRepository.activeTabId)
+                restoreOnNextLoad[TabsRepository.activeTabId] = view.url ?: activeUrl()
                 view.reload()
             }
         }
@@ -822,7 +835,7 @@ class MainActivity : BaseActivity() {
                 }
                 val view = currentWebView()
                 if (view != null && view.canGoBack()) {
-                    view.goBack()
+                    goHistory(view, -1)
                 } else if (TabsRepository.tabs.size > 1) {
                     closeCurrentTab()
                 } else {
@@ -859,6 +872,13 @@ class MainActivity : BaseActivity() {
         syncRightDrawer()
         val tab = TabsRepository.activeTab()
         val url = tab?.url ?: ""
+        if (::btnScrollLock.isInitialized) {
+            btnScrollLock.text = if (lockedTabs.contains(TabsRepository.activeTabId)) {
+                "🔓   Unlock scroll position"
+            } else {
+                "🔒   Lock scroll position"
+            }
+        }
         if (!urlInput.hasFocus()) {
             urlInput.setText(if (SearchEngine.isHomeUrl(url)) "" else url)
         }
@@ -903,6 +923,7 @@ class MainActivity : BaseActivity() {
             true
         }
         webView.evaluateJavascript(ScrollMemory.lockCall(nowLocked), null)
+        updateChrome()
         android.widget.Toast.makeText(
             this,
             if (nowLocked) "Scroll locked: jumps are undone" else "Scroll unlocked",
@@ -945,7 +966,7 @@ class MainActivity : BaseActivity() {
         } else {
             setTabLoading(tabId, 0)
             paintProgress(tabId)
-            restoreOnNextLoad.add(tabId)
+            restoreOnNextLoad[tabId] = view.url ?: TabsRepository.tab(tabId)?.url.orEmpty()
             view.reload()
         }
     }
@@ -996,36 +1017,39 @@ class MainActivity : BaseActivity() {
         return Ui.shortUrl(url).ifBlank { url.take(60) }
     }
 
-    /** Explicitly opens the keyboard; Android sometimes ignores the first tap. */
+    /** Opens the keyboard after a real tap on [view]; see [Keyboard]. */
     private fun showKeyboard(view: View) {
-        try {
-            view.requestFocus()
-            val manager = getSystemService(Context.INPUT_METHOD_SERVICE)
-                as android.view.inputmethod.InputMethodManager
-            manager.showSoftInput(view, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
-            view.postDelayed({
-                try {
-                    manager.showSoftInput(
-                        view,
-                        android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT
-                    )
-                } catch (t: Throwable) {
-                    // ignore
-                }
-            }, 220L)
-        } catch (t: Throwable) {
-            // A missing IME must never crash the browser.
-        }
+        Keyboard.open(view)
     }
 
     private fun hideKeyboard() {
-        try {
-            val manager = getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
-            manager.hideSoftInputFromWindow(urlInput.windowToken, 0)
-        } catch (t: Throwable) {
-            // ignore
-        }
+        Keyboard.close(urlInput)
     }
+
+    /**
+     * 12.0: a tap that is not a drag and lands outside the text box being typed in closes the
+     * keyboard. Nothing else closes it: focus changes, tabs and pages leave it alone.
+     */
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                touchDownX = ev.rawX
+                touchDownY = ev.rawY
+            }
+            MotionEvent.ACTION_UP -> {
+                val slop = android.view.ViewConfiguration.get(this).scaledTouchSlop
+                val moved = Math.hypot(
+                    (ev.rawX - touchDownX).toDouble(),
+                    (ev.rawY - touchDownY).toDouble()
+                ) > slop
+                if (!moved) Keyboard.dismissIfOutside(currentFocus, ev.rawX, ev.rawY)
+            }
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private var touchDownX = 0f
+    private var touchDownY = 0f
 
     /** Grants a WebView media request after the runtime permission is in place. */
     private fun grantMedia(request: PermissionRequest) {
@@ -1196,24 +1220,26 @@ class MainActivity : BaseActivity() {
     }
 
     /**
-     * 5.0 video downloader: keeps the chosen stream in the public Movies/Omni
-     * folder through MediaStore, with a progress toast. HLS playlists are
-     * stitched into a single .ts file; encrypted streams are refused.
+     * 5.0 video downloader, 12.0 rewrite: saves the chosen quality as an .mp4 in Movies/Omni,
+     * with progress toasts, and records it in the Downloads list. Any other container is
+     * converted without re-encoding; when that is impossible the result says so.
      */
     private fun downloadVideo(url: String, name: String) {
         Ui.toast(this, "Downloading ${name}…")
         Thread {
             var lastToast = 0
             val result = MediaSaver.save(this, url, name) { percent ->
-                if (percent >= lastToast + 20) {
+                if (percent >= lastToast + 25) {
                     lastToast = percent
                     runOnUiThread { Ui.toast(this, "$name · $percent%") }
                 }
             }
             runOnUiThread {
                 when (result) {
-                    is MediaSaver.Result.Saved ->
-                        Ui.toast(this, "Saved · ${result.location}/${result.displayName}")
+                    is MediaSaver.Result.Saved -> {
+                        DownloadsRepository.addSaved(url, result.displayName, result.uri, result.sizeBytes)
+                        Ui.toast(this, "Saved · ${result.location}/${result.displayName}. ${result.note}")
+                    }
                     is MediaSaver.Result.Failed ->
                         Ui.toast(this, "Download failed: ${result.message}")
                 }
@@ -1395,6 +1421,20 @@ class MainActivity : BaseActivity() {
         TabsRepository.save()
     }
 
+    /**
+     * 12.0: back and forward return the reader to where they were on that page, as browsers
+     * do. Any other way of reaching a page starts at its top (see onPageFinished).
+     */
+    private fun goHistory(view: WebView, step: Int) {
+        val id = view.tag as? String
+        val list = view.copyBackForwardList()
+        val target = list.currentIndex + step
+        if (id != null && target >= 0 && target < list.size) {
+            list.getItemAtIndex(target)?.url?.let { restoreOnNextLoad[id] = it }
+        }
+        if (step < 0) view.goBack() else view.goForward()
+    }
+
     private fun showTab(tabId: String) {
         val tab = TabsRepository.tab(tabId) ?: return
         val previous = displayedTabId
@@ -1405,6 +1445,10 @@ class MainActivity : BaseActivity() {
             }
         }
         TabsRepository.selectTab(tabId)
+        // 12.0: the screen changes tab, so the address bar lets go of focus and the keyboard
+        // with it. Nothing reopens the keyboard afterwards; only a tap does.
+        Keyboard.close(urlInput)
+        homePage.closeKeyboard()
         if (SearchEngine.isStartPage(tab.url)) {
             // pinned tabs keep running, parked behind the start page
             applyLayerOrder(null)
@@ -2040,7 +2084,6 @@ class MainActivity : BaseActivity() {
         })
         urlInput.setOnFocusChangeListener { _, hasFocus ->
             if (hasFocus) {
-                urlInput.postDelayed({ showKeyboard(urlInput) }, 120L)
                 showSuggestions(urlInput.text.toString())
             } else {
                 hideSuggestions()
@@ -2484,6 +2527,10 @@ class MainActivity : BaseActivity() {
             request: WebResourceRequest
         ): WebResourceResponse? {
             if (request.isForMainFrame) return null
+            // 12.0: remember the video files this page asks for, from the network itself
+            (view.tag as? String)?.let { id ->
+                MediaSniffer.record(id, request.url.toString(), request.requestHeaders?.get("Accept"))
+            }
             return try {
                 if (Blocker.isBlocked(request.url.toString())) {
                     WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
@@ -2499,6 +2546,15 @@ class MainActivity : BaseActivity() {
             super.onPageStarted(view, url, favicon)
             // 7.10: a new page is never locked
             (view.tag as? String)?.let { lockedTabs.remove(it) }
+            // 12.0: the video list belongs to this page only
+            (view.tag as? String)?.let { MediaSniffer.pageStarted(it, url) }
+            // 12.0: a pending restore only belongs to the address it was asked for
+            (view.tag as? String)?.let { id ->
+                val expected = restoreOnNextLoad[id]
+                if (expected != null && ScrollMemory.keyOf(expected) != ScrollMemory.keyOf(url)) {
+                    restoreOnNextLoad.remove(id)
+                }
+            }
 
             // 7.0: a last-chance rescue. Some ads navigate with history tricks or a
             // meta refresh, which never reach shouldOverrideUrlLoading. If the tab
@@ -2589,19 +2645,27 @@ class MainActivity : BaseActivity() {
             if (!Blocker.isAdDestination(clean)) lastSafeUrl[tabId] = clean
             applyZoom(view, clean)
             injectForPage(view, clean, "end")
-            // 7.10 / 11.0: the reader's place comes back after a reload or an app restart.
-            // Any other page (a link, a next-page button, a typed address) starts at the top,
-            // and no scroll lock carries over to it.
+            // 7.10 / 12.0: the reader's place comes back after a reload or an app restart of
+            // the same address. Every other page (a link, a next-page button, a typed address,
+            // a page change) starts at its top, as a new tab does, and no scroll lock carries
+            // over to it. This applies to every site.
             if (clean.startsWith("http")) {
                 view.evaluateJavascript(ScrollMemory.SCRIPT, null)
-                if (restoreOnNextLoad.remove(tabId)) {
-                    ScrollMemory.savedY(applicationContext, url)?.let { y ->
-                        view.evaluateJavascript(ScrollMemory.restoreCall(y), null)
-                    }
+                val expected = restoreOnNextLoad.remove(tabId)
+                val saved = if (expected != null && ScrollMemory.keyOf(expected) == ScrollMemory.keyOf(url)) {
+                    ScrollMemory.savedY(applicationContext, url)
+                } else {
+                    null
+                }
+                if (saved != null) {
+                    view.evaluateJavascript(ScrollMemory.restoreCall(saved), null)
                 } else {
                     ScrollMemory.save(applicationContext, url, 0)
                     view.evaluateJavascript(ScrollMemory.lockCall(false), null)
+                    view.evaluateJavascript(ScrollMemory.startAtTopCall(), null)
                 }
+            } else {
+                restoreOnNextLoad.remove(tabId)
             }
             // 11.0: infinite feeds are read in pages of 20 (a page without a feed is left alone)
             if (clean.startsWith("http") && SettingsRepository.feedPaging) {
@@ -3361,7 +3425,7 @@ class MainActivity : BaseActivity() {
         }
         try {
             view.stopLoading()
-            view.goBack()
+            goHistory(view, -1)
         } catch (t: Throwable) {
             // ignore
         }

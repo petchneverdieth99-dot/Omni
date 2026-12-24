@@ -170,9 +170,12 @@ jobs:
 
       - name: Collect APKs
         run: |
+          # 12.0: the version comes from app/build.gradle.kts, so every release is named for its own version
+          VERSION=$(sed -n 's/^[[:space:]]*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -1)
+          if [ -z "$VERSION" ]; then echo "versionName not found"; exit 1; fi
           mkdir -p dist
-          cp app/build/outputs/apk/release/*.apk dist/OmniBrowser-9.0-release.apk
-          cp app/build/outputs/apk/debug/*.apk dist/OmniBrowser-9.0-debug.apk
+          cp app/build/outputs/apk/release/*.apk "dist/OmniBrowser-${VERSION}-release.apk"
+          cp app/build/outputs/apk/debug/*.apk "dist/OmniBrowser-${VERSION}-debug.apk"
           ls -lh dist
 
       - name: Upload build artifact
@@ -186,13 +189,15 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v9.0.0"
+          VERSION=$(sed -n 's/^[[:space:]]*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -1)
+          if [ -z "$VERSION" ]; then echo "versionName not found"; exit 1; fi
+          TAG="v${VERSION}.0"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/*.apk --clobber
-            gh release edit "$TAG" --title "Omni Browser 9.0" --notes-file RELEASE_NOTES.md
+            gh release edit "$TAG" --title "Omni Browser ${VERSION}" --notes-file RELEASE_NOTES.md
           else
             gh release create "$TAG" dist/*.apk \
-              --title "Omni Browser 9.0" \
+              --title "Omni Browser ${VERSION}" \
               --notes-file RELEASE_NOTES.md \
               --target "$GITHUB_SHA"
           fi

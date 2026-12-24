@@ -914,14 +914,16 @@ new Promise((resolve) => {
       Object.defineProperty(w, 'pageYOffset', { value: 900, writable: true, configurable: true });
       const SCROLL_KT = path.join(ROOT, 'app/src/main/java/com/omni/browser/browser/ScrollMemory.kt');
       w.eval(rawString(SCROLL_KT, 'val SCRIPT: String ='));
-      w.document.dispatchEvent(new w.Event('click'));
+      const link = w.document.createElement('a'); link.href = '/g/2/'; w.document.body.appendChild(link);
+      link.addEventListener('click', (e) => e.preventDefault());
+      link.dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true }));
       w.history.pushState({}, '', '/g/2/');
       check('a link to another page starts at the top', scrolls.length >= 1 &&
         (scrolls[scrolls.length - 1].top === 0 || scrolls[scrolls.length - 1] === 0), JSON.stringify(scrolls));
       const before = scrolls.length;
       w.history.pushState({}, '', '/g/2/?page=2');
-      check('a query-only change (an infinite feed rewriting its address) does not move the page',
-        scrolls.length === before);
+      check('a query change straight after the reader\u2019s link tap is a new page (it starts at the top)',
+        scrolls.length > before, scrolls.length);
       const quiet = new JSDOM('<!doctype html><html><body>x</body></html>',
         { url: 'https://site.example/feed/', runScripts: 'outside-only', pretendToBeVisual: true }).window;
       const quietCalls = [];
@@ -930,6 +932,84 @@ new Promise((resolve) => {
       quiet.history.pushState({}, '', '/feed/page/2/');
       check('a page change the reader did not make (no tap) does not move the page', quietCalls.length === 0,
         JSON.stringify(quietCalls));
+    }
+  })();
+}).then(() => {
+  // 12.0: a new page starts at its top, for every site, and a restore is not held
+  return (async () => {
+    const MEM_KT = path.join(ROOT, 'app/src/main/java/com/omni/browser/browser/ScrollMemory.kt');
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const make = (url, maxY) => {
+      const dom = new JSDOM('<!doctype html><html><body><p>page</p></body></html>', {
+        url, runScripts: 'outside-only', pretendToBeVisual: true
+      });
+      const w = dom.window;
+      w.OmniBridge = { postMessage: () => {} };
+      const st = { y: 0, maxY, calls: [] };
+      Object.defineProperty(w, 'pageYOffset', { configurable: true, get: () => st.y });
+      Object.defineProperty(w, 'scrollY', { configurable: true, get: () => st.y });
+      w.scrollTo = (opts) => {
+        const top = typeof opts === 'number' ? opts : opts.top;
+        st.calls.push(top);
+        st.y = Math.max(0, Math.min(top, st.maxY));
+      };
+      w.eval(rawString(MEM_KT, 'val SCRIPT: String ='));
+      w.fire = () => w.dispatchEvent(new w.Event('scroll'));
+      return { w, st };
+    };
+
+    console.log('12.0: a page that starts at its top is held there while it loads');
+    {
+      const { w, st } = make('https://site.example/a', 3000);
+      w.__omniScrollTop();
+      check('the page is at its top when it starts', st.y === 0);
+      st.y = 900;                                      // the site scrolls itself to an old place
+      w.fire();
+      check('the site\u2019s own scroll is put back to the top', st.y === 0, st.y);
+      w.dispatchEvent(new w.Event('touchstart'));       // the reader touches the page
+      st.y = 900;
+      w.fire();
+      check('after the reader touches the page the hold ends', st.y === 900, st.y);
+    }
+
+    console.log('12.0: a page opened at a #fragment is not held (the jump to a section is kept)');
+    {
+      const { w, st } = make('https://site.example/a#section-3', 3000);
+      w.__omniScrollTop();
+      st.y = 900;
+      w.fire();
+      check('a fragment page keeps its section', st.y === 900, st.y);
+    }
+
+    console.log('12.0: a page change after the reader\u2019s tap starts at the top, even a query change');
+    {
+      const { w, st } = make('https://site.example/list', 3000);
+      st.y = 800;
+      const link = w.document.createElement('a'); link.href = '/list?page=2'; w.document.body.appendChild(link);
+      link.addEventListener('click', (e) => e.preventDefault());
+      link.dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true }));
+      w.history.pushState({}, '', '/list?page=2');
+      check('?page=2 after a tap starts at the top', st.y === 0, st.y);
+    }
+
+    console.log('12.0: an address rewrite without a tap (infinite feed) does not move the page');
+    {
+      const { w, st } = make('https://site.example/feed', 3000);
+      st.y = 800;
+      w.dispatchEvent(new w.Event('touchend'));
+      w.history.pushState({}, '', '/feed?page=7');
+      check('the feed keeps its place', st.y === 800, st.y);
+    }
+
+    console.log('12.0: a restored place is not held at the top');
+    {
+      const { w, st } = make('https://site.example/long', 3000);
+      w.__omniScrollRestore(700);
+      await wait(400);
+      check('the restore reaches the saved place', st.y === 700, st.y);
+      st.y = 1200;                                     // the page keeps moving on its own afterwards
+      w.fire();
+      check('after a restore the page is not pulled back', st.y === 1200, st.y);
     }
   })();
 }).then(() => {

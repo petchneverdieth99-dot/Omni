@@ -101,6 +101,16 @@ object Panels {
         header.addView(close)
         root.addView(header)
 
+        // 12.0: the short neon rule under the title, the marker of the Cyberpunk 2077 windows
+        if (ThemeManager.cyberpunk()) {
+            val rule = View(activity)
+            rule.setBackgroundColor(ThemeManager.accentColor())
+            root.addView(rule, LinearLayout.LayoutParams(dp(activity, 56), dp(activity, 3)).apply {
+                marginStart = dp(activity, 16)
+                bottomMargin = dp(activity, 6)
+            })
+        }
+
         if (searchHint != null) {
             val searchField = EditText(activity)
             searchField.hint = searchHint
@@ -618,6 +628,7 @@ object Panels {
     fun videos(
         activity: Activity,
         webView: WebView?,
+        sniffed: List<com.omni.browser.browser.MediaSniffer.Found> = emptyList(),
         onDownload: (url: String, name: String) -> Unit
     ) {
         val sheet = createSheet(activity, "Video downloader", "Looking for video on this page")
@@ -629,7 +640,26 @@ object Panels {
         sheet.dialog.show()
         val thread = Thread {
             val raw = evaluateBlocking(activity, webView)
-            val entries = parseVideoEntries(raw)
+            val entries = parseVideoEntries(raw).toMutableList()
+            // 12.0: the streams the page requested while it loaded, which the page scan can miss
+            val known = HashSet<String>()
+            entries.forEach { known.addAll(it.sources) }
+            sniffed.forEach { found ->
+                if (known.add(found.url)) {
+                    val name = found.url.substringBefore('?').substringAfterLast('/').ifBlank { "Video" }
+                    entries.add(
+                        VideoEntry(
+                            title = name,
+                            poster = "",
+                            duration = 0,
+                            width = 0,
+                            height = 0,
+                            sources = listOf(found.url),
+                            bytes = 0L
+                        )
+                    )
+                }
+            }
             activity.runOnUiThread { renderVideos(activity, sheet, entries, onDownload) }
         }
         thread.start()
@@ -778,7 +808,7 @@ object Panels {
         sheet.content.addView(
             Ui.label(
                 activity,
-                "Sizes are estimates from the stream bitrate. Encrypted (DRM) streams cannot be saved.",
+                "Every video is saved as MP4 in Movies/Omni. Sizes are estimates for streams. DRM-protected streams cannot be saved.",
                 10.5f,
                 mutedColor()
             ).apply { setPadding(dp(activity, 4), dp(activity, 6), dp(activity, 4), 0) }
@@ -1470,82 +1500,6 @@ object Panels {
         )
         sheet.dialog.show()
     }
-
-    // ----------------------------------------------------------------- video
-
-    fun video(activity: Activity, webView: WebView?, onDownload: (String) -> Unit) {
-        val sheet = createSheet(activity, "Video downloader", "Scanning this page for media")
-        val renderList: (List<String>) -> Unit = { urls ->
-            sheet.content.removeAllViews()
-            if (urls.isEmpty()) {
-                sheet.content.addView(
-                    empty(activity, "No direct video link found on this page. Start the video, then open " +
-                        "this panel again — most sites use streams that only exist while playing.")
-                )
-            }
-            urls.forEach { url ->
-                val name = url.substringAfterLast('/').substringBefore('?').ifBlank { "video" }
-                sheet.content.addView(
-                    item(
-                        activity,
-                        name,
-                        if (url.contains(".m3u8")) "HLS stream · $url" else url,
-                        onClick = {
-                            sheet.dialog.dismiss()
-                            onDownload(url)
-                        },
-                        onLongClick = { copyToClipboard(activity, "video", url) }
-                    )
-                )
-            }
-            sheet.content.addView(
-                empty(activity, "Tap a file to download it · long-press to copy the address. " +
-                    "Blob and encrypted streams cannot be saved directly.")
-            )
-        }
-        sheet.dialog.show()
-        if (webView == null) {
-            renderList(emptyList())
-            return
-        }
-        try {
-            webView.evaluateJavascript(VIDEO_SCAN_SCRIPT) { result ->
-                val parsed = try {
-                    val value = JSONTokener(result ?: "").nextValue()
-                    when (value) {
-                        is String -> value
-                        is JSONArray -> value.toString()
-                        else -> "[]"
-                    }
-                } catch (t: Throwable) {
-                    "[]"
-                }
-                val urls = ArrayList<String>()
-                try {
-                    val array = JSONArray(parsed)
-                    for (i in 0 until array.length()) {
-                        val value = array.optString(i)
-                        if (value.isNotBlank()) urls.add(value)
-                    }
-                } catch (t: Throwable) {
-                    // ignore
-                }
-                renderList(urls)
-            }
-        } catch (t: Throwable) {
-            renderList(emptyList())
-        }
-    }
-
-    private const val VIDEO_SCAN_SCRIPT =
-        "(function(){try{var out=[];var vids=document.querySelectorAll('video');" +
-            "for(var i=0;i<vids.length;i++){var v=vids[i];var s=v.currentSrc||v.src;if(s)out.push(s);" +
-            "var ss=v.querySelectorAll('source');for(var j=0;j<ss.length;j++){if(ss[j].src)out.push(ss[j].src);}}" +
-            "var html=document.documentElement.innerHTML;" +
-            "var re=/https?:[^\\\"'\\s<>]+\\.(?:mp4|webm|m3u8|mpd)[^\\\"'\\s<>]*/g;var m;var n=0;" +
-            "while((m=re.exec(html))&&n<40){out.push(m[0]);n++;}" +
-            "var uniq=[];for(var k=0;k<out.length;k++){if(uniq.indexOf(out[k])<0)uniq.push(out[k]);}" +
-            "return JSON.stringify(uniq.slice(0,25));}catch(e){return '[]';}})()"
 
     // ------------------------------------------------------------------ zoom
 
