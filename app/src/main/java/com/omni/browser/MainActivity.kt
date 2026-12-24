@@ -1048,9 +1048,6 @@ class MainActivity : BaseActivity() {
         return super.dispatchTouchEvent(ev)
     }
 
-    private var touchDownX = 0f
-    private var touchDownY = 0f
-
     /** Grants a WebView media request after the runtime permission is in place. */
     private fun grantMedia(request: PermissionRequest) {
         val needed = ArrayList<String>()
