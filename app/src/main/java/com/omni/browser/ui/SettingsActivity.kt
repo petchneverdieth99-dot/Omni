@@ -480,7 +480,7 @@ class SettingsActivity : BaseActivity() {
         try {
             listOf(
                 "settings.json", "tabs.json", "bookmarks.json", "rules.json",
-                "history.json", "closed_tabs.json", "notes.json", "downloads.json",
+                "history.json", "search_history.json", "closed_tabs.json", "notes.json", "downloads.json",
                 "zoom.json", "site_apps.json", "uiprefs.json", "crash.log",
                 "favicons", "notes", "share", "home",
                 "extensions", "ext_storage", "lists", "extensions_index.json"

@@ -1,3 +1,36 @@
+# Omni Browser 11.0 — search suggestions and feed pages
+
+versionCode **25**, versionName **11.0**, same key, installs over 10.0.
+
+## What is new
+
+- **Address-bar suggestions.** Typing in the address bar shows four sections: recent searches, online
+  suggestions, history and bookmarks. The matching part of each entry is bold. Long-press a recent
+  search to remove it. Searches made in a private (incognito) group are never kept.
+- **Online suggestions are off by default.** Switch on "Search suggestions online" in the right sidebar
+  to get them from the search engine. Only then is what you type sent to the engine.
+- **Infinite feeds in pages of 20.** Switch on "Pages of 20 for infinite feeds" in the right sidebar.
+  A feed shows 20 items and a numbered page bar after them. Items are never removed, and a novel or an
+  article (paragraphs of text) is never paged. The switch is off by default.
+- **Clear history and Reset all data** also clear the saved searches.
+
+## Not yet verified on a device
+
+- The address-bar suggestions and the feed pages are new code: the build and the page-script tests must
+  pass in CI first, and they have not been tried on a phone.
+- A same-site "next page" link (for example WTR-LAB "My Library") stays in the current tab only if the site
+  opens it as a new window. The device log of that tap is still needed to confirm it.
+- The reading place is put back in a tab after a reload or an app restart. The reader's scroll-loop on
+  nhentai and hentaiforce is still judged from device logs.
+- Text in images is not capitalized: that needs text recognition (OCR), which the app does not include.
+
+## Tests
+
+Page-script suite: **144 checks**, all passing. New: feed pages of 20, the page bar, a feed that grows,
+turning the pager off, prose is never paged, link cards are paged, and a new page starts at the top.
+
+---
+
 # Omni Browser 10.0 — one long-press menu, a preview that names its page, a quieter context menu
 
 versionCode **24**, versionName **10.0**, same key, installs over 9.0.

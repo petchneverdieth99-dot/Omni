@@ -52,6 +52,7 @@ import com.google.android.material.snackbar.Snackbar
 import com.omni.browser.browser.AdGuardScript
 import com.omni.browser.browser.CapitalizeScript
 import com.omni.browser.browser.LongPressScript
+import com.omni.browser.browser.SearchSuggest
 import com.omni.browser.browser.SiteIdentity
 import com.omni.browser.browser.Blocker
 import com.omni.browser.browser.ScrollDiagnostics
@@ -61,6 +62,7 @@ import com.omni.browser.browser.PageGuard
 import com.omni.browser.browser.ScrollMemory
 import com.omni.browser.browser.PageZoom
 import com.omni.browser.browser.ContextScript
+import com.omni.browser.browser.FeedPager
 import com.omni.browser.browser.ExtensionsRepository
 import com.omni.browser.browser.YtBlockExtension
 import com.omni.browser.browser.RuleScript
@@ -77,6 +79,7 @@ import com.omni.browser.data.NotesRepository
 import com.omni.browser.data.RulesRepository
 import com.omni.browser.data.SearchEngine
 import com.omni.browser.data.SettingsRepository
+import com.omni.browser.data.SearchHistoryRepository
 import com.omni.browser.data.SiteAppsRepository
 import com.omni.browser.data.TabsRepository
 import com.omni.browser.data.WebPanelsRepository
@@ -175,10 +178,16 @@ class MainActivity : BaseActivity() {
     private lateinit var switchAdBlock: Switch
     private lateinit var switchDesktop: Switch
     private lateinit var switchCapitalize: Switch
+    private lateinit var switchRemoteSuggest: Switch
+    private lateinit var switchFeedPages: Switch
 
     private val webViews = HashMap<String, WebView>()
     // 7.10: the tabs whose reader position is locked (cleared when the tab starts a new page)
     private val lockedTabs = HashSet<String>()
+    // 11.0: the tabs whose next finished load may put the reader back where they were: the
+    // tabs restored at app start, and a reload. Any other load (a link, a next-page button,
+    // a typed address) starts at the top of the page.
+    private val restoreOnNextLoad = HashSet<String>()
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var desktopMode = false
@@ -238,6 +247,7 @@ class MainActivity : BaseActivity() {
             // ignore: the manifest value is used instead
         }
         TabsRepository.load()
+        TabsRepository.tabs.forEach { restoreOnNextLoad.add(it.id) }
         RulesRepository.load()
         BookmarksRepository.load()
         ExtensionsRepository.load()
@@ -436,6 +446,8 @@ class MainActivity : BaseActivity() {
         switchAdBlock = findViewById(R.id.switchAdBlock)
         switchDesktop = findViewById(R.id.switchDesktop)
         switchCapitalize = findViewById(R.id.switchCapitalize)
+        switchRemoteSuggest = findViewById(R.id.switchRemoteSuggest)
+        switchFeedPages = findViewById(R.id.switchFeedPages)
     }
 
     private fun setupUi() {
@@ -691,6 +703,25 @@ class MainActivity : BaseActivity() {
                 Ui.toast(this, if (checked) "Every word starts with a capital" else "Capitals off")
             }
         }
+        // 11.0: online search suggestions
+        switchRemoteSuggest.isChecked = SettingsRepository.remoteSuggestions
+        switchRemoteSuggest.setOnCheckedChangeListener { _, checked ->
+            if (checked != SettingsRepository.remoteSuggestions) {
+                SettingsRepository.remoteSuggestions = checked
+                SettingsRepository.save()
+                if (!checked) hideSuggestions()
+            }
+        }
+        // 11.0: infinite feeds in pages of 20 (applied to every open page at once)
+        switchFeedPages.isChecked = SettingsRepository.feedPaging
+        switchFeedPages.setOnCheckedChangeListener { _, checked ->
+            if (checked != SettingsRepository.feedPaging) {
+                SettingsRepository.feedPaging = checked
+                SettingsRepository.save()
+                webViews.values.forEach { page -> FeedPager.apply(page, checked) }
+                Ui.toast(this, if (checked) "Feeds open 20 at a time" else "Feeds show every item")
+            }
+        }
         findViewById<TextView>(R.id.btnPinTab).setOnClickListener {
             drawerLayout.closeDrawers()
             val tabId = TabsRepository.activeTabId
@@ -749,7 +780,10 @@ class MainActivity : BaseActivity() {
         }
         findViewById<TextView>(R.id.btnReloadPage).setOnClickListener {
             drawerLayout.closeDrawers()
-            currentWebView()?.reload()
+            currentWebView()?.let { view ->
+                restoreOnNextLoad.add(TabsRepository.activeTabId)
+                view.reload()
+            }
         }
         findViewById<TextView>(R.id.btnCloseAllTabs).setOnClickListener {
             drawerLayout.closeDrawers()
@@ -840,6 +874,8 @@ class MainActivity : BaseActivity() {
         switchAdBlock.isChecked = SettingsRepository.adBlockEnabled
         switchDesktop.isChecked = desktopFor(activeUrl() ?: "")
         switchCapitalize.isChecked = SettingsRepository.capitalizeWords
+        switchRemoteSuggest.isChecked = SettingsRepository.remoteSuggestions
+        switchFeedPages.isChecked = SettingsRepository.feedPaging
         tabStrip.refresh()
         if (group?.incognito == true) {
             btnTabs.setTextColor(ThemeManager.PURPLE)
@@ -909,6 +945,7 @@ class MainActivity : BaseActivity() {
         } else {
             setTabLoading(tabId, 0)
             paintProgress(tabId)
+            restoreOnNextLoad.add(tabId)
             view.reload()
         }
     }
@@ -1670,6 +1707,7 @@ class MainActivity : BaseActivity() {
         return if (looksLikeHost) {
             "https://$input"
         } else {
+            if (TabsRepository.activeGroup()?.incognito != true) SearchHistoryRepository.record(input)
             SettingsRepository.searchEngine().searchUrl(input)
         }
     }
@@ -1954,11 +1992,31 @@ class MainActivity : BaseActivity() {
     private var suggestionPopup: android.widget.PopupWindow? = null
     private var suggestionHolder: LinearLayout? = null
 
+    /** 11.0: one row of the address bar's list. [onLong] is set on rows the reader can delete. */
+    private class SuggestionRow(
+        val text: String,
+        val detail: String,
+        val onTap: () -> Unit,
+        val onLong: (() -> Unit)? = null
+    )
+
+    // Online suggestions are fetched on a background thread; a slow network never blocks typing.
+    private val suggestExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val fetchSuggestionsLater = Runnable { requestRemoteSuggestions(urlInput.text.toString().trim()) }
+    private var remoteQuery = ""
+    private var remoteResults: List<String> = emptyList()
+    // the answers of the last queries (engine + query), so a repeated query is shown at once
+    private val suggestCache = object : java.util.LinkedHashMap<String, List<String>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<String>>?): Boolean =
+            size > 40
+    }
+
     private fun setupSuggestions() {
         val holder = LinearLayout(this)
         holder.orientation = LinearLayout.VERTICAL
         holder.setBackgroundColor(ThemeManager.elevated())
         val scroll = android.widget.ScrollView(this)
+        scroll.isVerticalScrollBarEnabled = false
         scroll.addView(holder)
         val popup = android.widget.PopupWindow(
             scroll,
@@ -1983,58 +2041,216 @@ class MainActivity : BaseActivity() {
         urlInput.setOnFocusChangeListener { _, hasFocus ->
             if (hasFocus) {
                 urlInput.postDelayed({ showKeyboard(urlInput) }, 120L)
+                showSuggestions(urlInput.text.toString())
             } else {
                 hideSuggestions()
             }
         }
     }
 
+    /** Called on every change of the address text while the bar has focus. */
     private fun showSuggestions(query: String) {
+        if (suggestionHolder == null || suggestionPopup == null) return
+        if (!urlInput.hasFocus()) {
+            hideSuggestions()
+            return
+        }
+        val q = query.trim()
+        mainHandler.removeCallbacks(fetchSuggestionsLater)
+        if (q.isNotEmpty() && SettingsRepository.remoteSuggestions) {
+            mainHandler.postDelayed(fetchSuggestionsLater, 180L)
+        }
+        renderSuggestions(q)
+    }
+
+    /** Builds the list for [q]: recent searches, online suggestions, history, bookmarks. */
+    private fun renderSuggestions(q: String) {
         val holder = suggestionHolder ?: return
         val popup = suggestionPopup ?: return
-        if (!urlInput.hasFocus() || query.trim().length < 1) {
-            hideSuggestions()
-            return
-        }
-        holder.removeAllViews()
-        val values = ArrayList<String>()
-        HistoryRepository.suggestions(query, 5).forEach { url ->
-            if (!values.contains(url)) values.add(url)
-        }
-        BookmarksRepository.search(query).take(4).forEach { bookmark ->
-            if (!values.contains(bookmark.url)) values.add(bookmark.url)
-        }
-        if (values.isEmpty()) {
-            hideSuggestions()
-            return
-        }
-        values.forEach { url ->
-            val row = TextView(this)
-            row.text = url
-            row.textSize = 13f
-            row.maxLines = 1
-            row.ellipsize = android.text.TextUtils.TruncateAt.END
-            row.setPadding(Ui.dp(this, 14f), Ui.dp(this, 10f), Ui.dp(this, 14f), Ui.dp(this, 10f))
-            row.setTextColor(ThemeManager.text())
-            row.setOnClickListener {
-                urlInput.setText(url)
-                urlInput.setSelection(url.length)
-                hideSuggestions()
-                navigateToInput()
-            }
-            holder.addView(row)
-        }
         val anchor = findViewById<View>(R.id.addressPill)
+        if (anchor.width <= 0) return
+        val sections = ArrayList<Pair<String, List<SuggestionRow>>>()
+        val seen = HashSet<String>()
+
+        val searches = SearchHistoryRepository.matching(q, 4).filter { seen.add(it.lowercase()) }
+        if (searches.isNotEmpty()) {
+            sections.add(
+                "Recent searches" to searches.map { query ->
+                    SuggestionRow(
+                        text = query,
+                        detail = "",
+                        onTap = { openSuggestion(query) },
+                        onLong = {
+                            SearchHistoryRepository.delete(query)
+                            renderSuggestions(urlInput.text.toString().trim())
+                        }
+                    )
+                }
+            )
+        }
+
+        if (q.isNotEmpty() && remoteQuery == q) {
+            val online = remoteResults.filter { seen.add(it.lowercase()) }.take(8)
+            if (online.isNotEmpty()) {
+                sections.add("Suggestions" to online.map { text ->
+                    SuggestionRow(text = text, detail = "", onTap = { openSuggestion(text) })
+                })
+            }
+        }
+
+        val history = HistoryRepository.search(q, 60)
+            .filter { seen.add(it.url) }
+            .take(if (q.isEmpty()) 3 else 5)
+        if (history.isNotEmpty()) {
+            sections.add("History" to history.map { entry ->
+                SuggestionRow(
+                    text = entry.title.ifBlank { Ui.shortUrl(entry.url) },
+                    detail = Ui.shortUrl(entry.url),
+                    onTap = { openSuggestion(entry.url) }
+                )
+            })
+        }
+
+        if (q.isNotEmpty()) {
+            val marks = BookmarksRepository.search(q)
+                .filter { seen.add(it.url) }
+                .take(3)
+            if (marks.isNotEmpty()) {
+                sections.add("Bookmarks" to marks.map { mark ->
+                    SuggestionRow(
+                        text = mark.title.ifBlank { Ui.shortUrl(mark.url) },
+                        detail = Ui.shortUrl(mark.url),
+                        onTap = { openSuggestion(mark.url) }
+                    )
+                })
+            }
+        }
+
+        if (sections.isEmpty()) {
+            hideSuggestions()
+            return
+        }
+
+        holder.removeAllViews()
+        sections.forEach { (title, rows) ->
+            holder.addView(suggestionHeader(title))
+            rows.forEach { row -> holder.addView(suggestionView(row, q)) }
+        }
+
+        // the list is as tall as its rows, and never taller than 60 % of the screen
+        val width = anchor.width
+        holder.measure(
+            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
+        val height = minOf(holder.measuredHeight, (resources.displayMetrics.heightPixels * 0.6f).toInt())
         try {
-            if (anchor.width <= 0) return
-            popup.width = anchor.width
-            if (!popup.isShowing) popup.showAsDropDown(anchor, 0, Ui.dp(this, 4f))
+            if (popup.isShowing) {
+                popup.update(anchor, 0, Ui.dp(this, 4f), width, height)
+            } else {
+                popup.width = width
+                popup.height = height
+                popup.showAsDropDown(anchor, 0, Ui.dp(this, 4f))
+            }
         } catch (t: Throwable) {
             // A popup failure must never block typing
         }
     }
 
+    private fun suggestionHeader(title: String): View = TextView(this).apply {
+        text = title.uppercase()
+        textSize = 10f
+        letterSpacing = 0.12f
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+        setTextColor(ThemeManager.accentColor())
+        setPadding(Ui.dp(this@MainActivity, 14f), Ui.dp(this@MainActivity, 10f), Ui.dp(this@MainActivity, 14f), Ui.dp(this@MainActivity, 2f))
+    }
+
+    private fun suggestionView(row: SuggestionRow, q: String): View {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(Ui.dp(this@MainActivity, 14f), Ui.dp(this@MainActivity, 8f), Ui.dp(this@MainActivity, 14f), Ui.dp(this@MainActivity, 8f))
+            isClickable = true
+            setBackgroundResource(android.R.drawable.list_selector_background)
+        }
+        val main = TextView(this).apply {
+            text = highlightMatch(row.text, q)
+            textSize = 14f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setTextColor(ThemeManager.text())
+        }
+        container.addView(main)
+        if (row.detail.isNotBlank()) {
+            val detail = TextView(this).apply {
+                text = row.detail
+                textSize = 11f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setTextColor(ThemeManager.muted())
+            }
+            container.addView(detail)
+        }
+        container.setOnClickListener { row.onTap() }
+        row.onLong?.let { onLong ->
+            container.setOnLongClickListener {
+                onLong()
+                true
+            }
+        }
+        return container
+    }
+
+    /** The part of [text] that matches [query] is bold. */
+    private fun highlightMatch(text: String, query: String): CharSequence {
+        if (query.isEmpty()) return text
+        val at = text.indexOf(query, ignoreCase = true)
+        if (at < 0) return text
+        return android.text.SpannableString(text).apply {
+            setSpan(
+                android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
+                at,
+                at + query.length,
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+        }
+    }
+
+    /** Puts the chosen text in the address bar and goes there (a search or an address). */
+    private fun openSuggestion(text: String) {
+        urlInput.setText(text)
+        urlInput.setSelection(text.length)
+        hideSuggestions()
+        navigateToInput()
+    }
+
+    private fun requestRemoteSuggestions(q: String) {
+        if (q.isEmpty() || !SettingsRepository.remoteSuggestions || !urlInput.hasFocus()) return
+        val engine = SettingsRepository.searchEngine().id
+        val key = engine + "|" + q.lowercase()
+        val cached = suggestCache[key]
+        if (cached != null) {
+            remoteQuery = q
+            remoteResults = cached
+            renderSuggestions(q)
+            return
+        }
+        suggestExecutor.execute {
+            val result = SearchSuggest.fetch(engine, q)
+            mainHandler.post {
+                suggestCache[key] = result
+                // only an answer for what is still typed is shown
+                if (urlInput.hasFocus() && urlInput.text.toString().trim() == q) {
+                    remoteQuery = q
+                    remoteResults = result
+                    renderSuggestions(q)
+                }
+            }
+        }
+    }
+
     private fun hideSuggestions() {
+        mainHandler.removeCallbacks(fetchSuggestionsLater)
         try {
             if (suggestionPopup?.isShowing == true) suggestionPopup?.dismiss()
         } catch (t: Throwable) {
@@ -2373,12 +2589,23 @@ class MainActivity : BaseActivity() {
             if (!Blocker.isAdDestination(clean)) lastSafeUrl[tabId] = clean
             applyZoom(view, clean)
             injectForPage(view, clean, "end")
-            // 7.10: keep the reader's place across a reload or an app restart
+            // 7.10 / 11.0: the reader's place comes back after a reload or an app restart.
+            // Any other page (a link, a next-page button, a typed address) starts at the top,
+            // and no scroll lock carries over to it.
             if (clean.startsWith("http")) {
                 view.evaluateJavascript(ScrollMemory.SCRIPT, null)
-                ScrollMemory.savedY(applicationContext, url)?.let { y ->
-                    view.evaluateJavascript(ScrollMemory.restoreCall(y), null)
+                if (restoreOnNextLoad.remove(tabId)) {
+                    ScrollMemory.savedY(applicationContext, url)?.let { y ->
+                        view.evaluateJavascript(ScrollMemory.restoreCall(y), null)
+                    }
+                } else {
+                    ScrollMemory.save(applicationContext, url, 0)
+                    view.evaluateJavascript(ScrollMemory.lockCall(false), null)
                 }
+            }
+            // 11.0: infinite feeds are read in pages of 20 (a page without a feed is left alone)
+            if (clean.startsWith("http") && SettingsRepository.feedPaging) {
+                view.evaluateJavascript(FeedPager.enableScript(), null)
             }
             // 7.0: a pinned tab starts its keep-alive as soon as it has a document,
             // even while another tab is the one on screen.

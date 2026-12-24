@@ -86,6 +86,9 @@ object ScrollMemory {
   var restoring = false;
   var sendTimer = 0;
   var lastSent = -1;
+  // 11.0: counts the page changes, so a put-back that is still running gives up at once
+  var generation = 0;
+  var tapAt = 0;
 
   function post(obj) {
     try {
@@ -114,6 +117,41 @@ object ScrollMemory {
     if (document.visibilityState === 'hidden') { save(); }
   });
 
+  // ------------------------------------------------------------ new page
+  // A page that moves to another address inside the same document (a next-page button in a
+  // web app or a single-page site) starts at the top, like a new page does. Only a page
+  // change that follows the reader's own tap or back/forward counts: an infinite-scroll
+  // site that rewrites its address while the reader scrolls does not move the page.
+  document.addEventListener('click', function () { tapAt = Date.now(); }, true);
+  document.addEventListener('touchend', function () { tapAt = Date.now(); }, true);
+  var lastPath = location.pathname;
+  function pageChanged(byReader) {
+    var path = location.pathname;
+    if (path === lastPath) { return; }
+    lastPath = path;
+    if (!byReader && Date.now() - tapAt > 1500) { return; }
+    generation++;
+    restoring = false;
+    locked = false;
+    lastSent = -1;
+    try { window.scrollTo({ top: 0, left: 0, behavior: 'instant' }); } catch (e) { window.scrollTo(0, 0); }
+    lastY = lastGoodY = 0;
+    save();
+  }
+  var pushStateOrig = history.pushState;
+  var replaceStateOrig = history.replaceState;
+  history.pushState = function () {
+    var result = pushStateOrig.apply(this, arguments);
+    pageChanged(false);
+    return result;
+  };
+  history.replaceState = function () {
+    var result = replaceStateOrig.apply(this, arguments);
+    pageChanged(false);
+    return result;
+  };
+  window.addEventListener('popstate', function () { pageChanged(true); });
+
   // ------------------------------------------------------------ put back
   // Called by the app with the saved position. Keeps trying while the page loads
   // its content, for up to 30 seconds. Stops at once if the reader touches the page.
@@ -123,6 +161,7 @@ object ScrollMemory {
     restoring = true;
     var started = Date.now();
     var userMoved = false;
+    var myGeneration = generation;
     var events = ['touchstart', 'wheel', 'keydown', 'mousedown'];
     function userTouched() { userMoved = true; }
     for (var i = 0; i < events.length; i++) {
@@ -136,7 +175,7 @@ object ScrollMemory {
       if (ok || userMoved) { lastSent = -1; save(); }
     }
     function tick() {
-      if (userMoved) { finish(false); return; }
+      if (userMoved || myGeneration !== generation) { finish(false); return; }
       window.scrollTo({ top: target, left: 0, behavior: 'instant' });
       var now = window.pageYOffset || 0;
       if (Math.abs(now - target) <= 2) { finish(true); return; }

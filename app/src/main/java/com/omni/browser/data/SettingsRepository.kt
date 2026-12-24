@@ -30,7 +30,8 @@ object SettingsRepository {
     var homeShowSearch: Boolean = true
 
     // Tools
-    var remoteSuggestions: Boolean = false
+    var remoteSuggestions: Boolean = false  // typed text goes to the search engine only when switched on
+    var feedPaging: Boolean = false        // 11.0: infinite feeds shown 20 at a time, when switched on
     var autoTranslatePages: Boolean = false
     var translateTarget: String = "th"
     var bookmarkBarVisible: Boolean = false
@@ -60,6 +61,7 @@ object SettingsRepository {
             cosmeticFilterEnabled = o.optBoolean("cosmeticFilterEnabled", cosmeticFilterEnabled)
             desktopMode = o.optBoolean("desktopMode", desktopMode)
             capitalizeWords = o.optBoolean("capitalizeWords", capitalizeWords)
+            feedPaging = o.optBoolean("feedPaging", feedPaging)
             javascriptEnabled = o.optBoolean("javascriptEnabled", javascriptEnabled)
             thirdPartyCookies = o.optBoolean("thirdPartyCookies", thirdPartyCookies)
             autoBackup = o.optBoolean("autoBackup", autoBackup)
@@ -100,6 +102,7 @@ object SettingsRepository {
                 put("cosmeticFilterEnabled", cosmeticFilterEnabled)
                 put("desktopMode", desktopMode)
                 put("capitalizeWords", capitalizeWords)
+                put("feedPaging", feedPaging)
                 put("javascriptEnabled", javascriptEnabled)
                 put("thirdPartyCookies", thirdPartyCookies)
                 put("autoBackup", autoBackup)

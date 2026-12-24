@@ -765,6 +765,174 @@ new Promise((resolve) => {
       meta.getAttribute('data-omni-orig'));
   })();
 }).then(() => {
+  // 11.0: infinite feeds are read in pages of 20, and a new page starts at the top
+  return (async () => {
+    const FEED_KT = path.join(ROOT, 'app/src/main/java/com/omni/browser/browser/FeedPager.kt');
+    const feedScript = rawString(FEED_KT, 'val SCRIPT: String =') + ';window.__omniFeedPager.set(true);';
+    const articleHtml = (ids) => ids.map((i) =>
+      '<article class="post" id="p' + i + '">Post number ' + i + ' with enough words to read as a real feed item</article>').join('');
+    const pageWith = (inner, url) => new JSDOM('<!doctype html><html><body><main><div id="feed">' + inner +
+      '</div></main></body></html>', { url: url || 'https://feed.example/', runScripts: 'outside-only', pretendToBeVisual: true });
+    const range = (from, to) => Array.from({ length: to - from + 1 }, (_, k) => from + k);
+    const visibleIds = (w) => Array.from(w.document.querySelectorAll('#feed > article'))
+      .filter((a) => !a.classList.contains('omni-feed-hidden')).map((a) => a.id);
+    const bar = (w) => w.document.getElementById('omni-feed-pager');
+    const press = (w, action) => {
+      const button = bar(w).querySelector('button[data-page="' + action + '"]');
+      button.click();
+    };
+
+    console.log('11.0: an infinite feed shows 20 items a page, with page numbers');
+    {
+      const dom = pageWith(articleHtml(range(0, 54)));
+      const w = dom.window;
+      w.scrollTo = () => {};
+      w.eval(feedScript);
+      check('the first page shows 20 of 55 items', visibleIds(w).length === 20, visibleIds(w).length);
+      check('the first page shows items 0 to 19', visibleIds(w)[0] === 'p0' && visibleIds(w)[19] === 'p19');
+      check('the page bar is drawn after the last shown item',
+        !!bar(w) && bar(w).previousElementSibling && bar(w).previousElementSibling.id === 'p19');
+      check('the bar counts the pages (1, 2, 3)',
+        !!bar(w).querySelector('button[data-page="3"]') && !!bar(w).querySelector('button[data-page="2"]'));
+      check('the bar says which items are shown', bar(w).textContent.indexOf('Items 1\u201320 of 55') >= 0,
+        bar(w).textContent);
+      press(w, '2');
+      check('page 2 shows items 20 to 39', visibleIds(w).length === 20 && visibleIds(w)[0] === 'p20' &&
+        visibleIds(w)[19] === 'p39', visibleIds(w).join(','));
+      check('page 2 is marked as the current page', bar(w).querySelector('button[aria-current="page"]').textContent === '2');
+      press(w, 'next');
+      check('next goes to page 3, with the last 15 items', visibleIds(w).length === 15 && visibleIds(w)[0] === 'p40',
+        visibleIds(w).length);
+      press(w, 'prev');
+      check('previous goes back to page 2', visibleIds(w)[0] === 'p20');
+      check('items outside the page are hidden, not removed',
+        w.document.querySelectorAll('#feed > article').length === 55);
+    }
+
+    console.log('11.0: a feed of 20 or fewer items has no page bar');
+    {
+      const dom = pageWith(articleHtml(range(0, 19)));
+      const w = dom.window;
+      w.eval(feedScript);
+      check('20 items: no bar, all shown', !bar(w) && visibleIds(w).length === 20);
+    }
+
+    console.log('11.0: a Reddit-style feed (known post elements) is paged too');
+    {
+      const posts = range(0, 24).map((i) => '<shreddit-post id="r' + i + '">' +
+        'A reddit post number ' + i + ' with a title and some words in it</shreddit-post>').join('');
+      const dom = new JSDOM('<!doctype html><html><body><main><shreddit-feed>' + posts +
+        '</shreddit-feed></main></body></html>', { url: 'https://www.reddit.example/r/x/', runScripts: 'outside-only', pretendToBeVisual: true });
+      const w = dom.window;
+      w.scrollTo = () => {};
+      w.eval(feedScript);
+      const shown = Array.from(w.document.querySelectorAll('shreddit-post'))
+        .filter((p) => !p.classList.contains('omni-feed-hidden'));
+      check('a Reddit feed shows 20 of 25 posts', shown.length === 20, shown.length);
+      check('the bar is there for the 2 pages', !!bar(w) && !!bar(w).querySelector('button[data-page="2"]'));
+    }
+
+    console.log('11.0: a novel or article (paragraphs of prose) is never paged');
+    {
+      const para = (i) => '<p>Chapter paragraph ' + i + ' is a long line of ordinary prose that goes on without any links in it.</p>';
+      const dom = new JSDOM('<!doctype html><html><body><main><div id="reader"><div class="chapter">' +
+        range(0, 29).map(para).join('') + '</div></main></body></html>', { url: 'https://novel.example/c/1', runScripts: 'outside-only', pretendToBeVisual: true });
+      const w = dom.window;
+      w.scrollTo = () => {};
+      w.eval(feedScript);
+      check('thirty paragraphs of prose: nothing hidden, no bar', w.document.querySelectorAll('.omni-feed-hidden').length === 0 && !bar(w));
+    }
+
+    console.log('11.0: a list of link cards is paged');
+    {
+      const cards = range(0, 24).map((i) => '<div class="card"><a href="/post/' + i + '">Card title ' + i +
+        '</a><p>Short summary text for card number ' + i + ' here.</p></div>').join('');
+      const dom = new JSDOM('<!doctype html><html><body><main><div id="list">' + cards + '</div></main></body></html>',
+        { url: 'https://blog.example/', runScripts: 'outside-only', pretendToBeVisual: true });
+      const w = dom.window;
+      w.scrollTo = () => {};
+      w.eval(feedScript);
+      check('25 link cards: 5 hidden, bar shown', w.document.querySelectorAll('.omni-feed-hidden').length === 5 && !!bar(w));
+    }
+
+    console.log('11.0: a page of links and short text is not a feed');
+    {
+      const links = range(0, 11).map((i) => '<a href="/x' + i + '">Home</a>').join('');
+      const dom = new JSDOM('<!doctype html><html><body><div id="nav">' + links + '</div></body></html>',
+        { url: 'https://site.example/', runScripts: 'outside-only', pretendToBeVisual: true });
+      const w = dom.window;
+      w.eval(feedScript);
+      check('a short link list is left alone', !bar(w) && w.document.querySelectorAll('.omni-feed-hidden').length === 0);
+    }
+
+    console.log('11.0: turning the pager off shows every item again');
+    {
+      const dom = pageWith(articleHtml(range(0, 54)));
+      const w = dom.window;
+      w.scrollTo = () => {};
+      w.eval(feedScript);
+      w.__omniFeedPager.set(false);
+      check('every item is shown again', w.document.querySelectorAll('.omni-feed-hidden').length === 0);
+      check('the bar is gone', !bar(w));
+      w.__omniFeedPager.set(true);
+      check('turning it back on pages the feed again', visibleIds(w).length === 20);
+    }
+
+    console.log('11.0: asking for a page that is not loaded yet loads it through the site');
+    {
+      const dom = pageWith(articleHtml(range(0, 24)));
+      const w = dom.window;
+      let scrolls = 0;
+      w.scrollTo = () => {
+        scrolls++;
+        if (scrolls === 1) {
+          // the site's own loader answers the scroll with the next batch, after a moment
+          setTimeout(() => {
+            w.document.getElementById('feed').insertAdjacentHTML('beforeend', articleHtml(range(25, 44)));
+          }, 40);
+        }
+      };
+      w.eval(feedScript);
+      check('25 items: the bar shows two pages', !!bar(w) && !!bar(w).querySelector('button[data-page="2"]'));
+      press(w, '2');
+      check('page 2 shows the last 5 loaded items', visibleIds(w).length === 5 && visibleIds(w)[0] === 'p20',
+        visibleIds(w).join(','));
+      press(w, 'next');
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      check('next asks the site for more and then shows page 3 (items 41 to 45)',
+        scrolls >= 1 && visibleIds(w).length === 5 && visibleIds(w)[0] === 'p40', visibleIds(w).join(','));
+      check('the bar counts the new pages', !!bar(w).querySelector('button[data-page="3"]'));
+    }
+
+    console.log('11.0: a new page starts at the top, a reader\u2019s own page change scrolls up');
+    {
+      const dom = new JSDOM('<!doctype html><html><head></head><body><main>x</main></body></html>',
+        { url: 'https://site.example/g/1/', runScripts: 'outside-only', pretendToBeVisual: true });
+      const w = dom.window;
+      const scrolls = [];
+      w.scrollTo = (a) => { scrolls.push(a); };
+      Object.defineProperty(w, 'pageYOffset', { value: 900, writable: true, configurable: true });
+      const SCROLL_KT = path.join(ROOT, 'app/src/main/java/com/omni/browser/browser/ScrollMemory.kt');
+      w.eval(rawString(SCROLL_KT, 'val SCRIPT: String ='));
+      w.document.dispatchEvent(new w.Event('click'));
+      w.history.pushState({}, '', '/g/2/');
+      check('a link to another page starts at the top', scrolls.length >= 1 &&
+        (scrolls[scrolls.length - 1].top === 0 || scrolls[scrolls.length - 1] === 0), JSON.stringify(scrolls));
+      const before = scrolls.length;
+      w.history.pushState({}, '', '/g/2/?page=2');
+      check('a query-only change (an infinite feed rewriting its address) does not move the page',
+        scrolls.length === before);
+      const quiet = new JSDOM('<!doctype html><html><body>x</body></html>',
+        { url: 'https://site.example/feed/', runScripts: 'outside-only', pretendToBeVisual: true }).window;
+      const quietCalls = [];
+      quiet.scrollTo = (a) => quietCalls.push(a);
+      quiet.eval(rawString(SCROLL_KT, 'val SCRIPT: String ='));
+      quiet.history.pushState({}, '', '/feed/page/2/');
+      check('a page change the reader did not make (no tap) does not move the page', quietCalls.length === 0,
+        JSON.stringify(quietCalls));
+    }
+  })();
+}).then(() => {
   console.log('');
   console.log((failures === 0 ? 'ALL ' + checks + ' CHECKS PASSED' : failures + ' of ' + checks + ' CHECKS FAILED'));
   process.exit(failures === 0 ? 0 : 1);

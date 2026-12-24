@@ -519,6 +519,7 @@ object Panels {
                                     "Clear"
                                 ) {
                                     HistoryRepository.clear()
+                                    com.omni.browser.data.SearchHistoryRepository.clear()
                                     render()
                                 }
                             },
