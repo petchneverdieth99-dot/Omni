@@ -1,4 +1,4 @@
-# Omni Browser 9.0
+# Omni Browser 10.0
 
 A small, private Android browser built around three ideas:
 

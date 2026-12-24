@@ -1,3 +1,44 @@
+# Omni Browser 10.0 — one long-press menu, a preview that names its page, a quieter context menu
+
+versionCode **24**, versionName **10.0**, same key, installs over 9.0.
+
+## What is fixed
+
+- **One long-press menu per press.** The touch timer and the WebView's own long-click both asked for the
+  menu, so a press could open two. Now the first request for a touch wins and the second is ignored.
+- **The page's own context menu no longer reports the element.** It only stops the native menu over links,
+  pictures and videos. The app asks the page what is under the finger, so the header and rows always agree.
+- **A video with no plain address gets the video menu.** Before, a video whose source is a `blob:` address
+  showed the page menu.
+- **The link preview names its page.** The header shows the page title and the page's own address, not only
+  the host name. Before, it showed the host until the page had loaded and gave no address line.
+- **A next-page link checks the live address.** The same-site test uses the address the tab shows now, not
+  the one saved when the tab last finished loading.
+- Removed an unused variable from the long-press header.
+
+## Carried over from 9.0 (unchanged)
+
+Tabs outside a group sit in the top row; next pages on the same site stay in the tab; the long-press header
+names the pressed element; the switcher has four columns, each card half the 8.0 size; "Capitalize every word"
+in the right sidebar.
+
+## Not included
+
+- **Text inside pictures.** Capitalising words in an image needs text recognition (OCR) and a way to draw the
+  result over the picture. That is not in 10.0.
+
+## Not yet verified on a device
+
+- The top-row tab layout and its drag, the four-column switcher, and the long-press header and preview.
+- That WTR-LAB's "My Library" is a new-window request, which is the path the same-site rule covers.
+
+## Tests
+
+Page-script suite: **118 checks**, all passing. The long-press test now checks that the page's menu is
+suppressed over links, pictures and videos and that the page reports nothing.
+
+---
+
 # Omni Browser 9.0 — tabs in the top row, next pages stay in the tab, honest long-press, four-up switcher
 
 versionCode **23**, versionName **9.0**, same key, installs over 8.0.
