@@ -1,6 +1,6 @@
-# Omni Browser 14.0 — square tabs, folder groups, tab menu, group naming, blank-page fix
+# Omni Browser 14.1 — square tabs, folder groups, tab menu, group naming, pinch freeze, blank-page fix
 
-versionCode **28**, versionName **14.0**, same key, installs over 13.0.
+versionCode **29**, versionName **14.1**, same key, installs over 13.0 and 14.0.
 
 ## What is new
 
@@ -20,15 +20,14 @@ versionCode **28**, versionName **14.0**, same key, installs over 13.0.
   If it is still blank, the tab says so. Reload with an empty tab now loads the page instead of doing nothing.
 - **Keyboard in dialogs.** The name panel and the input dialogs no longer open the keyboard when they
   appear. It opens only when you tap the field.
+- **Pinch freeze.** Pinch-zoom a page to inspect it and the page holds still: a finger can no longer scroll
+  it, and a scroll the page makes on its own is put back. You can still pan the zoomed view. Zoom back to
+  the page's normal size and it scrolls again. Toolbar zoom and text size do not trigger it.
 - **About line** shows the real version.
 
 Also in this version, from 13.0: word lookup (long-press a word for a draggable search sheet), the
 file-manager bookmark manager, one zoom control with whole-page and text-only modes, Extensions removed,
 and the "Element rules" sidebar row removed.
-
-## Not in this version
-
-- **Pinch-zoom lock (item 6).** Not shipped yet. The exact behaviour needs to be confirmed before it is built.
 
 ## Not yet verified on a device
 
@@ -36,6 +35,8 @@ and the "Element rules" sidebar row removed.
 - The folder shape of groups on different themes and text sizes.
 - The blank-page retry: whether it catches the real cases, and whether it ever reloads a page that was fine.
 - The group name panel and the empty-name tab count across all creation paths.
+- The pinch freeze: that a pinch sets and clears it at the right scale, that the zoomed view still pans,
+  and that the page holds still on sites that scroll themselves.
 
 # Omni Browser 13.0 — word lookup, file-manager bookmarks, zoom in one control, Extensions removed
 

@@ -63,6 +63,8 @@ import com.omni.browser.browser.KeepAliveScript
 import com.omni.browser.browser.PageGuard
 import com.omni.browser.browser.ScrollMemory
 import com.omni.browser.browser.PageZoom
+import com.omni.browser.browser.PinchFreeze
+import com.omni.browser.browser.PinchWebView
 import com.omni.browser.browser.ContextScript
 import com.omni.browser.browser.FeedPager
 import com.omni.browser.browser.RuleScript
@@ -2494,8 +2496,10 @@ class MainActivity : BaseActivity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun createTabWebView(tab: com.omni.browser.data.BrowserTab, loadNow: Boolean): WebView {
-        val view = WebView(this)
+        val view = PinchWebView(this)
         view.tag = tab.id
+        // 14.0: a pinch that leaves the page zoomed in freezes the page until it is zoomed back
+        view.onZoomedInChanged = { on -> view.evaluateJavascript(PinchFreeze.callScript(on), null) }
         view.layoutParams = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
@@ -2685,6 +2689,8 @@ class MainActivity : BaseActivity() {
             super.onPageStarted(view, url, favicon)
             // 7.10: a new page is never locked
             (view.tag as? String)?.let { lockedTabs.remove(it) }
+            // 14.0: a new page is not frozen, whatever the last one was
+            (view as? PinchWebView)?.resetForNewPage()
             // 12.0: the video list belongs to this page only
             (view.tag as? String)?.let { MediaSniffer.pageStarted(it, url) }
             // 12.0: a pending restore only belongs to the address it was asked for
@@ -2764,6 +2770,8 @@ class MainActivity : BaseActivity() {
 
         override fun onPageFinished(view: WebView, url: String) {
             super.onPageFinished(view, url)
+            // 14.0: the page's opening scale; a pinch above it counts as zoomed in
+            (view as? PinchWebView)?.markBaseScale()
             val tabId = view.tag as? String ?: return
             val clean = normalizeUrl(url)
             // 6.0: the blank page used by "go home" belongs to the start page
