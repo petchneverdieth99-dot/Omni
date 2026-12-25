@@ -137,7 +137,7 @@ jobs:
           unzip -p "$APK" classes.dex > /tmp/classes.dex
           : > /tmp/keep.txt
           MISSING=""
-          for name in OmniApp MainActivity BaseActivity HomePageView TabStripView TabsActivity BookmarksActivity SettingsActivity FiltersActivity ExtensionsActivity; do
+          for name in OmniApp MainActivity BaseActivity HomePageView TabStripView TabsActivity BookmarksActivity SettingsActivity FiltersActivity; do
             if grep -a -q "com/omni/browser.*$name" /tmp/classes.dex; then
               echo "ok       $name" >> /tmp/keep.txt
             else

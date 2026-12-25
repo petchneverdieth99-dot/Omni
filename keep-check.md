@@ -10,6 +10,5 @@ ok       TabsActivity
 ok       BookmarksActivity
 ok       SettingsActivity
 ok       FiltersActivity
-MISSING  ExtensionsActivity
 ok       assets/filters/omni-base.txt
 ```

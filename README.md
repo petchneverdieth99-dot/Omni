@@ -26,9 +26,9 @@ Package `com.omni.browser` · minSdk 26 · targetSdk 35 · Kotlin + WebView.
 
 - **Ads:** the adult pop-under chain (`wantboobs.com`, `hornystudents.com`, and the
   `click_id=pop…` tag) is refused on navigation and stopped on taps. No trash tabs.
-- **YouTube:** the built-in blocklist is removed. The app installs the **YTBlock** extension
-  once on first launch (Chrome Web Store id `nedcanggplmbbgmlpcjiafgjcpdimpea`).
-- **Zoom:** Chrome-style. Zoom changes the layout width, so columns re-flow as they do in Chrome.
+- **YouTube:** no built-in blocker. The Extensions system (including the YTBlock extension) was removed in 13.0.
+- **Zoom:** one toolbar control with two modes: whole page (scales the page layout) and text only
+  (scales just the text size). Each site keeps its level for each mode.
 - **Switcher:** tabs and tab groups are bigger, phone-shaped cards (2 columns on a phone,
   3 at 600 dp and wider).
 - **Tab strip:** Chrome-style drag. Neighbours slide, and the tab settles before the order is saved.
@@ -307,15 +307,14 @@ Package `com.omni.browser` · minSdk 26 · targetSdk 35 · Kotlin + WebView.
 | `TabStripView` | Horizontal tabs and group chips |
 | `PreviewSheet` | Bottom-sheet page preview |
 | `Panels` | Bookmarks, history, downloads, notes, translate, share/QR, video, zoom, install-app and homepage theme sheets |
-| `BookmarksActivity` | Full-tab bookmark manager with folders and search |
+| `BookmarksActivity` | File-manager style bookmark screen: list or grid, path bar, copy/cut/paste, multi-select, find, sort |
 | `TabsActivity` | Grid of tabs and groups |
 | `TabsRepository` | Tabs, groups, pinning, ordering |
-| `StoreActivity` | In-app Chrome Web Store |
-| `CrxInstaller` | Store link → CRX → unpacked extension |
+| `WordLookupSheet` | Draggable sheet with search results for a long-pressed word |
 | `KeepAliveScript` | Keeps a pinned tab's page running |
 | `PageGuard` | Skip-link hiding, overlay scrub, scroll-jump guard |
 | `RulesActivity` / `RuleEditorActivity` | Review and hand-edit the rules the editor produces |
-| `ExtensionsActivity`, `FiltersActivity`, `SettingsActivity` | Extensions, filter lists, app settings |
+| `FiltersActivity`, `SettingsActivity` | Filter lists, app settings |
 
 ## 3. How a rule is stored
 
