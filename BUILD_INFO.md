@@ -1,8 +1,8 @@
 # Omni APK build info
 
-- commit: `4a811d27bd1a7df446d452dbe6f2a03f21edc433`
-- run: #77
-- built: Thu Dec 24 11:22:19 UTC 2026
+- commit: `54bd1c7d7fce9dcd0dfcea3712b8573e2895b283`
+- run: #78
+- built: Fri Dec 25 00:06:45 UTC 2026
 - apk size: 1.8M
 
 ## Signature
@@ -28,7 +28,7 @@ V2 Signer: public key MD5 digest: 4a09eba056c054415a91c3b6530f69c9
 ```
 ## Package
 ```
-package: name='com.omni.browser' versionCode='26' versionName='12.0' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
+package: name='com.omni.browser' versionCode='27' versionName='13.0' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
 minSdkVersion:'26'
 targetSdkVersion:'35'
 uses-permission: name='android.permission.INTERNET'
@@ -48,9 +48,9 @@ Archive:  app/build/outputs/apk/release/app-release.apk
 ---------  ---------- -----   ----
        56  1981-01-01 01:01   META-INF/com/android/build/gradle/app-metadata.properties
       120  1981-01-01 01:01   META-INF/version-control-info.textproto
-     1966  1981-01-01 01:01   assets/dexopt/baseline.prof
-      268  1981-01-01 01:01   assets/dexopt/baseline.profm
-  1967108  1981-01-01 01:01   classes.dex
+     1728  1981-01-01 01:01   assets/dexopt/baseline.prof
+      265  1981-01-01 01:01   assets/dexopt/baseline.profm
+  1949428  1981-01-01 01:01   classes.dex
      7792  1981-01-01 01:01   assets/filters/omni-base.txt
       928  1981-01-01 01:01   kotlin/annotation/annotation.kotlin_builtins
      3685  1981-01-01 01:01   kotlin/collections/collections.kotlin_builtins
@@ -59,7 +59,7 @@ Archive:  app/build/outputs/apk/release/app-release.apk
     18661  1981-01-01 01:01   kotlin/kotlin.kotlin_builtins
      3399  1981-01-01 01:01   kotlin/ranges/ranges.kotlin_builtins
      2426  1981-01-01 01:01   kotlin/reflect/reflect.kotlin_builtins
-     9480  1981-01-01 01:01   AndroidManifest.xml
+     8976  1981-01-01 01:01   AndroidManifest.xml
       744  1981-01-01 01:01   res/-1.xml
      2180  1981-01-01 01:01   res/-4.xml
       352  1981-01-01 01:01   res/-5.xml
