@@ -75,11 +75,6 @@
 
             <TextView
                 style="@style/DrawerRow"
-                android:id="@+id/btnTextSize"
-                android:text="🔠   Text size  (50% – 500%)" />
-
-            <TextView
-                style="@style/DrawerRow"
                 android:id="@+id/btnPinPanel"
                 android:text="📌   Pin this page to a web panel" />
 

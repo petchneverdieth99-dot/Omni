@@ -22,6 +22,7 @@ object UiPrefs {
     )
 
     private val sortModes = HashMap<String, String>()
+    private var gridOn = false
     private var loaded = false
 
     fun load() {
@@ -31,6 +32,7 @@ object UiPrefs {
         if (raw.isBlank()) return
         try {
             val root = JSONObject(raw)
+            gridOn = root.optBoolean("grid", false)
             val sorts = root.optJSONObject("sort") ?: JSONObject()
             val keys = sorts.keys()
             while (keys.hasNext()) {
@@ -45,15 +47,29 @@ object UiPrefs {
 
     fun reload() {
         sortModes.clear()
+        gridOn = false
         loaded = false
         load()
     }
+
+    /** The bookmark manager shows a grid (true) or a list (false). */
+    var gridView: Boolean
+        get() {
+            load()
+            return gridOn
+        }
+        set(value) {
+            load()
+            gridOn = value
+            save()
+        }
 
     fun save() {
         val root = JSONObject()
         val sorts = JSONObject()
         sortModes.forEach { (key, value) -> sorts.put(key, value) }
         root.put("sort", sorts)
+        root.put("grid", gridOn)
         Store.write(FILE, root.toString(2))
     }
 

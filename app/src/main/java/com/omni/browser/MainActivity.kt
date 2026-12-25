@@ -56,15 +56,12 @@ import com.omni.browser.browser.SearchSuggest
 import com.omni.browser.browser.SiteIdentity
 import com.omni.browser.browser.Blocker
 import com.omni.browser.browser.ScrollDiagnostics
-import com.omni.browser.browser.CrxInstaller
 import com.omni.browser.browser.KeepAliveScript
 import com.omni.browser.browser.PageGuard
 import com.omni.browser.browser.ScrollMemory
 import com.omni.browser.browser.PageZoom
 import com.omni.browser.browser.ContextScript
 import com.omni.browser.browser.FeedPager
-import com.omni.browser.browser.ExtensionsRepository
-import com.omni.browser.browser.YtBlockExtension
 import com.omni.browser.browser.RuleScript
 import com.omni.browser.browser.StealthScript
 import com.omni.browser.data.BackupManager
@@ -89,14 +86,10 @@ import com.omni.browser.ui.LivePreviewSheet
 import com.omni.browser.ui.FiltersActivity
 import com.omni.browser.ui.HomePageView
 import com.omni.browser.ui.Panels
-import com.omni.browser.ui.PreviewSheet
-import com.omni.browser.ui.RulesActivity
 import com.omni.browser.ui.SettingsActivity
 import com.omni.browser.ui.TabStripView
 import com.omni.browser.ui.WebPanelHost
-import com.omni.browser.ui.StoreActivity
 import com.omni.browser.ui.TabsActivity
-import com.omni.browser.util.Avatars
 import com.omni.browser.util.Favicons
 import com.omni.browser.util.MediaSaver
 import com.omni.browser.browser.MediaSniffer
@@ -170,6 +163,7 @@ class MainActivity : BaseActivity() {
      */
     private val popupPending = HashSet<String>()
     private var preview: LivePreviewSheet? = null
+    private var wordLookup: com.omni.browser.ui.WordLookupSheet? = null
     private lateinit var btnTranslate: TextView
     private lateinit var btnBack: TextView
     private lateinit var btnForward: TextView
@@ -223,7 +217,6 @@ class MainActivity : BaseActivity() {
     private var displayedTabId: String? = null
     private var seenRulesVersion = ChangeBus.rulesVersion
     private var seenFiltersVersion = ChangeBus.filtersVersion
-    private var seenExtensionsVersion = ChangeBus.extensionsVersion
 
     private val fileChooserLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -258,7 +251,6 @@ class MainActivity : BaseActivity() {
         TabsRepository.tabs.forEach { restoreOnNextLoad[it.id] = it.url }
         RulesRepository.load()
         BookmarksRepository.load()
-        ExtensionsRepository.load()
         HistoryRepository.load()
         ClosedTabsRepository.load()
         NotesRepository.load()
@@ -274,9 +266,6 @@ class MainActivity : BaseActivity() {
         Blocker.enabled = SettingsRepository.adBlockEnabled
         Blocker.cosmeticEnabled = SettingsRepository.cosmeticFilterEnabled
         desktopMode = SettingsRepository.desktopMode
-
-        // 8.0: YTBlock replaces the built-in YouTube blocklist; installed once.
-        ensureYtBlockInstalled()
 
         setContentView(R.layout.activity_main)
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
@@ -321,10 +310,8 @@ class MainActivity : BaseActivity() {
         }
         val rulesChanged = seenRulesVersion != ChangeBus.rulesVersion
         val filtersChanged = seenFiltersVersion != ChangeBus.filtersVersion
-        val extensionsChanged = seenExtensionsVersion != ChangeBus.extensionsVersion
         seenRulesVersion = ChangeBus.rulesVersion
         seenFiltersVersion = ChangeBus.filtersVersion
-        seenExtensionsVersion = ChangeBus.extensionsVersion
 
         val stale = webViews.keys.filter { TabsRepository.tab(it) == null }
         stale.forEach { id ->
@@ -345,7 +332,7 @@ class MainActivity : BaseActivity() {
             updateChrome()
         }
         homePage.refresh()
-        if (rulesChanged || filtersChanged || extensionsChanged) {
+        if (rulesChanged || filtersChanged) {
             // 6.2: re-inject instead of reloading. A reload to pick up a filter put
             // every open page back at the top, which felt like the browser yanking
             // the reader upwards out of nowhere.
@@ -576,15 +563,13 @@ class MainActivity : BaseActivity() {
             if (host.isBlank()) {
                 Ui.toast(this, "Open a website first")
             } else {
-                ZoomRepository.set(host, 100)
-                ZoomRepository.save()
-                currentWebView()?.let { view -> applyPageZoom(view, 100, announce = false) }
-                btnZoom.text = "100%"
+                ZoomRepository.setActive(host, 100)
+                currentWebView()?.let { view -> applyZoomNow(view, host) }
+                refreshZoomButton(host)
                 Ui.toast(this, "Zoom on " + host + " back to 100%")
             }
             true
         }
-        findViewById<TextView>(R.id.btnTextSize).setOnClickListener { showZoom() }
         findViewById<TextView>(R.id.btnPinPanel).setOnClickListener { pinCurrentToPanel() }
         btnTabs.setOnClickListener {
             // 6.0: the switcher shows a real preview, so grab the visible tab first
@@ -628,9 +613,10 @@ class MainActivity : BaseActivity() {
         // left drawer
         findViewById<TextView>(R.id.btnLeftClose).setOnClickListener { drawerLayout.closeDrawers() }
         // 5.0: one bookmark entry only, and it opens as a draggable bottom sheet
+        // 13.0: the bookmark manager is the file-manager screen (the same one the home page opens)
         findViewById<TextView>(R.id.btnLeftManager).setOnClickListener {
             drawerLayout.closeDrawers()
-            Panels.bookmarkManager(this) { url -> loadInActive(url) }
+            startActivity(Intent(this, BookmarksActivity::class.java))
         }
         findViewById<TextView>(R.id.btnLeftHistory).setOnClickListener {
             drawerLayout.closeDrawers()
@@ -639,10 +625,6 @@ class MainActivity : BaseActivity() {
         findViewById<TextView>(R.id.btnLeftDownloads).setOnClickListener {
             drawerLayout.closeDrawers()
             Panels.downloads(this, { open -> openDownload(open) })
-        }
-        findViewById<TextView>(R.id.btnLeftExtensions).setOnClickListener {
-            drawerLayout.closeDrawers()
-            Panels.extensions(this)
         }
         findViewById<TextView>(R.id.btnLeftWebPanels).setOnClickListener {
             drawerLayout.closeDrawers()
@@ -661,10 +643,6 @@ class MainActivity : BaseActivity() {
             } else {
                 Ui.toast(this, "Slept $freed background tabs")
             }
-        }
-        findViewById<TextView>(R.id.btnLeftRules).setOnClickListener {
-            drawerLayout.closeDrawers()
-            startActivity(Intent(this, RulesActivity::class.java))
         }
         findViewById<TextView>(R.id.btnLeftFilters).setOnClickListener {
             drawerLayout.closeDrawers()
@@ -888,7 +866,7 @@ class MainActivity : BaseActivity() {
         btnReload.text = if (isLoading) "✕" else "⟳"
         btnTabs.text = TabsRepository.tabCount().toString()
         val host = Ui.hostOf(activeUrl())
-        btnZoom.text = ZoomRepository.get(host).toString() + "%"
+        refreshZoomButton(host)
         btnBookmarkPage.text = if (url.startsWith("http") && BookmarksRepository.isBookmarked(url)) "★" else "☆"
         val group = TabsRepository.activeGroup()
         switchAdBlock.isChecked = SettingsRepository.adBlockEnabled
@@ -1894,13 +1872,26 @@ class MainActivity : BaseActivity() {
      */
     private fun showZoom() {
         val host = Ui.hostOf(activeUrl())
-        Panels.zoom(this, host, ZoomRepository.get(host)) { percent ->
+        Panels.zoom(
+            this,
+            host,
+            ZoomRepository.get(host),
+            ZoomRepository.getText(host),
+            ZoomRepository.textOnly
+        ) { page, text, textMode ->
             val view = currentWebView() ?: return@zoom
-            val group = TabsRepository.activeGroup()
-            if (group?.incognito != true) ZoomRepository.save()
-            applyPageZoom(view, percent, announce = false)
-            btnZoom.text = percent.toString() + "%"
+            // a private tab shows the chosen zoom but keeps nothing about it
+            val incognito = TabsRepository.activeGroup()?.incognito == true
+            if (!incognito && host.isNotBlank()) ZoomRepository.store(host, page, text, textMode)
+            applyZoomLevels(view, page, text, textMode, announce = false)
+            refreshZoomButton(host)
         }
+    }
+
+    /** The toolbar's zoom label: the level of the mode that is on; text only is marked "Aa". */
+    private fun refreshZoomButton(host: String) {
+        val level = ZoomRepository.active(host).toString() + "%"
+        btnZoom.text = if (ZoomRepository.textOnly) "Aa $level" else level
     }
 
     /** The width of [view] in device-independent pixels (the screen width if it is not laid out yet). */
@@ -1910,15 +1901,37 @@ class MainActivity : BaseActivity() {
         return px / density
     }
 
-    /** Applies a full-page zoom to one WebView. */
-    private fun applyPageZoom(view: WebView, percent: Int, announce: Boolean = true) {
-        val clamped = PageZoom.clamp(percent)
+    /** Applies the zoom of the mode that is on, for the site [host], to the live page. */
+    private fun applyZoomNow(view: WebView, host: String) {
+        applyZoomLevels(
+            view,
+            ZoomRepository.get(host),
+            ZoomRepository.getText(host),
+            ZoomRepository.textOnly,
+            announce = false
+        )
+    }
+
+    /**
+     * Applies one of the two zooms to a WebView.
+     *
+     * Whole page: the page's viewport is zoomed through [PageZoom] and the text is left at
+     * 100 %, so the letters are not scaled twice. Text only: WebView scales the letters
+     * ([WebSettings.setTextZoom]) and the page keeps its own size.
+     */
+    private fun applyZoomLevels(view: WebView, page: Int, text: Int, textMode: Boolean, announce: Boolean = true) {
         try {
-            // textZoom stays neutral: the CSS zoom already scales the letters, and
-            // doing both would double the size of text inside images and buttons.
-            if (view.settings.textZoom != 100) view.settings.textZoom = 100
-            view.evaluateJavascript(PageZoom.scriptWithRetry(clamped, viewportDp(view)), null)
-            if (announce) Ui.toast(this, "Zoom " + clamped + "%")
+            if (textMode) {
+                val level = PageZoom.clamp(text)
+                if (view.settings.textZoom != level) view.settings.textZoom = level
+                view.evaluateJavascript(PageZoom.scriptWithRetry(100, viewportDp(view)), null)
+                if (announce) Ui.toast(this, "Text zoom $level%")
+            } else {
+                val level = PageZoom.clamp(page)
+                if (view.settings.textZoom != 100) view.settings.textZoom = 100
+                view.evaluateJavascript(PageZoom.scriptWithRetry(level, viewportDp(view)), null)
+                if (announce) Ui.toast(this, "Zoom $level%")
+            }
         } catch (t: Throwable) {
             // a page that refuses scripts keeps its current size
         }
@@ -2021,8 +2034,7 @@ class MainActivity : BaseActivity() {
             .setMessage(
                 "One app, every tab.\n\n" +
                     "Omni keeps your tabs, groups, bookmarks, notes and element rules on this device. " +
-                    "Nothing is uploaded. Pages run sandboxed from app data, and extensions only see " +
-                    "the sites they are matched to."
+                    "Nothing is uploaded. Pages run sandboxed from app data."
             )
             .setPositiveButton("OK", null)
             .show()
@@ -2497,10 +2509,6 @@ class MainActivity : BaseActivity() {
                 Ui.toast(this@MainActivity, "Blocked a forced redirect to " + Ui.hostOf(target))
                 return true
             }
-            if (request.isForMainFrame && isStoreLink(target)) {
-                offerStoreInstall(target)
-                return true
-            }
             // 9.0: a new window that goes to another page of the same site ("next page",
             // "My library") is that page in the tab the reader is on, not a new tab.
             if (request.isForMainFrame && isSameSitePopup(view, target)) return true
@@ -2938,9 +2946,15 @@ class MainActivity : BaseActivity() {
         try {
             val host = Ui.hostOf(url)
             if (host.isEmpty()) return
-            val target = ZoomRepository.get(host)
-            if (target == 100) return
-            applyPageZoom(view, target, announce = false)
+            if (ZoomRepository.textOnly) {
+                // the text size is a WebView setting that survives navigation: set it to this site's
+                val text = ZoomRepository.getText(host)
+                if (view.settings.textZoom != text) view.settings.textZoom = text
+            } else {
+                if (view.settings.textZoom != 100) view.settings.textZoom = 100
+                val target = ZoomRepository.get(host)
+                if (target != 100) applyZoomLevels(view, target, 100, false, announce = false)
+            }
         } catch (t: Throwable) {
             // ignore
         }
@@ -2990,13 +3004,7 @@ class MainActivity : BaseActivity() {
             if (SettingsRepository.capitalizeWords) {
                 view.evaluateJavascript(CapitalizeScript.enable(), null)
             }
-            ExtensionsRepository.injectionScripts(url, "start").forEach { script ->
-                view.evaluateJavascript(script, null)
-            }
         } else {
-            ExtensionsRepository.injectionScripts(url, "end").forEach { script ->
-                view.evaluateJavascript(script, null)
-            }
             applyRules(view, url)
             applyBlockerCss(view, url)
             view.evaluateJavascript(pageHygieneScript, null)
@@ -3061,20 +3069,19 @@ class MainActivity : BaseActivity() {
             return
         }
         try {
-            val listener = androidx.webkit.WebViewCompat.WebMessageListener { webView, message, sourceOrigin, _, replyProxy ->
-                onBridgeMessage(webView, message.data ?: "", sourceOrigin, replyProxy)
+            val listener = androidx.webkit.WebViewCompat.WebMessageListener { webView, message, sourceOrigin, _, _ ->
+                onBridgeMessage(webView, message.data ?: "", sourceOrigin)
             }
             androidx.webkit.WebViewCompat.addWebMessageListener(view, "OmniBridge", setOf("*"), listener)
         } catch (t: Throwable) {
-            // Older WebView builds: extensions stay disabled, nothing else changes.
+            // Older WebView builds: the page scroll memory stays off, nothing else changes.
         }
     }
 
     private fun onBridgeMessage(
         view: WebView,
         raw: String,
-        origin: Uri,
-        replyProxy: androidx.webkit.JavaScriptReplyProxy
+        origin: Uri
     ) {
         if (raw.isEmpty() || raw.length > 512 * 1024) return
         val currentUrl = view.url ?: return
@@ -3090,20 +3097,6 @@ class MainActivity : BaseActivity() {
             // 7.10: the page's reader position, kept so a reload or restart returns to it
             "scroll-memory" -> if (json.has("y")) {
                 ScrollMemory.save(applicationContext, currentUrl, json.optInt("y"))
-            }
-            "ext-storage-get", "ext-storage-set", "ext-storage-remove", "ext-runtime-message" -> {
-                val requestId = json.optString("id")
-                val response = ExtensionsRepository.handleBridgeMessage(
-                    json.optString("ext"),
-                    json.optString("type"),
-                    json.optJSONObject("payload")
-                )
-                val envelope = JSONObject().put("id", requestId).put("data", response)
-                try {
-                    replyProxy.postMessage(envelope.toString())
-                } catch (t: Throwable) {
-                    // reply proxy can be gone if the page navigated away
-                }
             }
         }
     }
@@ -3361,9 +3354,33 @@ class MainActivity : BaseActivity() {
                 payload.put("src", extra)
                 payload.put("isImage", true)
             }
+            // 13.0: a long press on a word (no link, picture or video under the finger) selects
+            // and copies it, and opens its search results in a sheet.
+            val word = payload.optString("word")
+            if (word.isNotBlank() && !payload.has("href") && !payload.has("src") && !payload.optBoolean("isImage") &&
+                !payload.optBoolean("isVideo") && payload.optString("video").isBlank()
+            ) {
+                lookUpWord(word)
+                return@evaluateJavascript
+            }
             if (payload.length() == 0) return@evaluateJavascript
             showContextMenu(payload)
         }
+    }
+
+    /** 13.0: copies [word] and opens its search results in a draggable sheet. */
+    private fun lookUpWord(word: String) {
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("word", word))
+        Ui.toast(this, "Copied “$word”")
+        wordLookup?.close()
+        val sheet = com.omni.browser.ui.WordLookupSheet(
+            this,
+            word,
+            SettingsRepository.searchEngine()
+        ) { target -> openUrlInNewTab(target) }
+        wordLookup = sheet
+        sheet.show()
     }
 
     private fun decodeJsPayload(result: String?): JSONObject {
@@ -3522,100 +3539,6 @@ class MainActivity : BaseActivity() {
     }
 
     // ------------------------------------------- 7.0 pinned tabs keep working
-
-    /**
-     * Chrome Web Store links are offered as an install instead of being opened as
-     * a web page — the store cannot install anything inside a WebView, so a plain
-     * page would just be a dead end.
-     */
-    private fun isStoreLink(url: String): Boolean {
-        if (!url.startsWith("http")) return false
-        val host = Ui.hostOf(url)
-        if (host != "chromewebstore.google.com" && host != "chrome.google.com") return false
-        return url.contains("/detail/") || url.contains("/webstore/detail")
-    }
-
-    private fun offerStoreInstall(url: String) {
-        val id = CrxInstaller.extensionId(url) ?: return
-        val view = currentWebView()
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Install this extension?")
-            .setMessage(
-                "Omni will download the extension from the Chrome Web Store and run its " +
-                    "content scripts. Background pages, network interception and most " +
-                    "chrome.* APIs are not available inside a WebView, and that will be " +
-                    "listed on the extension afterwards."
-            )
-            .setNegativeButton("Just show the page") { _, _ ->
-                // the reader said no: let the page load so the tab is not a dead end
-                try {
-                    view?.loadUrl(url)
-                } catch (t: Throwable) {
-                    // ignore
-                }
-            }
-            .setOnCancelListener { view?.loadUrl(url) }
-            .setNeutralButton("Open store") { _, _ ->
-                startActivity(Intent(this, StoreActivity::class.java).apply {
-                    putExtra(StoreActivity.EXTRA_URL, url)
-                })
-            }
-            .setPositiveButton("Install") { _, _ -> installExtensionFromStore(id) }
-            .show()
-    }
-
-    /**
-     * 8.0: installs YTBlock from the Chrome Web Store, once. It is skipped when the
-     * flag is set or when an extension named YTBlock is already installed.
-     */
-    private fun ensureYtBlockInstalled() {
-        if (YtBlockExtension.doneBefore()) return
-        if (YtBlockExtension.isInstalled()) {
-            YtBlockExtension.markDone()
-            return
-        }
-        Thread {
-            val result = CrxInstaller.installFromStore(this, YtBlockExtension.STORE_ID)
-            mainHandler.post {
-                if (isFinishing || isDestroyed) return@post
-                result.onSuccess { info ->
-                    YtBlockExtension.markDone()
-                    ChangeBus.extensionsChanged()
-                    changeWatcherReload()
-                    Ui.toast(this, "Installed ${info.name} ${info.version}")
-                }.onFailure { error ->
-                    Ui.toast(this, "YTBlock could not be installed: ${error.message ?: "unknown error"}")
-                }
-            }
-        }.start()
-    }
-
-    /** Downloads + installs an extension off the main thread. */
-    fun installExtensionFromStore(input: String) {
-        Ui.toast(this, "Downloading the extension…")
-        Thread {
-            val result = CrxInstaller.installFromStore(this, input)
-            mainHandler.post {
-                if (isFinishing || isDestroyed) return@post
-                result.onSuccess { info ->
-                    ChangeBus.extensionsChanged()
-                    changeWatcherReload()
-                    val extra = if (info.unsupported.isEmpty()) "" else
-                        "\nLimited here: " + info.unsupported.joinToString(", ")
-                    Ui.toast(this, "Installed ${info.name} ${info.version}$extra")
-                }.onFailure { error ->
-                    Ui.toast(this, "Install failed: ${error.message ?: "unknown error"}")
-                }
-            }
-        }.start()
-    }
-
-    /** Applies a rule/filter/extension change to the open page without a reload. */
-    private fun changeWatcherReload() {
-        val view = currentWebView() ?: return
-        val live = view.url ?: ""
-        if (live.startsWith("http")) injectForPage(view, live, "end")
-    }
 
     /**
      * Keeps a pinned tab's page alive: the WebView stays attached and visible (it

@@ -25,7 +25,6 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.omni.browser.browser.PageZoom
 import com.omni.browser.data.Bookmark
 import com.omni.browser.data.BookmarksRepository
-import com.omni.browser.data.ChangeBus
 import com.omni.browser.data.ClosedTabsRepository
 import com.omni.browser.data.DownloadsRepository
 import com.omni.browser.data.HistoryRepository
@@ -34,7 +33,6 @@ import com.omni.browser.data.SettingsRepository
 import com.omni.browser.data.SiteAppsRepository
 import com.omni.browser.data.Store
 import com.omni.browser.data.WebPanelsRepository
-import com.omni.browser.data.ZoomRepository
 import com.omni.browser.util.Avatars
 import com.omni.browser.util.QrUtil
 import com.omni.browser.util.ThemeManager
@@ -897,201 +895,6 @@ object Panels {
         }.start()
     }
 
-    // ------------------------------------------------- 5.0: bookmark manager
-
-    /**
-     * Bookmark manager as a draggable bottom sheet instead of a full screen.
-     *
-     * Browse the folder tree, search every field, open a bookmark in the current
-     * tab, move it, rename it or delete it without leaving the page you are on.
-     */
-    fun bookmarkManager(
-        activity: Activity,
-        onOpen: (String) -> Unit
-    ) {
-        BookmarksRepository.load()
-        var folder = BookmarksRepository.FOLDER_SPEED_DIAL
-        var query = ""
-        var render: () -> Unit = {}
-        val sheet = createSheet(
-            activity,
-            "Bookmarks",
-            "Drag up for the whole list",
-            searchHint = "Search title, URL, nickname or description"
-        ) { value ->
-            query = value
-            render()
-        }
-        render = {
-            sheet.content.removeAllViews()
-            val trimmed = query.trim()
-
-            if (trimmed.isEmpty()) {
-                sheet.content.addView(section(activity, "Folders"))
-                val strip = LinearLayout(activity)
-                strip.orientation = LinearLayout.HORIZONTAL
-                val scroll = android.widget.HorizontalScrollView(activity)
-                scroll.isHorizontalScrollBarEnabled = false
-                scroll.addView(strip)
-                BookmarksRepository.topLevelFolders().forEach { name ->
-                    val chip = TextView(activity)
-                    val active = name == folder
-                    chip.text = name
-                    chip.textSize = 12f
-                    chip.setPadding(dp(activity, 12), dp(activity, 7), dp(activity, 12), dp(activity, 7))
-                    chip.setTextColor(if (active) ThemeManager.INK else ThemeManager.text())
-                    chip.background = if (active) {
-                        Ui.rounded(ThemeManager.accentColor(), dp(activity, 14).toFloat())
-                    } else {
-                        Ui.roundedStroke(
-                            ThemeManager.elevated(),
-                            ThemeManager.alpha(ThemeManager.accentColor(), 60),
-                            dp(activity, 1).toFloat(), dp(activity, 14).toFloat()
-                        )
-                    }
-                    chip.setOnClickListener {
-                        folder = name
-                        render()
-                    }
-                    strip.addView(chip, LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { marginEnd = dp(activity, 6) })
-                }
-                sheet.content.addView(scroll)
-            }
-
-            val items = if (trimmed.isEmpty()) {
-                BookmarksRepository.bookmarksIn(folder)
-            } else {
-                BookmarksRepository.search(trimmed)
-            }
-            sheet.content.addView(section(activity, if (trimmed.isEmpty()) folder else "Results · ${items.size}"))
-            if (items.isEmpty()) {
-                sheet.content.addView(empty(activity, "Nothing here yet — tap ☆ in the toolbar to save the page you are on"))
-            }
-            items.forEach { bookmark ->
-                val subtitle = buildString {
-                    append(Ui.shortUrl(bookmark.url))
-                    if (bookmark.folder.isNotBlank()) append(" · ").append(bookmark.folder)
-                    if (bookmark.description.isNotBlank()) append(" · ").append(bookmark.description)
-                }
-                sheet.content.addView(
-                    item(
-                        activity,
-                        bookmark.title.ifBlank { Avatars.hostLabel(bookmark.url) },
-                        subtitle,
-                        leading = avatar(activity, bookmark.title.ifBlank { bookmark.url }),
-                        onClick = {
-                            sheet.dialog.dismiss()
-                            onOpen(bookmark.url)
-                        },
-                        onLongClick = { bookmarkActions(activity, bookmark, folder) { render() } }
-                    )
-                )
-            }
-
-            sheet.content.addView(buttonRow(
-                activity,
-                listOf(
-                    "＋ Bookmark" to {
-                        Ui.input(activity, "Add a bookmark", "https://", "Address") { value ->
-                            val url = if (value.startsWith("http")) value else "https://" + value
-                            BookmarksRepository.add(
-                                url,
-                                Avatars.hostLabel(url),
-                                folder = if (trimmed.isEmpty()) folder else BookmarksRepository.FOLDER_SPEED_DIAL
-                            )
-                            render()
-                        }
-                    },
-                    "＋ Folder" to {
-                        Ui.input(activity, "New folder", "", "Folder name") { name ->
-                            BookmarksRepository.createFolder("", name)
-                            folder = BookmarksRepository.normalizePath(name)
-                            render()
-                        }
-                    }
-                )
-            ))
-            if (trimmed.isEmpty() && folder != BookmarksRepository.FOLDER_SPEED_DIAL) {
-                sheet.content.addView(buttonRow(
-                    activity,
-                    listOf(
-                        "Rename folder" to {
-                            Ui.input(activity, "Rename folder", folder, "New name") { name ->
-                                BookmarksRepository.renameFolderPath(folder, name)
-                                folder = BookmarksRepository.normalizePath(name)
-                                ChangeBus.bookmarksChanged()
-                                render()
-                            }
-                        },
-                        "Delete folder" to {
-                            Ui.confirm(activity, "Delete “$folder”?", "The bookmarks inside move to Speed dial.", "Delete") {
-                                BookmarksRepository.deleteFolderTree(folder)
-                                folder = BookmarksRepository.FOLDER_SPEED_DIAL
-                                ChangeBus.bookmarksChanged()
-                                render()
-                            }
-                        }
-                    )
-                ))
-            }
-            sheet.content.addView(buttonRow(
-                activity,
-                listOf("Done" to { sheet.dialog.dismiss() })
-            ))
-        }
-        render()
-        sheet.dialog.show()
-    }
-
-    private fun bookmarkActions(
-        activity: Activity,
-        bookmark: Bookmark,
-        folder: String,
-        onChanged: () -> Unit
-    ) {
-        MaterialAlertDialogBuilder(activity)
-            .setTitle(bookmark.title.ifBlank { Ui.shortUrl(bookmark.url) })
-            .setItems(arrayOf("Rename", "Change address", "Move to folder…", "Delete")) { _, which ->
-                when (which) {
-                    0 -> Ui.input(activity, "New title", bookmark.title, "Title") { value ->
-                        bookmark.title = value.ifBlank { bookmark.title }
-                        BookmarksRepository.update(bookmark)
-                        ChangeBus.bookmarksChanged()
-                        onChanged()
-                    }
-                    1 -> Ui.input(activity, "New address", bookmark.url, "https://…") { value ->
-                        if (value.startsWith("http")) {
-                            bookmark.url = value
-                            BookmarksRepository.update(bookmark)
-                            ChangeBus.bookmarksChanged()
-                            onChanged()
-                        }
-                    }
-                    2 -> {
-                        val folders = BookmarksRepository.allFolders().toTypedArray()
-                        MaterialAlertDialogBuilder(activity)
-                            .setTitle("Move to")
-                            .setItems(folders) { _, index ->
-                                BookmarksRepository.moveMany(listOf(bookmark.id), folders[index])
-                                ChangeBus.bookmarksChanged()
-                                onChanged()
-                            }
-                            .show()
-                    }
-                    else -> Ui.confirm(activity, "Delete bookmark?", bookmark.title, "Delete") {
-                        BookmarksRepository.delete(bookmark.id)
-                        ChangeBus.bookmarksChanged()
-                        onChanged()
-                    }
-                }
-            }
-            .setNegativeButton("Close", null)
-            .show()
-    }
-
     // ---------------------------------------------------- 5.0: web panel list
 
     /** The pinned web panels, as a bottom sheet: open, add, rename or unpin. */
@@ -1322,113 +1125,6 @@ object Panels {
         sheet.dialog.show()
     }
 
-    // ------------------------------------------------------------ extensions
-
-    fun extensions(activity: Activity) {
-        val sheet = createSheet(activity, "Extensions", "${ExtensionsSummary.count} installed")
-        sheet.content.addView(
-            item(
-                activity,
-                "Install from Chrome Web Store",
-                "Paste an extension link (or its 32-character id)",
-                onClick = { installFromStore(activity, sheet) }
-            )
-        )
-        sheet.content.addView(
-            item(
-                activity,
-                "Manage extensions",
-                "Install, enable or remove unpacked extensions",
-                onClick = {
-                    sheet.dialog.dismiss()
-                    activity.startActivity(Intent(activity, ExtensionsActivity::class.java))
-                }
-            )
-        )
-        sheet.content.addView(
-            item(
-                activity,
-                "Extension rules",
-                "Which sites each extension runs on",
-                onClick = {
-                    sheet.dialog.dismiss()
-                    activity.startActivity(Intent(activity, RulesActivity::class.java))
-                }
-            )
-        )
-        sheet.content.addView(
-            item(
-                activity,
-                "Filter lists",
-                "Ad and tracker lists used by the blocker",
-                onClick = {
-                    sheet.dialog.dismiss()
-                    activity.startActivity(Intent(activity, FiltersActivity::class.java))
-                }
-            )
-        )
-        sheet.content.addView(
-            empty(activity, "Extensions run in a sandbox: they only see the page they are matched to " +
-                "and a small key/value store of their own.")
-        )
-        sheet.dialog.show()
-    }
-
-    /**
-     * 5.0: a Chrome Web Store link becomes a real, sandboxed Omni extension.
-     *
-     * The store serves a CRX, which is a zip with a small header; the header is
-     * stripped and the zip goes through the same installer as a local file. Only
-     * content scripts and `<script>`-level APIs can work in this sandbox, so an
-     * extension that needs a service worker or `chrome.*` networking is reported
-     * as partially unsupported instead of pretending to run.
-     */
-    private fun installFromStore(activity: Activity, sheet: Sheet) {
-        Ui.input(
-            activity,
-            "Chrome Web Store",
-            "",
-            "https://chromewebstore.google.com/detail/… or the extension id"
-        ) { value ->
-            val input = value.trim()
-            if (input.isEmpty()) return@input
-            if (com.omni.browser.browser.CrxInstaller.extensionId(input) == null) {
-                Ui.toast(activity, "That is not a Chrome Web Store link or extension id")
-                return@input
-            }
-            Ui.toast(activity, "Downloading extension…")
-            Thread {
-                val result = com.omni.browser.browser.CrxInstaller.installFromStore(activity, input)
-                activity.runOnUiThread {
-                    result.onSuccess { info ->
-                        val note = if (info.unsupported.isNotEmpty()) {
-                            "Installed “${info.name}” — but it uses " +
-                                info.unsupported.joinToString(", ") +
-                                ", which Omni cannot run. Only its content scripts will work."
-                        } else {
-                            "Installed “${info.name}”"
-                        }
-                        Ui.toast(activity, note)
-                        ChangeBus.extensionsChanged()
-                        sheet.dialog.dismiss()
-                        extensions(activity)
-                    }.onFailure { error ->
-                        Ui.toast(activity, error.message ?: "Install failed")
-                    }
-                }
-            }.start()
-        }
-    }
-
-    private object ExtensionsSummary {
-        val count: Int
-            get() = try {
-                com.omni.browser.browser.ExtensionsRepository.extensions.size
-            } catch (t: Throwable) {
-                0
-            }
-    }
-
     // ----------------------------------------------------------------- share
 
     fun share(activity: Activity, url: String, title: String) {
@@ -1504,36 +1200,92 @@ object Panels {
     // ------------------------------------------------------------------ zoom
 
     /**
-     * 6.0 zoom panel.
+     * The zoom control: one panel for both modes.
      *
-     * It used to be a slider you had to drag into place; now it is a grid of
-     * percentages you tap — "80 %" is a button, not a position on a track. The
-     * smallest step is 25 % (down from 50 %) for pages that are simply too big.
+     * "Whole page" scales the page the way Chrome does; "Text only" scales the letters and
+     * leaves images and buttons at their size. Each mode keeps its own level per site. The
+     * panel never writes anything itself: [onChange] receives both levels and the mode, and
+     * the browser decides whether to keep them (a private tab does not).
      */
-    fun zoom(activity: Activity, host: String, initial: Int, onChange: (Int) -> Unit) {
+    fun zoom(
+        activity: Activity,
+        host: String,
+        pageLevel: Int,
+        textLevel: Int,
+        textMode: Boolean,
+        onChange: (page: Int, text: Int, textMode: Boolean) -> Unit
+    ) {
         val sheet = createSheet(
             activity,
             "Zoom",
             (host.ifBlank { "This page" }) + " · remembered for this site"
         )
 
-        var currentZoom = PageZoom.clamp(initial)
+        var mode = textMode
+        var page = PageZoom.clamp(pageLevel)
+        var text = PageZoom.clamp(textLevel)
+        fun current(): Int = if (mode) text else page
 
         // the big percentage in the middle of the control: tapping it is Chrome's
         // "reset to 100 %"
-        val value = Ui.label(activity, currentZoom.toString() + "%", 26f, onColor(), bold = true)
+        val value = Ui.label(activity, current().toString() + "%", 26f, onColor(), bold = true)
         value.gravity = Gravity.CENTER
         value.typeface = ThemeManager.headingTypeface()
 
-        fun setZoom(percent: Int) {
-            val clamped = PageZoom.clamp(percent)
-            currentZoom = clamped
-            value.text = clamped.toString() + "%"
-            ZoomRepository.set(host, clamped)
-            ZoomRepository.save()
-            onChange(clamped)
+        var refreshSteps: () -> Unit = {}
+        var refreshModes: () -> Unit = {}
+        var hint: TextView? = null
+
+        fun commit() {
+            value.text = current().toString() + "%"
+            refreshSteps()
+            refreshModes()
+            hint?.text = hintFor(mode)
+            onChange(page, text, mode)
         }
 
+        fun setZoom(percent: Int) {
+            val clamped = PageZoom.clamp(percent)
+            if (mode) text = clamped else page = clamped
+            commit()
+        }
+
+        fun chooseMode(textOnlyMode: Boolean) {
+            if (mode == textOnlyMode) return
+            mode = textOnlyMode
+            commit()
+        }
+
+        // ---- the mode switch: Whole page · Text only
+        val modeRow = LinearLayout(activity)
+        modeRow.orientation = LinearLayout.HORIZONTAL
+        modeRow.setPadding(dp(activity, 4), dp(activity, 4), dp(activity, 4), dp(activity, 4))
+        modeRow.background = Ui.rounded(chipColor(), dp(activity, 16).toFloat())
+        val wholeChip = TextView(activity)
+        val textChip = TextView(activity)
+        fun styleChip(chip: TextView, label: String, selected: Boolean) {
+            chip.text = label
+            chip.gravity = Gravity.CENTER
+            chip.textSize = 13f
+            chip.typeface = if (selected) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
+            chip.setTextColor(if (selected) ThemeManager.panel() else onColor())
+            chip.background = if (selected) Ui.rounded(ThemeManager.accentColor(), dp(activity, 12).toFloat()) else null
+            chip.isSelected = selected
+        }
+        wholeChip.setPadding(dp(activity, 8), dp(activity, 9), dp(activity, 8), dp(activity, 9))
+        textChip.setPadding(dp(activity, 8), dp(activity, 9), dp(activity, 8), dp(activity, 9))
+        wholeChip.setOnClickListener { chooseMode(false) }
+        textChip.setOnClickListener { chooseMode(true) }
+        modeRow.addView(wholeChip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        modeRow.addView(textChip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        refreshModes = {
+            styleChip(wholeChip, "Whole page", !mode)
+            styleChip(textChip, "Text only", mode)
+        }
+        refreshModes()
+        sheet.content.addView(modeRow)
+
+        // ---- the − value + control
         val control = LinearLayout(activity)
         control.orientation = LinearLayout.HORIZONTAL
         control.gravity = Gravity.CENTER_VERTICAL
@@ -1545,46 +1297,36 @@ object Panels {
             dp(activity, 18).toFloat()
         )
 
-        fun stepButton(
-            text: String,
-            description: String,
-            onClick: () -> Unit,
-            enabled: Boolean = true
-        ): TextView {
+        fun stepButton(text: String, description: String, onClick: () -> Unit): TextView {
             val button = TextView(activity)
             button.text = text
             button.textSize = 22f
             button.gravity = Gravity.CENTER
-            button.setTextColor(if (enabled) onColor() else mutedColor())
             button.contentDescription = description
             button.background = Ui.rounded(chipColor(), dp(activity, 15).toFloat())
-            button.isEnabled = enabled
             button.setOnClickListener { onClick() }
             return button
         }
 
-        val minus = stepButton("−", "Zoom out", { setZoom(PageZoom.zoomOut(currentZoom)) },
-            currentZoom > PageZoom.MIN)
-        val plus = stepButton("+", "Zoom in", { setZoom(PageZoom.zoomIn(currentZoom)) },
-            currentZoom < PageZoom.MAX)
+        val minus = stepButton("−", "Zoom out") { setZoom(PageZoom.zoomOut(current())) }
+        val plus = stepButton("+", "Zoom in") { setZoom(PageZoom.zoomIn(current())) }
+        refreshSteps = {
+            minus.isEnabled = current() > PageZoom.MIN
+            plus.isEnabled = current() < PageZoom.MAX
+            minus.setTextColor(if (minus.isEnabled) onColor() else mutedColor())
+            plus.setTextColor(if (plus.isEnabled) onColor() else mutedColor())
+        }
+        refreshSteps()
 
         control.addView(minus, LinearLayout.LayoutParams(dp(activity, 52), dp(activity, 46)))
-        control.addView(
-            value,
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        )
+        control.addView(value, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         control.addView(plus, LinearLayout.LayoutParams(dp(activity, 52), dp(activity, 46)))
         sheet.content.addView(control)
 
-        val hint = Ui.label(
-            activity,
-            "Chrome's zoom: − and + walk the same ladder (… 90 · 100 · 110 · 125 · 150 …), " +
-                "the whole page scales, and every site keeps its own level.",
-            11f,
-            mutedColor()
-        )
-        hint.setPadding(dp(activity, 2), dp(activity, 8), dp(activity, 2), dp(activity, 2))
-        sheet.content.addView(hint)
+        val note = Ui.label(activity, hintFor(mode), 11f, mutedColor())
+        note.setPadding(dp(activity, 2), dp(activity, 8), dp(activity, 2), dp(activity, 2))
+        hint = note
+        sheet.content.addView(note)
 
         value.setOnClickListener {
             setZoom(100)
@@ -1599,10 +1341,18 @@ object Panels {
             )
         ))
         sheet.content.addView(
-            empty(activity, "25 % (smallest) to 500 % (largest). The level is saved per website.")
+            empty(activity, "25 % (smallest) to 500 % (largest). Each site keeps its own level.")
         )
         sheet.dialog.show()
     }
+
+    private fun hintFor(textMode: Boolean): String =
+        if (textMode) {
+            "Text only: the letters grow or shrink, while pictures and buttons keep their size."
+        } else {
+            "Chrome's zoom: − and + walk the same ladder (… 90 · 100 · 110 · 125 · 150 …), " +
+                "and the whole page scales."
+        }
 
     // ----------------------------------------------------------- install site
 

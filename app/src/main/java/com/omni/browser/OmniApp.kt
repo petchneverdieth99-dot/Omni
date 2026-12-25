@@ -13,5 +13,24 @@ class OmniApp : Application() {
         SettingsRepository.load()
         CrashLog.install(this)
         ThemeManager.applyNightMode()
+        purgeExtensionLeftovers()
+    }
+
+    /**
+     * The extension system is gone: its files (the unpacked extensions, their storage and
+     * their index) are removed once, so no orphaned data stays on the device.
+     */
+    private fun purgeExtensionLeftovers() {
+        try {
+            val marker = Store.file("extensions_removed.flag")
+            if (marker.exists()) return
+            listOf("extensions", "ext_storage", "extensions_index.json").forEach { name ->
+                val file = Store.file(name)
+                if (file.isDirectory) Store.deleteDir(name) else Store.delete(name)
+            }
+            Store.write("extensions_removed.flag", "1")
+        } catch (t: Throwable) {
+            // leftovers are harmless; the next launch tries again
+        }
     }
 }

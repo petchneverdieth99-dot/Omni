@@ -3,7 +3,6 @@ package com.omni.browser.data
 import android.content.Context
 import android.net.Uri
 import com.omni.browser.browser.Blocker
-import com.omni.browser.browser.ExtensionsRepository
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -15,8 +14,7 @@ import java.util.Locale
  * Backup and restore for every piece of local app data.
  *
  * A backup is one human readable JSON file: settings, tabs, tab groups,
- * bookmarks, saved tab groups, element rules, imported filter lists and
- * extension-local storage. It can be written to a file the user picks (USB
+ * bookmarks, saved tab groups, element rules and imported filter lists. It can be written to a file the user picks (USB
  * storage, Downloads, SD card, cloud folder...) or to the app's own local
  * backup folder.
  */
@@ -65,15 +63,6 @@ object BackupManager {
             }
         }
         data.put("lists", lists)
-        val storage = JSONArray()
-        Store.listFiles("ext_storage", ".json").forEach { file ->
-            try {
-                storage.put(JSONObject().put("name", file.name).put("content", file.readText()))
-            } catch (t: Throwable) {
-                // ignore
-            }
-        }
-        data.put("ext_storage", storage)
 
         return JSONObject().apply {
             put("format", FORMAT)
@@ -125,14 +114,6 @@ object BackupManager {
                 Store.write("lists/$name", entry.optString("content"))
             }
         }
-        data.optJSONArray("ext_storage")?.let { array ->
-            for (i in 0 until array.length()) {
-                val entry = array.optJSONObject(i) ?: continue
-                val name = entry.optString("name")
-                if (!name.matches(Regex("[A-Za-z0-9._-]+\\.json"))) continue
-                Store.write("ext_storage/$name", entry.optString("content"))
-            }
-        }
         if (restored == 0) throw IllegalArgumentException("Backup did not contain any usable data")
         return "Restored $restored data sections"
     }
@@ -149,14 +130,12 @@ object BackupManager {
         DownloadsRepository.reload()
         ZoomRepository.reload()
         SiteAppsRepository.reload()
-        ExtensionsRepository.reload()
         Blocker.reload(context)
         Blocker.enabled = SettingsRepository.adBlockEnabled
         Blocker.cosmeticEnabled = SettingsRepository.cosmeticFilterEnabled
         ChangeBus.rulesChanged()
         ChangeBus.filtersChanged()
         ChangeBus.bookmarksChanged()
-        ChangeBus.extensionsChanged()
     }
 
     fun createLocalBackup(context: Context): File? = try {

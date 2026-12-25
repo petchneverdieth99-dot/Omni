@@ -17,7 +17,6 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import com.google.android.material.bottomsheet.BottomSheetDialog
-import com.omni.browser.R
 import com.omni.browser.browser.PageZoom
 import com.omni.browser.browser.SiteIdentity
 import com.omni.browser.data.ZoomRepository
@@ -185,17 +184,23 @@ class LivePreviewSheet(
                 super.onPageFinished(w, u)
                 showAddress(w.title, u ?: url)
                 iconView.setImageDrawable(Favicons.drawable(activity, u ?: url, 16))
-                // the preview honours the same whole-page zoom as a real tab
-                val target = ZoomRepository.get(Ui.hostOf(u ?: url))
-                if (target != 100) {
-                    try {
-                        val px = if (w.width > 0) w.width else activity.resources.displayMetrics.widthPixels
-                        w.evaluateJavascript(
-                            PageZoom.scriptWithRetry(target, px / activity.resources.displayMetrics.density), null
-                        )
-                    } catch (t: Throwable) {
-                        // a page that refuses scripts keeps its size
+                // the preview honours the same zoom, in the same mode, as a real tab
+                val host = Ui.hostOf(u ?: url)
+                try {
+                    if (ZoomRepository.textOnly) {
+                        val text = ZoomRepository.getText(host)
+                        if (w.settings.textZoom != text) w.settings.textZoom = text
+                    } else {
+                        val target = ZoomRepository.get(host)
+                        if (target != 100) {
+                            val px = if (w.width > 0) w.width else activity.resources.displayMetrics.widthPixels
+                            w.evaluateJavascript(
+                                PageZoom.scriptWithRetry(target, px / activity.resources.displayMetrics.density), null
+                            )
+                        }
                     }
+                } catch (t: Throwable) {
+                    // a page that refuses scripts keeps its size
                 }
             }
 

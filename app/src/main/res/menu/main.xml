@@ -21,9 +21,6 @@
         android:id="@+id/action_pick"
         android:title="Pick element on page" />
     <item
-        android:id="@+id/action_extensions"
-        android:title="Extensions" />
-    <item
         android:id="@+id/action_filters"
         android:title="Ad &amp; tracker filters" />
     <item

@@ -379,12 +379,33 @@ object DownloadsRepository {
     }
 }
 
-/** Per-site zoom levels (50% - 500%). */
+/**
+ * Per-site zoom, 25 % – 500 %, in two modes that share one control:
+ *  - whole page: the page is scaled the way Chrome scales it ([levels]);
+ *  - text only: only the letters grow or shrink, images and buttons keep their size
+ *    ([textLevels]).
+ * Each site keeps its own level in both modes. The mode is one switch for the browser.
+ */
 object ZoomRepository {
 
     private const val FILE = "zoom.json"
+    private const val TEXT_PREFIX = "text:"
+    private const val MODE_KEY = "__mode"
+    private const val MIN = 25
+    private const val MAX = 500
+
     private val levels = HashMap<String, Int>()
+    private val textLevels = HashMap<String, Int>()
     private var loaded = false
+
+    private var textModeOn = false
+
+    /** True when the zoom control works on the text only. */
+    val textOnly: Boolean
+        get() {
+            load()
+            return textModeOn
+        }
 
     fun load() {
         if (loaded) return
@@ -396,15 +417,24 @@ object ZoomRepository {
             val keys = json.keys()
             while (keys.hasNext()) {
                 val key = keys.next()
-                levels[key] = json.optInt(key, 100)
+                when {
+                    key == MODE_KEY -> textModeOn = json.optString(key) == "text"
+                    key.startsWith(TEXT_PREFIX) ->
+                        textLevels[key.removePrefix(TEXT_PREFIX)] = json.optInt(key, 100)
+                    else -> levels[key] = json.optInt(key, 100)
+                }
             }
         } catch (t: Throwable) {
             levels.clear()
+            textLevels.clear()
+            textModeOn = false
         }
     }
 
     fun reload() {
         levels.clear()
+        textLevels.clear()
+        textModeOn = false
         loaded = false
         load()
     }
@@ -412,24 +442,63 @@ object ZoomRepository {
     fun save() {
         val json = JSONObject()
         levels.forEach { (host, level) -> json.put(host, level) }
+        textLevels.forEach { (host, level) -> json.put(TEXT_PREFIX + host, level) }
+        json.put(MODE_KEY, if (textModeOn) "text" else "page")
         Store.write(FILE, json.toString())
     }
 
+    /** The whole-page level of [host] (100 when the site has none). */
     fun get(host: String): Int {
         load()
         return levels[host.lowercase()] ?: 100
     }
 
+    /** The text-only level of [host] (100 when the site has none). */
+    fun getText(host: String): Int {
+        load()
+        return textLevels[host.lowercase()] ?: 100
+    }
+
+    /** The level of the mode that is on: what the toolbar shows and applies. */
+    fun active(host: String): Int = if (textOnly) getText(host) else get(host)
+
     fun set(host: String, percent: Int) {
         load()
         // 6.0: the floor drops to 25 % so a huge desktop page can be shrunk again
-        val clamped = percent.coerceIn(25, 500)
-        if (clamped == 100) levels.remove(host.lowercase()) else levels[host.lowercase()] = clamped
+        put(levels, host, percent)
         save()
+    }
+
+    fun setText(host: String, percent: Int) {
+        load()
+        put(textLevels, host, percent)
+        save()
+    }
+
+    /** Resets the level of the mode that is on. */
+    fun setActive(host: String, percent: Int) {
+        if (textOnly) setText(host, percent) else set(host, percent)
+    }
+
+    /** Stores both levels and the mode in one write. */
+    fun store(host: String, page: Int, text: Int, textMode: Boolean) {
+        load()
+        put(levels, host, page)
+        put(textLevels, host, text)
+        textModeOn = textMode
+        save()
+    }
+
+    private fun put(map: HashMap<String, Int>, host: String, percent: Int) {
+        val key = host.lowercase()
+        val clamped = percent.coerceIn(MIN, MAX)
+        if (clamped == 100) map.remove(key) else map[key] = clamped
     }
 
     fun clear() {
         levels.clear()
+        textLevels.clear()
+        textModeOn = false
         save()
     }
 }

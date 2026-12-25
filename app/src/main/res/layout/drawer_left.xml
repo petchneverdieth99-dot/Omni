@@ -73,11 +73,6 @@
 
             <TextView
                 style="@style/DrawerRow"
-                android:id="@+id/btnLeftExtensions"
-                android:text="🧩   Extensions" />
-
-            <TextView
-                style="@style/DrawerRow"
                 android:id="@+id/btnLeftWebPanels"
                 android:text="🪟   Web panels  (pin any site)" />
 
@@ -92,11 +87,6 @@
                 android:layout_marginTop="8dp"
                 android:layout_marginBottom="8dp"
                 android:background="@color/omni_divider" />
-
-            <TextView
-                style="@style/DrawerRow"
-                android:id="@+id/btnLeftRules"
-                android:text="✎   Element rules" />
 
             <TextView
                 style="@style/DrawerRow"

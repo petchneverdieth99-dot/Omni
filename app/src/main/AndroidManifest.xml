@@ -69,18 +69,6 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
-            android:name=".ui.ExtensionsActivity"
-            android:exported="false"
-            android:label="Extensions" />
-
-        <activity
-            android:name=".ui.StoreActivity"
-            android:exported="false"
-            android:label="Chrome Web Store"
-            android:configChanges="orientation|screenSize|keyboardHidden"
-            android:windowSoftInputMode="adjustResize" />
-
-        <activity
             android:name=".ui.FiltersActivity"
             android:exported="false"
             android:label="Filters" />

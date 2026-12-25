@@ -19,7 +19,6 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.omni.browser.MainActivity
 import com.omni.browser.browser.Blocker
-import com.omni.browser.browser.ExtensionsRepository
 import com.omni.browser.data.BackupManager
 import com.omni.browser.data.BookmarksRepository
 import com.omni.browser.data.ChangeBus
@@ -106,7 +105,6 @@ class SettingsActivity : BaseActivity() {
         TabsRepository.load()
         BookmarksRepository.load()
         RulesRepository.load()
-        ExtensionsRepository.load()
         Blocker.load(this)
         rebuild()
     }
@@ -274,15 +272,11 @@ class SettingsActivity : BaseActivity() {
             SettingsRepository.save()
         })
 
-        content.addView(header("Blocking & extensions"))
+        content.addView(header("Blocking"))
         content.addView(row(
             "Ad & tracker filters",
             "${Blocker.lists.size} list(s) · ${if (SettingsRepository.adBlockEnabled) "on" else "off"}"
         ) { startActivity(Intent(this, FiltersActivity::class.java)) })
-        content.addView(row(
-            "Extensions",
-            "${ExtensionsRepository.enabledCount()} of ${ExtensionsRepository.extensions.size} enabled"
-        ) { startActivity(Intent(this, ExtensionsActivity::class.java)) })
         content.addView(row(
             "Element rules",
             "${RulesRepository.rules.size} rule(s) saved"
@@ -346,7 +340,7 @@ class SettingsActivity : BaseActivity() {
         ) { showLocalBackups() })
         content.addView(note(
             "Backups contain everything Omni keeps locally: tabs and groups, bookmarks, " +
-                "saved groups, element rules, filter lists, settings and extension storage. " +
+                "saved groups, element rules, filter lists and settings. " +
                 "They are plain JSON so you can inspect them with any text editor. With a " +
                 "picked folder, every hourly backup is copied there too."
         ))
@@ -366,7 +360,7 @@ class SettingsActivity : BaseActivity() {
             Ui.confirm(
                 this,
                 "Reset everything?",
-                "Tabs, groups, bookmarks, saved groups, element rules, filter lists and extension " +
+                "Tabs, groups, bookmarks, saved groups, element rules, filter lists and " +
                     "settings will be deleted. Local backup files are kept.",
                 "Reset"
             ) { resetAllData() }
@@ -482,8 +476,7 @@ class SettingsActivity : BaseActivity() {
                 "settings.json", "tabs.json", "bookmarks.json", "rules.json",
                 "history.json", "search_history.json", "closed_tabs.json", "notes.json", "downloads.json",
                 "zoom.json", "site_apps.json", "uiprefs.json", "crash.log",
-                "favicons", "notes", "share", "home",
-                "extensions", "ext_storage", "lists", "extensions_index.json"
+                "favicons", "notes", "share", "home", "lists"
             ).forEach { name ->
                 val file = Store.file(name)
                 if (file.isDirectory) Store.deleteDir(name) else Store.delete(name)
@@ -492,7 +485,6 @@ class SettingsActivity : BaseActivity() {
             ChangeBus.rulesChanged()
             ChangeBus.filtersChanged()
             ChangeBus.bookmarksChanged()
-            ChangeBus.extensionsChanged()
             Ui.toast(this, "All app data reset")
             startActivity(Intent(this, MainActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)

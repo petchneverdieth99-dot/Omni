@@ -376,34 +376,116 @@ object BookmarksRepository {
     }
 
     /** Moves a folder (with everything inside it) under another folder. */
-    fun moveFolder(path: String, newParent: String): Boolean {
-        load()
+    fun moveFolder(path: String, newParent: String): Boolean =
+        transferFolder(path, newParent, labelOf(path), copy = false)
+
+    /** Whether [path] is one of the two folders the app creates itself. */
+    fun isBuiltIn(path: String): Boolean {
         val clean = normalizePath(path)
-        if (clean.isEmpty() || clean == FOLDER_SPEED_DIAL || clean == FOLDER_BAR) return false
+        return clean == FOLDER_SPEED_DIAL || clean == FOLDER_BAR
+    }
+
+    private fun joinPath(parent: String, name: String): String {
+        val base = normalizePath(parent)
+        return if (base.isEmpty()) name.trim() else "$base/${name.trim()}"
+    }
+
+    /** Whether a folder called [name] already exists directly inside [parent]. */
+    fun folderNameTaken(parent: String, name: String): Boolean {
+        load()
+        val target = joinPath(parent, name)
+        return folders.any { it.equals(target, true) }
+    }
+
+    /** The first free name in [parent] for a folder called [name]: "Name (2)", "Name (3)"... */
+    fun uniqueFolderName(parent: String, name: String): String {
+        var index = 2
+        var candidate = "$name ($index)"
+        while (folderNameTaken(parent, candidate)) {
+            index++
+            candidate = "$name ($index)"
+        }
+        return candidate
+    }
+
+    /**
+     * Copies or moves a folder, with everything inside it, to [newParent] under the name [name].
+     *
+     * A moved folder keeps its bookmarks' ids and dates; only their paths change. A copied
+     * folder gets new bookmark ids, so the two trees never share an entry. Returns false when
+     * the move would make no sense: a folder into itself or into its own subtree, the same
+     * place, a name that is taken there, or a built-in folder being moved.
+     */
+    fun transferFolder(path: String, newParent: String, name: String, copy: Boolean): Boolean {
+        load()
+        val source = normalizePath(path)
+        if (source.isEmpty() || (!copy && isBuiltIn(source))) return false
         val parent = normalizePath(newParent)
-        if (parent == clean || parent.startsWith("$clean/", true)) return false
-        val name = labelOf(clean)
-        val target = if (parent.isEmpty()) name else "$parent/$name"
-        if (target.equals(clean, true)) return false
+        val leaf = name.trim()
+        if (leaf.isEmpty() || leaf.contains('/')) return false
+        if (parent == source || parent.startsWith("$source/", true)) return false
+        val target = joinPath(parent, leaf)
+        if (target.equals(source, true)) return false
         if (folders.any { it.equals(target, true) }) return false
         ensureFolderPath(parent)
-        val oldPrefix = "$clean/"
+        val oldPrefix = "$source/"
         val newPrefix = "$target/"
-        val descendants = folders.filter { it.startsWith(oldPrefix, true) }
-        descendants.forEach { folder ->
-            val moved = newPrefix + folder.substring(oldPrefix.length)
-            if (folders.none { it.equals(moved, true) }) folders.add(moved)
+        fun mapped(value: String): String =
+            if (value.equals(source, true)) target else newPrefix + value.substring(oldPrefix.length)
+        val subtree = folders.filter { it.equals(source, true) || it.startsWith(oldPrefix, true) }
+        val subtreeSet = subtree.toHashSet()
+        val inside = bookmarks.filter { it.folder.equals(source, true) || it.folder.startsWith(oldPrefix, true) }
+        if (!copy) {
+            folders.removeAll { subtreeSet.contains(it) }
         }
-        descendants.forEach { folders.remove(it) }
-        val index = folders.indexOfFirst { it.equals(clean, true) }
-        if (index >= 0) folders[index] = target else folders.add(target)
-        bookmarks.forEach { bookmark ->
-            if (bookmark.folder.equals(clean, true)) {
-                bookmark.folder = target
-            } else if (bookmark.folder.startsWith(oldPrefix, true)) {
-                bookmark.folder = newPrefix + bookmark.folder.substring(oldPrefix.length)
+        subtree.forEach { folder ->
+            val next = mapped(folder)
+            if (folders.none { it.equals(next, true) }) folders.add(next)
+        }
+        if (copy) {
+            val now = System.currentTimeMillis()
+            inside.forEach { bookmark ->
+                bookmarks.add(bookmark.copy(id = newId(), folder = mapped(bookmark.folder), createdAt = now))
             }
+        } else {
+            inside.forEach { bookmark -> bookmark.folder = mapped(bookmark.folder) }
         }
+        save()
+        return true
+    }
+
+    /**
+     * Copies bookmarks into [folder] under new ids and returns how many were copied. A copy
+     * placed in the folder it came from gets " (copy)" after its title.
+     */
+    fun copyMany(ids: Collection<String>, folder: String): Int {
+        load()
+        if (ids.isEmpty()) return 0
+        val clean = normalizePath(folder).ifBlank { FOLDER_SPEED_DIAL }
+        ensureFolderPath(clean)
+        val now = System.currentTimeMillis()
+        val sources = bookmarks.filter { ids.contains(it.id) }
+        sources.forEachIndexed { index, source ->
+            val sameFolder = source.folder.equals(clean, true)
+            bookmarks.add(
+                source.copy(
+                    id = newId(),
+                    title = if (sameFolder) "${source.title} (copy)" else source.title,
+                    folder = clean,
+                    createdAt = now + index
+                )
+            )
+        }
+        if (sources.isNotEmpty()) save()
+        return sources.size
+    }
+
+    fun renameBookmark(id: String, title: String): Boolean {
+        load()
+        val clean = title.trim()
+        if (clean.isEmpty()) return false
+        val bookmark = bookmarks.firstOrNull { it.id == id } ?: return false
+        bookmark.title = clean
         save()
         return true
     }

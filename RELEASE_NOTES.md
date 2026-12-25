@@ -1,3 +1,44 @@
+# Omni Browser 13.0 — word lookup, file-manager bookmarks, zoom in one control, Extensions removed
+
+versionCode **27**, versionName **13.0**, same key, installs over 12.0.
+
+## What is new
+
+- **Long-press a word to look it up.** A long press on plain text selects the word under your finger
+  (the highlight), copies it to the clipboard, and opens a draggable sheet with search results for it,
+  like Chrome's "Search" from a text selection. Drag the sheet up for the full results, ⤢ opens them in
+  a tab, ✕ closes it. Links, pictures and videos keep their own long-press menu.
+- **The bookmark manager is a file manager.** It shows a list or a grid (the choice is remembered), with
+  folders first. A path bar (⌂ Bookmarks › Work › Design) goes back to any folder above you. Long-press
+  selects; the action bar has Select all, Copy, Cut, Rename, Move to… and Delete. Copy and Cut fill a
+  clipboard that stays while you browse; open the folder you want and tap **Paste**. Pasting a folder
+  that already exists there asks: Replace, Keep both, or Skip. Find searches the current folder and
+  everything inside it. Sort and New folder are in the bottom bar. Built-in folders keep their names.
+- **One zoom control.** The toolbar zoom has two modes, chosen on the zoom panel: **Whole page** zooms
+  everything on the page, and **Text only** changes just the text size and keeps the layout. Each site
+  remembers its level in each mode. The toolbar shows the level of the mode you are in (text-only is
+  marked "Aa"). The separate "Text Size" row is gone.
+- **Extensions are removed.** The sidebar row, the Extensions and Store screens, the extension engine,
+  the YouTube blocker and the Settings entry are gone. A one-time cleanup removes their stored files.
+  Old backups that contain extension data still restore; that part is ignored.
+- **"Element rules" row removed from the sidebar.** The rules themselves stay in Settings → Element rules.
+
+## Not yet verified on a device
+
+- The word lookup: the highlight and copy on real pages, and how it sits next to the page's own text
+  selection and its menu. Report any site where the wrong word is picked.
+- The bookmark manager: list and grid, multi-select, Copy/Cut/Paste between folders, the conflict prompt,
+  rename, path bar and sort, on a real phone.
+- The merged zoom: whole-page and text-only levels on a page with a fixed layout, and that switching
+  mode does not scale the text twice.
+
+## Tests
+
+- Build and unit tests run in CI (`:app:testDebugUnitTest :app:assembleDebug :app:assembleRelease`).
+- Page-script suite (`tools/rules-test`): see the run noted in the pull request.
+
+---
+
 # Omni Browser 12.0 — keyboard, video downloader, Cyberpunk panels, top of page
 
 versionCode **26**, versionName **12.0**, same key, installs over 11.0.
