@@ -1,4 +1,4 @@
-# R8 keep-check (run 77)
+# R8 keep-check (run 78)
 
 ```
 ok       OmniApp
@@ -10,6 +10,6 @@ ok       TabsActivity
 ok       BookmarksActivity
 ok       SettingsActivity
 ok       FiltersActivity
-ok       ExtensionsActivity
+MISSING  ExtensionsActivity
 ok       assets/filters/omni-base.txt
 ```
