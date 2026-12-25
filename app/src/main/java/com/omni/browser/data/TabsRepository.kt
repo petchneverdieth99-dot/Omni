@@ -107,6 +107,10 @@ object TabsRepository {
 
     fun tabsIn(groupId: String): List<BrowserTab> = tabs.filter { it.groupId == groupId }
 
+    /** The name a group shows: its own name, or its tab count when it has no name. */
+    fun labelOf(group: TabGroup): String =
+        group.name.ifBlank { tabsIn(group.id).size.toString() }
+
     fun tabCount(): Int = tabs.size
 
     // ---------------------------------------------------------------- groups
@@ -129,10 +133,13 @@ object TabsRepository {
         return group
     }
 
+    /**
+     * 14.0: a blank name is kept blank; the group then shows its tab count (see [labelOf]).
+     */
     fun createGroup(name: String, color: Int, incognito: Boolean = false): TabGroup {
         val group = TabGroup(
             id = newId(),
-            name = name.ifBlank { "Group ${groups.size + 1}" },
+            name = name.trim(),
             color = color,
             incognito = incognito,
             createdAt = System.currentTimeMillis()
@@ -277,8 +284,8 @@ object TabsRepository {
         if (tab.groupId == targetGroupId) return "Tab is already in that group"
         val source = group(tab.groupId)
         val target = group(targetGroupId) ?: return "Target group not found"
-        if (source?.locked == true) return "Source group “${source.name}” is locked"
-        if (target.locked) return "Target group “${target.name}” is locked"
+        if (source?.locked == true) return "Source group “${labelOf(source)}” is locked"
+        if (target.locked) return "Target group “${labelOf(target)}” is locked"
         tab.groupId = targetGroupId
         tab.updatedAt = System.currentTimeMillis()
         if (activeTabId == tabId) activeGroupId = targetGroupId

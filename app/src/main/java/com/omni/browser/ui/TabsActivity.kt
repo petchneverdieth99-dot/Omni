@@ -42,7 +42,8 @@ import com.omni.browser.util.Ui
  * Drag and drop: a tab dropped on a group card joins it, a tab dropped on another
  * loose tab creates a new group with both, a group dropped on a group merges them.
  */
-private const val PHONE_RATIO = 2.0f
+// 14.0: a switcher card is a square (height = width)
+private const val PHONE_RATIO = 1.0f
 
 /** 9.0: the switcher grid is always four cards across. */
 private const val SWITCHER_COLUMNS = 4
@@ -163,7 +164,7 @@ class TabsActivity : BaseActivity() {
             val group = TabsRepository.group(insideGroupId)
             rows.add(Row(TYPE_ADD, group, null))
             TabsRepository.tabsIn(insideGroupId).forEach { tab -> rows.add(Row(TYPE_TAB, group, tab)) }
-            toolbar.title = "📁 " + (group?.name ?: "Group").uppercase()
+            toolbar.title = "📁 " + (group?.let { TabsRepository.labelOf(it) } ?: "Group").uppercase()
             toolbar.subtitle = TabsRepository.tabsIn(insideGroupId).size.toString() +
                 " tabs in this folder · drag a tab to another cell"
             newTabButton.visibility = View.GONE
@@ -264,20 +265,26 @@ class TabsActivity : BaseActivity() {
                         Ui.toast(
                             this,
                             "Moved to position " + position + " in “" +
-                                (from.group?.name ?: "this folder") + "”"
+                                (from.group?.let { TabsRepository.labelOf(it) } ?: "this folder") + "”"
                         )
                     }
                 } else {
-                    // different folder (or a loose tab): a new folder with both
-                    val created = TabsRepository.createGroup(
-                        Avatars.hostLabel(tab.url).ifBlank { "Folder" } + " + " +
-                            Avatars.hostLabel(targetTab.url).ifBlank { "tab" },
-                        Ui.GROUP_COLORS[TabsRepository.groups.size % Ui.GROUP_COLORS.size]
-                    )
-                    TabsRepository.moveTab(tab.id, created.id)
-                    TabsRepository.moveTab(targetTab.id, created.id)
-                    TabsRepository.selectTab(tab.id)
-                    Ui.toast(this, "Created folder “${created.name}”")
+                    // different folder (or a loose tab): a new folder with both, named in the panel
+                    GroupPanel.show(
+                        this,
+                        "New tab group",
+                        "",
+                        Ui.GROUP_COLORS[TabsRepository.groups.size % Ui.GROUP_COLORS.size],
+                        "Create"
+                    ) { name, color ->
+                        val created = TabsRepository.createGroup(name, color)
+                        TabsRepository.moveTab(tab.id, created.id)
+                        TabsRepository.moveTab(targetTab.id, created.id)
+                        TabsRepository.selectTab(tab.id)
+                        ChangeBus.tabsChanged()
+                        reload()
+                        Ui.toast(this, "Created folder “${TabsRepository.labelOf(created)}”")
+                    }
                 }
             }
             // tab dropped on a folder *card*: join that folder
@@ -287,7 +294,7 @@ class TabsActivity : BaseActivity() {
                 } else {
                     val error = TabsRepository.moveTab(tab.id, targetGroup.id)
                     if (error != null) Ui.toast(this, error)
-                    else Ui.toast(this, "Moved to “${targetGroup.name}”")
+                    else Ui.toast(this, "Moved to “${TabsRepository.labelOf(targetGroup)}”")
                 }
             }
             // folder dropped on a folder: merge
@@ -296,7 +303,7 @@ class TabsActivity : BaseActivity() {
                 from.group.id != targetGroup.id -> {
                 val error = TabsRepository.mergeGroups(from.group.id, targetGroup.id)
                 if (error != null) Ui.toast(this, error)
-                else Ui.toast(this, "Merged into “${targetGroup.name}”")
+                else Ui.toast(this, "Merged into “${TabsRepository.labelOf(targetGroup)}”")
             }
         }
         ChangeBus.tabsChanged()
@@ -354,16 +361,20 @@ class TabsActivity : BaseActivity() {
         finish()
     }
 
+    /** 14.0: a new group is named and coloured in the panel; an empty name shows the tab count. */
     private fun createGroupDialog() {
-        Ui.input(this, "New tab group", "", "Group name") { name ->
-            val group = TabsRepository.createGroup(
-                name,
-                Ui.GROUP_COLORS[TabsRepository.groups.size % Ui.GROUP_COLORS.size]
-            )
+        GroupPanel.show(
+            this,
+            "New tab group",
+            "",
+            Ui.GROUP_COLORS[TabsRepository.groups.size % Ui.GROUP_COLORS.size],
+            "Create"
+        ) { name, color ->
+            val group = TabsRepository.createGroup(name, color)
             TabsRepository.selectGroup(group.id)
             ChangeBus.tabsChanged()
             reload()
-            Ui.toast(this, "Group “${group.name}” created")
+            Ui.toast(this, "Group “${TabsRepository.labelOf(group)}” created")
         }
     }
 
@@ -384,7 +395,7 @@ class TabsActivity : BaseActivity() {
             if (group.locked) "🔓   Unlock folder" else "🔒   Lock folder"
         )
         MaterialAlertDialogBuilder(this)
-            .setTitle("📁  " + group.name)
+            .setTitle("📁  " + TabsRepository.labelOf(group))
             .setItems(options.toTypedArray()) { _, which ->
                 when (which) {
                     0 -> addTabTo(group)
@@ -441,7 +452,7 @@ class TabsActivity : BaseActivity() {
             "Close every tab in this folder"
         )
         MaterialAlertDialogBuilder(this)
-            .setTitle(group.name)
+            .setTitle(TabsRepository.labelOf(group))
             .setItems(options.toTypedArray()) { _, which ->
                 when (which) {
                     0 -> {
@@ -581,9 +592,10 @@ class TabsActivity : BaseActivity() {
         val cardWidth = slot - Ui.dp(this, 4f)
         return (cardWidth * PHONE_RATIO).toInt()
     }
-    private fun tabTopRadius(): Float = Ui.dp(this, 12f).toFloat()
-    private fun tabBottomRadius(): Float = Ui.dp(this, 12f).toFloat()
-    private fun folderRadius(): Float = Ui.dp(this, 12f).toFloat()
+    // 14.0: tabs are squares; a group keeps its folder body with square corners
+    private fun tabTopRadius(): Float = 0f
+    private fun tabBottomRadius(): Float = 0f
+    private fun folderRadius(): Float = 0f
 
     private fun cardSlot(card: View, height: Int) {
         card.layoutParams = RecyclerView.LayoutParams(
@@ -855,7 +867,7 @@ class TabsActivity : BaseActivity() {
                 insideGroupId = group.id
                 reload()
             }
-            holder.title.text = group.name
+            holder.title.text = TabsRepository.labelOf(group)
             holder.title.setTypeface(ThemeManager.headingTypeface(), android.graphics.Typeface.BOLD)
             holder.title.setTextColor(Color.WHITE)
             holder.dot.visibility = View.GONE
@@ -893,7 +905,7 @@ class TabsActivity : BaseActivity() {
                     showGroupMenuFull(group)
                     true
                 }
-                holder.frame.contentDescription = "Empty folder " + group.name
+                holder.frame.contentDescription = "Empty folder " + TabsRepository.labelOf(group)
                 return
             }
             holder.mosaic.visibility = View.VISIBLE
@@ -932,7 +944,7 @@ class TabsActivity : BaseActivity() {
                 showGroupMenuFull(group)
                 true
             }
-            holder.frame.contentDescription = "Folder " + group.name + ", " + members.size + " tabs"
+            holder.frame.contentDescription = "Folder " + TabsRepository.labelOf(group) + ", " + members.size + " tabs"
         }
 
         private fun bindTab(holder: TabHolder, tab: BrowserTab) {

@@ -1,3 +1,42 @@
+# Omni Browser 14.0 — square tabs, folder groups, tab menu, group naming, blank-page fix
+
+versionCode **28**, versionName **14.0**, same key, installs over 13.0.
+
+## What is new
+
+- **Square tabs.** Switcher cards are squares (height equals width, four across as before). Tabs in
+  the strip have square corners.
+- **Tab groups are folders.** A group in the strip is drawn as a file-explorer folder: a small tab on
+  its top-left and a body under it. An unnamed group shows its tab count as its name.
+- **Tab menu.** Holding a tab opens its menu: Reload, Add tab to new group, Add tab to group…, Pin or
+  Unpin, Duplicate, Copy link and Close. Dragging a tab out of the strip opens the same menu.
+  "Add tab to group…" moves the tab in the background: you stay on the page you are reading, and
+  the switcher does not open. Locked groups are not offered.
+- **Reordering in the strip.** Any tab can be lifted and moved along the strip, not only the current one.
+- **New tab group panel.** Creating a group (from the strip, the switcher, a tab dropped on a tab,
+  or the tab menu) opens a panel with a name field and a colour row. A blank name is allowed; the
+  group then shows its tab count, and the count updates as tabs are added and removed.
+- **Blank pages.** A page that loads and paints nothing is loaded again once from a clean start.
+  If it is still blank, the tab says so. Reload with an empty tab now loads the page instead of doing nothing.
+- **Keyboard in dialogs.** The name panel and the input dialogs no longer open the keyboard when they
+  appear. It opens only when you tap the field.
+- **About line** shows the real version.
+
+Also in this version, from 13.0: word lookup (long-press a word for a draggable search sheet), the
+file-manager bookmark manager, one zoom control with whole-page and text-only modes, Extensions removed,
+and the "Element rules" sidebar row removed.
+
+## Not in this version
+
+- **Pinch-zoom lock (item 6).** Not shipped yet. The exact behaviour needs to be confirmed before it is built.
+
+## Not yet verified on a device
+
+- Tab drag: lifting and reordering any tab, dragging out to open the menu, and horizontal scrolling of the strip.
+- The folder shape of groups on different themes and text sizes.
+- The blank-page retry: whether it catches the real cases, and whether it ever reloads a page that was fine.
+- The group name panel and the empty-name tab count across all creation paths.
+
 # Omni Browser 13.0 — word lookup, file-manager bookmarks, zoom in one control, Extensions removed
 
 versionCode **27**, versionName **13.0**, same key, installs over 12.0.

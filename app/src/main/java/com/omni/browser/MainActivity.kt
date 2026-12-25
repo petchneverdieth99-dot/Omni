@@ -1,5 +1,8 @@
 package com.omni.browser
 
+import com.omni.browser.browser.BlankPageCheck
+import com.omni.browser.ui.GroupPanel
+
 import android.annotation.SuppressLint
 import android.app.DownloadManager
 import android.content.ActivityNotFoundException
@@ -181,6 +184,8 @@ class MainActivity : BaseActivity() {
     private val webViews = HashMap<String, WebView>()
     // 7.10: the tabs whose reader position is locked (cleared when the tab starts a new page)
     private val lockedTabs = HashSet<String>()
+    // 14.0: a blank page is loaded again once from a clean start; this remembers which
+    private val blankRetried = HashSet<String>()
     // 11.0: the tabs whose next finished load may put the reader back where they were: the
     // tabs restored at app start, and a reload. Any other load (a link, a next-page button,
     // a typed address) starts at the top of the page.
@@ -536,7 +541,10 @@ class MainActivity : BaseActivity() {
         }
         btnReload.setOnClickListener { reloadOrStop() }
         btnReload.setOnLongClickListener {
-            currentWebView()?.let { view ->
+            val view = currentWebView()
+            if (view == null) {
+                showTab(TabsRepository.activeTabId)
+            } else {
                 view.clearCache(true)
                 view.reload()
                 Ui.toast(this, "Hard reload")
@@ -656,6 +664,7 @@ class MainActivity : BaseActivity() {
             drawerLayout.closeDrawers()
             customizeHome()
         }
+        findViewById<TextView>(R.id.btnLeftAbout).text = "ⓘ   About Omni " + appVersionName()
         findViewById<TextView>(R.id.btnLeftAbout).setOnClickListener {
             drawerLayout.closeDrawers()
             showAbout()
@@ -934,7 +943,12 @@ class MainActivity : BaseActivity() {
     }
 
     private fun reloadOrStop() {
-        val view = currentWebView() ?: return
+        // 14.0: no WebView for the tab (it was dropped after a crash, or never shown): show it,
+        // which loads it again, instead of doing nothing
+        val view = currentWebView() ?: run {
+            showTab(TabsRepository.activeTabId)
+            return
+        }
         val tabId = TabsRepository.activeTabId
         if (tabLoading.contains(tabId)) {
             view.stopLoading()
@@ -1159,7 +1173,7 @@ class MainActivity : BaseActivity() {
         ChangeBus.tabsChanged()
         tabStrip.refresh()
         updateChrome()
-        Ui.toast(this, "Opened in the background · ${TabsRepository.group(groupId)?.name ?: "this group"}")
+        Ui.toast(this, "Opened in the background · ${TabsRepository.group(groupId)?.let { TabsRepository.labelOf(it) } ?: "this group"}")
     }
 
     /**
@@ -1191,7 +1205,7 @@ class MainActivity : BaseActivity() {
         ChangeBus.tabsChanged()
         tabStrip.refresh()
         showTab(tab.id)
-        Ui.toast(this, "Opened in ${TabsRepository.group(gid)?.name ?: "this group"}")
+        Ui.toast(this, "Opened in ${TabsRepository.group(gid)?.let { TabsRepository.labelOf(it) } ?: "this group"}")
     }
 
     /**
@@ -1317,13 +1331,20 @@ class MainActivity : BaseActivity() {
         Ui.toast(this, "Incognito: history is not saved and cookies are cleared when this group closes")
     }
 
+    /** 14.0: a new group is named and coloured in a panel; an empty name shows the tab count. */
     private fun promptNewGroup() {
-        Ui.input(this, "New tab group", "", "Group name") { name ->
-            val group = TabsRepository.createGroup(name, Ui.GROUP_COLORS[0])
+        GroupPanel.show(
+            this,
+            "New tab group",
+            "",
+            Ui.GROUP_COLORS[TabsRepository.groups.size % Ui.GROUP_COLORS.size],
+            "Create"
+        ) { name, color ->
+            val group = TabsRepository.createGroup(name, color)
             val tab = TabsRepository.addTab(group.id, SearchEngine.START_PAGE, "New tab")
             TabsRepository.selectTab(tab.id)
             showTab(tab.id)
-            Ui.toast(this, "Group “${group.name}” created")
+            Ui.toast(this, "Group “${TabsRepository.labelOf(group)}” created")
         }
     }
 
@@ -1575,43 +1596,156 @@ class MainActivity : BaseActivity() {
         }
     }
 
+    /**
+     * 14.0: the tab menu. A hold on a tab, or dragging a tab out of the strip, opens it.
+     * Reload; add the tab to a new group; add it to another group in the background, so the
+     * reader stays on the page; and the older actions (pin, duplicate, copy, close).
+     */
     private fun tabLongPress(tabId: String) {
         val tab = TabsRepository.tab(tabId) ?: return
-        val options = arrayOf(
+        val labels = arrayOf(
+            "Reload",
+            "Add tab to new group",
+            "Add tab to group…",
             if (tab.pinned) "Unpin tab" else "Pin tab",
-            "Close tab", "Duplicate tab", "Move to another group", "Copy link"
+            "Duplicate tab",
+            "Copy link",
+            "Close tab"
         )
         MaterialAlertDialogBuilder(this)
             .setTitle(tab.title.ifBlank { Ui.shortUrl(tab.url) })
-            .setItems(options) { _, which ->
+            .setItems(labels) { _, which ->
                 when (which) {
-                    0 -> togglePin(tabId)
-                    1 -> closeTab(tabId)
-                    2 -> openNewTab(tab.url, tab.groupId)
-                    3 -> {
-                        val groups = TabsRepository.groups.filter { it.id != tab.groupId && !it.locked }
-                        if (groups.isEmpty()) {
-                            Ui.toast(this, "No other unlocked group")
-                        } else {
-                            val names = groups.map { it.name }.toTypedArray()
-                            MaterialAlertDialogBuilder(this)
-                                .setTitle("Move to group")
-                                .setItems(names) { _, index ->
-                                    val error = TabsRepository.moveTab(tabId, groups[index].id)
-                                    if (error != null) Ui.toast(this, error)
-                                    tabStrip.refresh()
-                                }
-                                .show()
-                        }
-                    }
-                    else -> {
+                    0 -> reloadTab(tabId)
+                    1 -> addTabToNewGroup(tabId)
+                    2 -> chooseGroupForTab(tabId)
+                    3 -> togglePin(tabId)
+                    4 -> openNewTab(tab.url, tab.groupId)
+                    5 -> {
                         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         clipboard.setPrimaryClip(ClipData.newPlainText("link", tab.url))
                         Ui.toast(this, "Link copied")
                     }
+                    6 -> closeTab(tabId)
+                    else -> Unit
                 }
             }
             .show()
+    }
+
+    /** 14.0: reloads a tab from its menu. The current tab reloads as ⟳ does; another reloads behind. */
+    private fun reloadTab(tabId: String) {
+        if (tabId == TabsRepository.activeTabId) {
+            reloadOrStop()
+            return
+        }
+        val tab = TabsRepository.tab(tabId) ?: return
+        if (SearchEngine.isHomeUrl(tab.url)) return
+        val view = webViews[tabId]
+        if (view != null) {
+            restoreOnNextLoad[tabId] = view.url ?: tab.url
+            view.reload()
+        } else {
+            // a sleeping tab: it loads now, behind the page on screen
+            val created = createTabWebView(tab, loadNow = true)
+            webViews[tabId] = created
+            webContainer.addView(created)
+        }
+    }
+
+    /** 14.0: moves [tabId] into a brand-new group as its first tab, after the panel names it. */
+    private fun addTabToNewGroup(tabId: String) {
+        val tab = TabsRepository.tab(tabId) ?: return
+        val source = TabsRepository.group(tab.groupId)
+        if (source?.locked == true) {
+            Ui.toast(this, "“${TabsRepository.labelOf(source)}” is locked")
+            return
+        }
+        GroupPanel.show(
+            this,
+            "New tab group",
+            "",
+            Ui.GROUP_COLORS[TabsRepository.groups.size % Ui.GROUP_COLORS.size],
+            "Create"
+        ) { name, color ->
+            val group = TabsRepository.createGroup(name, color)
+            val error = TabsRepository.moveTab(tabId, group.id)
+            if (error != null) {
+                Ui.toast(this, error)
+            } else {
+                TabsRepository.moveTabInGroup(tabId, 0)
+                Ui.toast(this, "Added to “${TabsRepository.labelOf(group)}”")
+            }
+            ChangeBus.tabsChanged()
+            tabStrip.refresh()
+            updateChrome()
+        }
+    }
+
+    /**
+     * 14.0: lists the other groups and moves the tab into the one picked. It happens in the
+     * background: the reader stays on the page they are reading. The tab's own group is not
+     * offered; locked groups are not offered either.
+     */
+    private fun chooseGroupForTab(tabId: String) {
+        val tab = TabsRepository.tab(tabId) ?: return
+        // every group but the tab's own (the group you are reading in is a valid target)
+        val targets = TabsRepository.groups.filter { it.id != tab.groupId && !it.locked }
+        if (targets.isEmpty()) {
+            Ui.toast(this, "No other group to add it to. Use “Add tab to new group”.")
+            return
+        }
+        val labels = targets.map { group ->
+            TabsRepository.labelOf(group) + "  ·  " + TabsRepository.tabsIn(group.id).size + " tabs"
+        }.toTypedArray()
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Add tab to group")
+            .setItems(labels) { _, which ->
+                val target = targets[which]
+                val error = TabsRepository.moveTab(tabId, target.id)
+                if (error != null) {
+                    Ui.toast(this, error)
+                } else {
+                    Ui.toast(this, "Added to “${TabsRepository.labelOf(target)}”")
+                }
+                ChangeBus.tabsChanged()
+                tabStrip.refresh()
+                updateChrome()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    /**
+     * 14.0: a page that loads and paints nothing is loaded again once, from a clean start
+     * (its saved scroll place is forgotten, and the cache for it is dropped). If it is still
+     * blank, the reader is told, instead of being left with an empty tab.
+     */
+    private fun scheduleBlankCheck(view: WebView, tabId: String, url: String) {
+        if (!url.startsWith("http")) return
+        view.postDelayed(Runnable {
+            if (view.url?.let { normalizeUrl(it) } != url) return@Runnable
+            view.evaluateJavascript(BlankPageCheck.SCRIPT) { result ->
+                val key = "$tabId|$url"
+                if (result?.contains(BlankPageCheck.BLANK) != true) {
+                    blankRetried.remove(key)
+                    return@evaluateJavascript
+                }
+                if (blankRetried.add(key)) {
+                    ScrollMemory.save(applicationContext, url, 0)
+                    restoreOnNextLoad.remove(tabId)
+                    view.loadUrl(url)
+                } else {
+                    Ui.toast(this, "This page came up empty. Tap ⟳ to try again, or open it in another browser.")
+                }
+            }
+        }, 1500L)
+    }
+
+    private fun appVersionName(): String = try {
+        packageManager.getPackageInfo(packageName, 0).versionName ?: ""
+    } catch (t: Throwable) {
+        ""
     }
 
     /**
@@ -2693,6 +2827,7 @@ class MainActivity : BaseActivity() {
                 maybeHighlight(view)
             }
             maybeAutoTranslate(view, tabId, clean)
+            scheduleBlankCheck(view, tabId, clean)
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
@@ -3290,7 +3425,7 @@ class MainActivity : BaseActivity() {
     /** Name of the group the current tab lives in, for the "in group" row. */
     private fun currentGroupName(): String {
         val group = TabsRepository.activeGroup()
-        return if (group == null) "This group" else "In “${group.name}”"
+        return if (group == null) "This group" else "In “${TabsRepository.labelOf(group)}”"
     }
 
     /** 6.1: Chrome's "Open in incognito tab". */

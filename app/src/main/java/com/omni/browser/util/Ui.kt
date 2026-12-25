@@ -70,12 +70,16 @@ object Ui {
         val pad = dp(activity, 20f)
         wrapper.setPadding(pad, dp(activity, 6f), pad, 0)
         wrapper.addView(input)
-        AlertDialog.Builder(activity)
+        val dialog = AlertDialog.Builder(activity)
             .setTitle(title)
             .setView(wrapper)
             .setNegativeButton("Cancel", null)
             .setPositiveButton("OK") { _, _ -> onOk(input.text.toString().trim()) }
             .show()
+        // the keyboard opens only on the user's own tap in the field, never on open
+        dialog.window?.setSoftInputMode(
+            android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+        )
     }
 
     fun pickColor(activity: Activity, initial: Int, onPick: (Int) -> Unit) {

@@ -20,6 +20,7 @@ import com.omni.browser.data.SearchEngine
 import com.omni.browser.data.TabGroup
 import com.omni.browser.data.TabsRepository
 import com.omni.browser.util.Favicons
+import com.omni.browser.util.FolderDrawable
 import com.omni.browser.util.ThemeManager
 import com.omni.browser.util.Ui
 
@@ -82,6 +83,11 @@ class TabStripView @JvmOverloads constructor(
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(6f), 0, dp(6f), 0)
     }
+
+    // 14.0: a press that holds this long lifts a tab (any tab); a lifted tab dragged this far
+    // out of the strip opens the tab menu instead of a reorder
+    private val LIFT_DELAY_MS = 380L
+    private val OUT_OF_STRIP_DP = 44f
 
     private var dragTabId: String? = null
     private var dragChip: View? = null
@@ -200,32 +206,23 @@ class TabStripView @JvmOverloads constructor(
         val chip = LinearLayout(context)
         chip.orientation = HORIZONTAL
         chip.gravity = Gravity.CENTER_VERTICAL
-        chip.setPadding(dp(9f), 0, dp(9f), 0)
+        chip.setPadding(dp(10f), dp(3f), dp(9f), 0)
         chip.tag = "group:" + group.id
-        chip.background = if (active) {
-            Ui.newShape(0f).apply {
-                setColor(neon(group.color, 26))
-                setStroke(dp(1f).coerceAtLeast(1),
-                    if (group.color == Color.WHITE || group.color == 0) accent() else group.color)
-                cornerRadius = dp(9f).toFloat()
-            }
-        } else {
-            Ui.newShape(0f).apply {
-                setColor(ThemeManager.elevated())
-                setStroke(dp(1f).coerceAtLeast(1), neon(accent(), 30))
-                cornerRadius = dp(9f).toFloat()
-            }
-        }
+        // 14.0: a tab group is a folder of a file explorer: a tab on its top-left
+        val tint = if (group.color == Color.WHITE || group.color == 0) accent() else group.color
+        chip.background = FolderDrawable(
+            fill = if (active) neon(tint, 30) else ThemeManager.elevated(),
+            stroke = if (active) tint else neon(accent(), 45),
+            strokePx = dp(1f).coerceAtLeast(1).toFloat(),
+            density = density
+        )
         chip.layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, dp(28f)).apply {
             marginEnd = dp(4f)
         }
 
-        val dot = View(context)
-        dot.background = rounded(group.color, dp(4f))
-        chip.addView(dot, LayoutParams(dp(7f), dp(7f)).apply { marginEnd = dp(6f) })
-
         val name = TextView(context)
-        name.text = group.name
+        // 14.0: an unnamed group shows its tab count instead of a name
+        name.text = TabsRepository.labelOf(group)
         name.textSize = 11f
         name.maxLines = 1
         name.setTextColor(if (active) group.color else mutedText())
@@ -237,11 +234,13 @@ class TabStripView @JvmOverloads constructor(
         }
         chip.addView(name)
 
-        val count = TextView(context)
-        count.text = " " + TabsRepository.tabsIn(group.id).size
-        count.textSize = 10.5f
-        count.setTextColor(if (active) group.color else mutedText())
-        chip.addView(count)
+        if (group.name.isNotBlank()) {
+            val count = TextView(context)
+            count.text = " " + TabsRepository.tabsIn(group.id).size
+            count.textSize = 10.5f
+            count.setTextColor(if (active) group.color else mutedText())
+            chip.addView(count)
+        }
 
         if (group.locked) {
             val lock = TextView(context)
@@ -282,17 +281,16 @@ class TabStripView @JvmOverloads constructor(
         chip.tag = "tab:$tabId"
         val active = tabId == TabsRepository.activeTabId
         val pinned = TabsRepository.tab(tabId)?.pinned == true
+        // 14.0: a tab is a square: no rounded corners (the Cyberpunk cut corners are removed too)
         chip.background = if (active) {
             Ui.newShape(0f).apply {
                 setColor(ThemeManager.elevated())
                 setStroke(dp(1.5f).coerceAtLeast(1), accent())
-                cornerRadius = dp(9f).toFloat()
             }
         } else {
             Ui.newShape(0f).apply {
                 setColor(ThemeManager.alpha(ThemeManager.text(), 6))
                 setStroke(dp(1f).coerceAtLeast(1), neon(accent(), 18))
-                cornerRadius = dp(9f).toFloat()
             }
         }
         chip.layoutParams = LayoutParams(dp(152f), dp(28f)).apply { marginEnd = dp(4f) }
@@ -351,7 +349,12 @@ class TabStripView @JvmOverloads constructor(
             private var downX = 0f
             private var downY = 0f
             private var downAt = 0L
-            private var dragging = false
+            // lifted: the press held long enough to take the tab (any tab, not only the current one)
+            private var lifted = false
+            // travelled: the lifted tab was moved sideways, so it is a reorder, not a menu
+            private var travelled = false
+            // handedOff: the tab was dragged out of the strip, and the tab menu owns this touch
+            private var handedOff = false
             private var startScroll = 0
 
             private fun reset(chip: View) {
@@ -367,8 +370,9 @@ class TabStripView @JvmOverloads constructor(
                 }
             }
 
-            private val startDrag = Runnable {
-                dragging = true
+            private val liftRunnable = Runnable {
+                lifted = true
+                travelled = false
                 dragTabId = tabId
                 dragChip = chip
                 dragRow = chip.parent as? ViewGroup
@@ -380,6 +384,7 @@ class TabStripView @JvmOverloads constructor(
                 chip.scaleY = 1.03f
                 chip.elevation = dp(8f).toFloat()
                 try {
+                    // the row must not scroll away from a lifted tab
                     (chip.parent as? ViewGroup)?.requestDisallowInterceptTouchEvent(true)
                 } catch (t: Throwable) {
                     // ignore
@@ -399,57 +404,81 @@ class TabStripView @JvmOverloads constructor(
                         downX = event.rawX
                         downY = event.rawY
                         downAt = System.currentTimeMillis()
-                        dragging = false
-                        chip.postDelayed(startDrag, 420L)
-                        // the gesture is ours now: without this the chip never sees
-                        // the moves that follow and the long press timer is orphaned
+                        lifted = false
+                        travelled = false
+                        handedOff = false
+                        chip.postDelayed(liftRunnable, LIFT_DELAY_MS)
+                        // the gesture is ours until it ends: the timer and the moves stay with us
                         return true
                     }
 
                     MotionEvent.ACTION_MOVE -> {
-                        if (!dragging) {
-                            if (Math.abs(event.rawX - downX) > dp(12f) ||
-                                Math.abs(event.rawY - downY) > dp(12f)
-                            ) {
-                                chip.removeCallbacks(startDrag)
+                        if (handedOff) return true
+                        val dx = event.rawX - downX
+                        val dy = event.rawY - downY
+                        if (!lifted) {
+                            // moved before the lift: a scroll or a slip, not a drag
+                            if (Math.abs(dx) > dp(10f) || Math.abs(dy) > dp(10f)) {
+                                chip.removeCallbacks(liftRunnable)
                             }
-                        } else {
-                            // the finger's movement, plus whatever the row scrolled under it,
-                            // so the tab stays exactly under the finger while the row auto-scrolls
-                            chip.translationX = (event.rawX - downX) + ((scrollOf(chip)?.scrollX ?: 0) - startScroll)
-                            autoScroll(chip, event.rawX)
-                            updateDropIndex(chip)
-                            slideNeighbours(chip)
+                            return true
                         }
+                        if (Math.abs(dy) > dp(OUT_OF_STRIP_DP)) {
+                            // dragged out of the strip: the tab menu takes over this touch
+                            handedOff = true
+                            lifted = false
+                            cancelDrag(chip)
+                            onLongPressTab?.invoke(tabId)
+                            return true
+                        }
+                        if (Math.abs(dx) > dp(4f)) travelled = true
+                        // the finger's movement, plus whatever the row scrolled under it,
+                        // so the tab stays exactly under the finger while the row auto-scrolls
+                        chip.translationX = dx + ((scrollOf(chip)?.scrollX ?: 0) - startScroll)
+                        autoScroll(chip, event.rawX)
+                        updateDropIndex(chip)
+                        slideNeighbours(chip)
                         return true
                     }
 
                     MotionEvent.ACTION_UP -> {
-                        chip.removeCallbacks(startDrag)
-                        if (dragging) {
-                            dragging = false
-                            settleDrop(chip, tabId)
-                        } else if (dropping) {
-                            // the end of a drag that is still settling: not a tap
-                        } else {
-                            // a plain tap still selects the tab
-                            val quick = System.currentTimeMillis() - downAt < 420L
-                            val still = Math.abs(event.rawX - downX) <= dp(12f) &&
-                                Math.abs(event.rawY - downY) <= dp(12f)
-                            reset(chip)
-                            if (quick && still) chip.performClick()
+                        chip.removeCallbacks(liftRunnable)
+                        when {
+                            handedOff -> handedOff = false
+                            lifted -> {
+                                lifted = false
+                                if (travelled) {
+                                    settleDrop(chip, tabId)
+                                } else {
+                                    // held and let go in place: the tab menu
+                                    cancelDrag(chip)
+                                    onLongPressTab?.invoke(tabId)
+                                }
+                            }
+                            dropping -> {
+                                // the end of a drag that is still settling: not a tap
+                            }
+                            else -> {
+                                // a plain tap still selects the tab
+                                val quick = System.currentTimeMillis() - downAt < LIFT_DELAY_MS
+                                val still = Math.abs(event.rawX - downX) <= dp(10f) &&
+                                    Math.abs(event.rawY - downY) <= dp(10f)
+                                reset(chip)
+                                if (quick && still) chip.performClick()
+                            }
                         }
                         return true
                     }
 
                     MotionEvent.ACTION_CANCEL -> {
-                        chip.removeCallbacks(startDrag)
-                        if (dragging) {
-                            dragging = false
+                        chip.removeCallbacks(liftRunnable)
+                        if (lifted) {
+                            lifted = false
                             cancelDrag(chip)
                         } else {
                             reset(chip)
                         }
+                        handedOff = false
                         return true
                     }
                 }
