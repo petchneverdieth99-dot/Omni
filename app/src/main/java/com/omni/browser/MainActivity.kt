@@ -66,8 +66,6 @@ import com.omni.browser.browser.PageZoom
 import com.omni.browser.browser.PinchFreeze
 import com.omni.browser.browser.PinchWebView
 import com.omni.browser.browser.AdOverlayGuard
-import androidx.webkit.WebViewCompat
-import androidx.webkit.WebViewFeature
 import com.omni.browser.browser.ContextScript
 import com.omni.browser.browser.FeedPager
 import com.omni.browser.browser.RuleScript
@@ -3517,7 +3515,11 @@ class MainActivity : BaseActivity() {
                 } catch (t: Throwable) {
                     // the page may be gone; nothing to copy
                 }
-                2 -> try { view.selectAll() } catch (t: Throwable) { }
+                2 -> try {
+                    view.evaluateJavascript("document.execCommand('selectAll')", null)
+                } catch (t: Throwable) {
+                    // the page may be gone; nothing to select
+                }
                 3 -> lookUpWord(word)
             }
             true

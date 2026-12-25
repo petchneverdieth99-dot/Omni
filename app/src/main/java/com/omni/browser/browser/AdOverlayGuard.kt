@@ -80,3 +80,4 @@ object AdOverlayGuard {
   } catch (e) { }
 })();
 """
+}
