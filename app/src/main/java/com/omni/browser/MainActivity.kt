@@ -2611,6 +2611,12 @@ class MainActivity : BaseActivity() {
     }
 
     private val omniWebViewClient = object : WebViewClient() {
+        // 14.0: a pinch that changes the page's scale is seen here (WebView has no such callback)
+        override fun onScaleChanged(view: WebView, oldScale: Float, newScale: Float) {
+            super.onScaleChanged(view, oldScale, newScale)
+            (view as? PinchWebView)?.onPageScaleChanged()
+        }
+
 
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val target = request.url.toString()

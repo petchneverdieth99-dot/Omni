@@ -56,9 +56,11 @@ class PinchWebView @JvmOverloads constructor(
         return super.dispatchTouchEvent(event)
     }
 
-    override fun onScaleChanged(oldScale: Float, newScale: Float) {
-        super.onScaleChanged(oldScale, newScale)
-        // only a pinch counts: the page may change its own scale while it loads
+    /**
+     * Called from the page client's onScaleChanged (WebView itself has no such callback).
+     * Only a pinch counts: the page may change its own scale while it loads.
+     */
+    fun onPageScaleChanged() {
         if (multiTouch) evaluate()
     }
 
