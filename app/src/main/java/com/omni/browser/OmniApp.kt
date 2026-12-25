@@ -12,6 +12,7 @@ class OmniApp : Application() {
         Store.init(this)
         SettingsRepository.load()
         CrashLog.install(this)
+        CrashLog.keepMainLooperAlive(this)
         ThemeManager.applyNightMode()
         purgeExtensionLeftovers()
     }

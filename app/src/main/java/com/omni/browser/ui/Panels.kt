@@ -32,7 +32,6 @@ import com.omni.browser.data.SearchEngine
 import com.omni.browser.data.SettingsRepository
 import com.omni.browser.data.SiteAppsRepository
 import com.omni.browser.data.Store
-import com.omni.browser.data.WebPanelsRepository
 import com.omni.browser.util.Avatars
 import com.omni.browser.util.QrUtil
 import com.omni.browser.util.ThemeManager
@@ -893,92 +892,6 @@ object Panels {
                 }
             }
         }.start()
-    }
-
-    // ---------------------------------------------------- 5.0: web panel list
-
-    /** The pinned web panels, as a bottom sheet: open, add, rename or unpin. */
-    fun webPanels(
-        activity: Activity,
-        currentUrl: String?,
-        onOpen: (WebPanelsRepository.Panel) -> Unit
-    ) {
-        WebPanelsRepository.load()
-        var render: () -> Unit = {}
-        val sheet = createSheet(
-            activity,
-            "Web panels",
-            "Mobile sized sites that stay one tap away"
-        )
-        render = {
-            sheet.content.removeAllViews()
-            WebPanelsRepository.load()
-            if (WebPanelsRepository.panels.isEmpty()) {
-                sheet.content.addView(empty(activity, "No panels yet — pin the page you are on"))
-            }
-            WebPanelsRepository.panels.forEach { panel ->
-                sheet.content.addView(
-                    item(
-                        activity,
-                        panel.title.ifBlank { Avatars.hostLabel(panel.url) },
-                        Ui.shortUrl(panel.url),
-                        leading = avatar(activity, panel.title.ifBlank { panel.url }),
-                        onClick = {
-                            sheet.dialog.dismiss()
-                            onOpen(panel)
-                        },
-                        onLongClick = {
-                            MaterialAlertDialogBuilder(activity)
-                                .setTitle(panel.title)
-                                .setItems(arrayOf("Rename", "Unpin")) { _, which ->
-                                    if (which == 0) {
-                                        Ui.input(activity, "Panel name", panel.title, "Name") { value ->
-                                            WebPanelsRepository.rename(panel.id, value)
-                                            render()
-                                        }
-                                    } else {
-                                        WebPanelsRepository.remove(panel.id)
-                                        render()
-                                    }
-                                }
-                                .show()
-                        }
-                    )
-                )
-            }
-            sheet.content.addView(buttonRow(
-                activity,
-                listOf(
-                    "📌 Pin this page" to {
-                        if (currentUrl == null || !currentUrl.startsWith("http")) {
-                            Ui.toast(activity, "Open a website first")
-                        } else {
-                            val created = WebPanelsRepository.add(
-                                currentUrl,
-                                Avatars.hostLabel(currentUrl)
-                            )
-                            if (created != null) {
-                                sheet.dialog.dismiss()
-                                onOpen(created)
-                            }
-                        }
-                    },
-                    "＋ Add by address" to {
-                        Ui.input(activity, "Panel address", "https://", "https://…") { value ->
-                            val url = if (value.startsWith("http")) value else "https://" + value
-                            val created = WebPanelsRepository.add(url, Avatars.hostLabel(url))
-                            if (created == null) {
-                                Ui.toast(activity, "That address cannot be pinned")
-                            } else {
-                                render()
-                            }
-                        }
-                    }
-                )
-            ))
-        }
-        render()
-        sheet.dialog.show()
     }
 
     // --------------------------------------------------------- translate

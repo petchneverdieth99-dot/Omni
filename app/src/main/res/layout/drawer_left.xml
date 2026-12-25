@@ -71,10 +71,6 @@
                 android:id="@+id/btnLeftDownloads"
                 android:text="⬇   Downloads" />
 
-            <TextView
-                style="@style/DrawerRow"
-                android:id="@+id/btnLeftWebPanels"
-                android:text="🪟   Web panels  (pin any site)" />
 
             <TextView
                 style="@style/DrawerRow"

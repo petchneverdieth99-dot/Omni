@@ -65,6 +65,9 @@ import com.omni.browser.browser.ScrollMemory
 import com.omni.browser.browser.PageZoom
 import com.omni.browser.browser.PinchFreeze
 import com.omni.browser.browser.PinchWebView
+import com.omni.browser.browser.AdOverlayGuard
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import com.omni.browser.browser.ContextScript
 import com.omni.browser.browser.FeedPager
 import com.omni.browser.browser.RuleScript
@@ -84,7 +87,6 @@ import com.omni.browser.data.SettingsRepository
 import com.omni.browser.data.SearchHistoryRepository
 import com.omni.browser.data.SiteAppsRepository
 import com.omni.browser.data.TabsRepository
-import com.omni.browser.data.WebPanelsRepository
 import com.omni.browser.data.ZoomRepository
 import com.omni.browser.ui.BookmarksActivity
 import com.omni.browser.ui.LivePreviewSheet
@@ -93,7 +95,6 @@ import com.omni.browser.ui.HomePageView
 import com.omni.browser.ui.Panels
 import com.omni.browser.ui.SettingsActivity
 import com.omni.browser.ui.TabStripView
-import com.omni.browser.ui.WebPanelHost
 import com.omni.browser.ui.TabsActivity
 import com.omni.browser.util.Favicons
 import com.omni.browser.util.MediaSaver
@@ -144,7 +145,6 @@ class MainActivity : BaseActivity() {
     private lateinit var btnBookmarkPage: TextView
     private lateinit var btnTabs: TextView
     private lateinit var btnZoom: TextView
-    private lateinit var webPanels: WebPanelHost
     private var lastTouchAt = 0L
     private var lastTouchWasAnchor = false
     private var touchDownX = 0f
@@ -278,16 +278,6 @@ class MainActivity : BaseActivity() {
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         bindViews()
         setupUi()
-        WebPanelsRepository.load()
-        webPanels = WebPanelHost(this)
-        try {
-            (findViewById<ViewGroup>(android.R.id.content)).addView(webPanels.build())
-        } catch (t: Throwable) {
-            // the panel stays optional if the content view is not ready
-        }
-        webPanels.onClose {
-            if (TabsRepository.activeTabId.isNotEmpty()) showTab(TabsRepository.activeTabId)
-        }
         openSession()
         if (retired > 0) {
             Ui.toast(
@@ -370,13 +360,6 @@ class MainActivity : BaseActivity() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(keepAliveTick)
-        if (this::webPanels.isInitialized) {
-            try {
-                webPanels.destroy()
-            } catch (t: Throwable) {
-                // the panel was never opened
-            }
-        }
         webViews.values.forEach { view ->
             try {
                 (view.parent as? ViewGroup)?.removeView(view)
@@ -512,7 +495,6 @@ class MainActivity : BaseActivity() {
             drawerLayout.openDrawer(GravityCompat.START)
         }
         findViewById<TextView>(R.id.btnDrawerRight).setOnClickListener {
-            syncRightDrawer()
             drawerLayout.openDrawer(GravityCompat.END)
         }
         findViewById<TextView>(R.id.btnHome).setOnClickListener {
@@ -580,7 +562,6 @@ class MainActivity : BaseActivity() {
             }
             true
         }
-        findViewById<TextView>(R.id.btnPinPanel).setOnClickListener { pinCurrentToPanel() }
         btnTabs.setOnClickListener {
             // 6.0: the switcher shows a real preview, so grab the visible tab first
             val id = TabsRepository.activeTabId
@@ -635,13 +616,6 @@ class MainActivity : BaseActivity() {
         findViewById<TextView>(R.id.btnLeftDownloads).setOnClickListener {
             drawerLayout.closeDrawers()
             Panels.downloads(this, { open -> openDownload(open) })
-        }
-        findViewById<TextView>(R.id.btnLeftWebPanels).setOnClickListener {
-            drawerLayout.closeDrawers()
-            // 5.0: the panel list is a draggable sheet, not a dialog or a screen
-            Panels.webPanels(this, activeUrl()) { panel ->
-                if (this::webPanels.isInitialized) webPanels.show(panel.id)
-            }
         }
         findViewById<TextView>(R.id.btnLeftSleep).setOnClickListener {
             drawerLayout.closeDrawers()
@@ -721,16 +695,6 @@ class MainActivity : BaseActivity() {
                 Ui.toast(this, if (checked) "Feeds open 20 at a time" else "Feeds show every item")
             }
         }
-        findViewById<TextView>(R.id.btnPinTab).setOnClickListener {
-            drawerLayout.closeDrawers()
-            val tabId = TabsRepository.activeTabId
-            if (tabId.isBlank() || TabsRepository.tab(tabId) == null) {
-                Ui.toast(this, "No tab to pin")
-            } else {
-                togglePin(tabId)
-                syncRightDrawer()
-            }
-        }
         findViewById<TextView>(R.id.btnRightClose).setOnClickListener { drawerLayout.closeDrawers() }
         // 7.6: the scroll jump log — what the page changed just before it moved up.
         findViewById<TextView>(R.id.btnScrollLog).setOnClickListener {
@@ -761,10 +725,6 @@ class MainActivity : BaseActivity() {
         findViewById<TextView>(R.id.btnIncognito).setOnClickListener {
             drawerLayout.closeDrawers()
             openIncognito()
-        }
-        findViewById<TextView>(R.id.btnFind).setOnClickListener {
-            drawerLayout.closeDrawers()
-            openFindBar()
         }
         findViewById<TextView>(R.id.btnInstallApp).setOnClickListener {
             drawerLayout.closeDrawers()
@@ -801,10 +761,6 @@ class MainActivity : BaseActivity() {
                 if (preview?.isOpen() == true) {
                     preview?.close()
                     preview = null
-                    return
-                }
-                if (this@MainActivity::webPanels.isInitialized && webPanels.isOpen()) {
-                    webPanels.hide()
                     return
                 }
                 if (drawerLayout.isDrawerOpen(GravityCompat.START) ||
@@ -858,7 +814,6 @@ class MainActivity : BaseActivity() {
     }
 
     private fun applyChrome() {
-        syncRightDrawer()
         val tab = TabsRepository.activeTab()
         val url = tab?.url ?: ""
         if (::btnScrollLock.isInitialized) {
@@ -944,7 +899,33 @@ class MainActivity : BaseActivity() {
             .show()
     }
 
+    /**
+     * 15.0: a view parked at about:blank while its tab keeps a real address is dead: a reload
+     * on it does nothing, so the page stays blank. Such a view is removed here, and the next
+     * show or reload builds a fresh one. A view that is still loading is never touched.
+     */
+    private fun dropStaleBlankView(tabId: String): Boolean {
+        val view = webViews[tabId] ?: return false
+        val tab = TabsRepository.tab(tabId) ?: return false
+        val real = tab.url.isNotBlank() && tab.url != BLANK_PAGE && !tab.url.startsWith("data:")
+        if (!real || tabLoading.contains(tabId) || view.url != BLANK_PAGE) return false
+        try {
+            (view.parent as? ViewGroup)?.removeView(view)
+            view.stopLoading()
+            view.destroy()
+        } catch (t: Throwable) {
+            // already gone
+        }
+        webViews.remove(tabId)
+        return true
+    }
+
     private fun reloadOrStop() {
+        // 15.0: a dead blank view is rebuilt first, so the reload loads the page again
+        if (dropStaleBlankView(TabsRepository.activeTabId)) {
+            showTab(TabsRepository.activeTabId)
+            return
+        }
         // 14.0: no WebView for the tab (it was dropped after a crash, or never shown): show it,
         // which loads it again, instead of doing nothing
         val view = currentWebView() ?: run {
@@ -1082,13 +1063,6 @@ class MainActivity : BaseActivity() {
     // ------------------------------------------------------------- session
 
     /** 7.1: the right sidebar's pin row always shows what it will do. */
-    private fun syncRightDrawer() {
-        val row: TextView = findViewById(R.id.btnPinTab) ?: return
-        val tab = TabsRepository.activeTab()
-        val pinned = tab?.pinned == true
-        row.text = if (pinned) "📌   Unpin this tab" else "📌   Pin this tab"
-        row.alpha = if (tab == null) 0.5f else 1f
-    }
 
     private fun openSession() {
         val group = TabsRepository.ensureDefaultGroup()
@@ -1460,6 +1434,7 @@ class MainActivity : BaseActivity() {
         }
         homePage.visibility = View.GONE
         homePage.closeKeyboard()
+        dropStaleBlankView(tabId)
         var view = webViews[tabId]
         if (view == null) {
             view = createTabWebView(tab, loadNow = true)
@@ -1643,6 +1618,7 @@ class MainActivity : BaseActivity() {
         }
         val tab = TabsRepository.tab(tabId) ?: return
         if (SearchEngine.isHomeUrl(tab.url)) return
+        dropStaleBlankView(tabId)
         val view = webViews[tabId]
         if (view != null) {
             restoreOnNextLoad[tabId] = view.url ?: tab.url
@@ -1716,6 +1692,20 @@ class MainActivity : BaseActivity() {
             }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    /**
+     * 15.0: the ad overlay guard runs before any page script, so a pop-up that loads from an ad
+     * network is removed as soon as it appears, without a tap on its X.
+     */
+    private fun injectAdGuard(view: WebView) {
+        try {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                WebViewCompat.addDocumentStartJavaScript(view, AdOverlayGuard.SCRIPT, setOf("*"))
+            }
+        } catch (t: Throwable) {
+            // the guard is a help, never a reason for a page to fail
+        }
     }
 
     /**
@@ -2448,26 +2438,6 @@ class MainActivity : BaseActivity() {
 
     // ------------------------------------------------------------- find bar
 
-    private fun openFindBar() {
-        val view = currentWebView()
-        if (view == null || homePage.visibility == View.VISIBLE) {
-            Ui.toast(this, "Open a page to find text in it")
-            return
-        }
-        findActive = true
-        findBar.visibility = View.VISIBLE
-        findInput.requestFocus()
-        try {
-            val manager = getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
-            manager.showSoftInput(findInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
-        } catch (t: Throwable) {
-            // ignore
-        }
-        view.setFindListener { activeMatch, matches, done ->
-            if (!done) return@setFindListener
-            findCount.text = if (matches > 0) "${activeMatch.coerceAtLeast(1)}/$matches" else "0/0"
-        }
-    }
 
     private fun findAll(query: String) {
         val view = currentWebView() ?: return
@@ -2498,6 +2468,7 @@ class MainActivity : BaseActivity() {
     private fun createTabWebView(tab: com.omni.browser.data.BrowserTab, loadNow: Boolean): WebView {
         val view = PinchWebView(this)
         view.tag = tab.id
+        injectAdGuard(view)
         // 14.0: a pinch that leaves the page zoomed in freezes the page until it is zoomed back
         view.onZoomedInChanged = { on -> view.evaluateJavascript(PinchFreeze.callScript(on), null) }
         view.layoutParams = FrameLayout.LayoutParams(
@@ -2681,7 +2652,7 @@ class MainActivity : BaseActivity() {
                 MediaSniffer.record(id, request.url.toString(), request.requestHeaders?.get("Accept"))
             }
             return try {
-                if (Blocker.isBlocked(request.url.toString())) {
+                if (Blocker.isAdRequest(request.url.toString())) {
                     WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
                 } else {
                     null
@@ -3506,10 +3477,12 @@ class MainActivity : BaseActivity() {
             // 13.0: a long press on a word (no link, picture or video under the finger) selects
             // and copies it, and opens its search results in a sheet.
             val word = payload.optString("word")
+            // 15.0: the word is highlighted on the page and a small menu opens at the finger:
+            // Copy, Select All, Look Up.
             if (word.isNotBlank() && !payload.has("href") && !payload.has("src") && !payload.optBoolean("isImage") &&
                 !payload.optBoolean("isVideo") && payload.optString("video").isBlank()
             ) {
-                lookUpWord(word)
+                showWordMenu(view, word)
                 return@evaluateJavascript
             }
             if (payload.length() == 0) return@evaluateJavascript
@@ -3517,11 +3490,52 @@ class MainActivity : BaseActivity() {
         }
     }
 
-    /** 13.0: copies [word] and opens its search results in a draggable sheet. */
+    /**
+     * 15.0: the small menu for a long-pressed word. The word stays highlighted on the page while
+     * the menu is open. The anchor is a 1px view placed at the finger, removed when the menu closes.
+     */
+    private fun showWordMenu(view: WebView, word: String) {
+        val anchor = View(this)
+        val lp = FrameLayout.LayoutParams(1, 1)
+        lp.leftMargin = touchDownX.toInt().coerceAtLeast(0)
+        lp.topMargin = touchDownY.toInt().coerceAtLeast(0)
+        webContainer.addView(anchor, lp)
+        val menu = android.widget.PopupMenu(this, anchor)
+        menu.menu.add(0, 1, 0, "Copy")
+        menu.menu.add(0, 2, 1, "Select All")
+        menu.menu.add(0, 3, 2, "Look Up")
+        menu.setOnDismissListener { try { webContainer.removeView(anchor) } catch (t: Throwable) { } }
+        menu.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> try {
+                    view.evaluateJavascript("(window.getSelection && window.getSelection().toString()) || ''") { r ->
+                        val picked = decodeJsPayloadString(r).ifBlank { word }
+                        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("word", picked))
+                        Ui.toast(this, "Copied “$picked”")
+                    }
+                } catch (t: Throwable) {
+                    // the page may be gone; nothing to copy
+                }
+                2 -> try { view.selectAll() } catch (t: Throwable) { }
+                3 -> lookUpWord(word)
+            }
+            true
+        }
+        menu.show()
+    }
+
+    private fun decodeJsPayloadString(result: String?): String {
+        if (result.isNullOrBlank() || result == "null") return ""
+        return try {
+            JSONTokener(result).nextValue() as? String ?: ""
+        } catch (t: Throwable) {
+            ""
+        }
+    }
+
+    /** 13.0: opens the word's search results in a draggable sheet. Copying is in the menu. */
     private fun lookUpWord(word: String) {
-        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText("word", word))
-        Ui.toast(this, "Copied “$word”")
         wordLookup?.close()
         val sheet = com.omni.browser.ui.WordLookupSheet(
             this,
@@ -3764,39 +3778,7 @@ class MainActivity : BaseActivity() {
         "paypal.com", "stripe.com", "checkout.stripe.com", "line.me", "access.line.me"
     )
 
-    private fun showWebPanelPicker() {
-        WebPanelsRepository.load()
-        val panels = WebPanelsRepository.panels
-        if (panels.isEmpty()) {
-            pinCurrentToPanel()
-            return
-        }
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Web panels")
-            .setItems(panels.map { it.title }.toTypedArray()) { _, which ->
-                webPanels.show(panels[which].id)
-            }
-            .setNeutralButton("Pin this page") { _, _ -> pinCurrentToPanel() }
-            .setNegativeButton("Close", null)
-            .show()
-    }
 
-    private fun pinCurrentToPanel() {
-        val url = activeUrl()
-        if (!url.startsWith("http")) {
-            Ui.toast(this, "Open a website first")
-            return
-        }
-        val title = TabsRepository.activeTab()?.title?.takeIf { it.isNotBlank() }
-            ?: Ui.hostOf(url)
-        val panel = WebPanelsRepository.add(url, title)
-        if (panel == null) {
-            Ui.toast(this, "That page cannot be pinned")
-            return
-        }
-        Ui.toast(this, "Pinned “${panel.title}” to the web panels")
-        webPanels.show(panel.id)
-    }
 
     private fun handleLongPress(view: WebView): Boolean {
         // 9.0: one path builds the menu. A long press on a link, a picture or a video asks

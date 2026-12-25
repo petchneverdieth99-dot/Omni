@@ -87,6 +87,9 @@ class TabStripView @JvmOverloads constructor(
     // 14.0: a press that holds this long lifts a tab (any tab); a lifted tab dragged this far
     // out of the strip opens the tab menu instead of a reorder
     private val LIFT_DELAY_MS = 380L
+    // 15.0: holding still this long opens the tab menu for any tab, the current one included.
+    // The timer does not wait for a release, and any sideways movement cancels it.
+    private val MENU_DELAY_MS = 650L
     private val OUT_OF_STRIP_DP = 44f
 
     private var dragTabId: String? = null
@@ -396,6 +399,23 @@ class TabStripView @JvmOverloads constructor(
                 }
             }
 
+            // 15.0: the tab menu opens while the finger is still down, for any tab
+            private var menuFired = false
+            private val menuRunnable = Runnable {
+                if (handedOff || menuFired) return@Runnable
+                menuFired = true
+                if (lifted) {
+                    lifted = false
+                    cancelDrag(chip)
+                }
+                try {
+                    chip.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                } catch (t: Throwable) {
+                    // haptics are optional
+                }
+                onLongPressTab?.invoke(tabId)
+            }
+
             override fun onTouch(view: View, event: MotionEvent): Boolean {
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
@@ -407,7 +427,9 @@ class TabStripView @JvmOverloads constructor(
                         lifted = false
                         travelled = false
                         handedOff = false
+                        menuFired = false
                         chip.postDelayed(liftRunnable, LIFT_DELAY_MS)
+                        chip.postDelayed(menuRunnable, MENU_DELAY_MS)
                         // the gesture is ours until it ends: the timer and the moves stay with us
                         return true
                     }
@@ -420,6 +442,7 @@ class TabStripView @JvmOverloads constructor(
                             // moved before the lift: a scroll or a slip, not a drag
                             if (Math.abs(dx) > dp(10f) || Math.abs(dy) > dp(10f)) {
                                 chip.removeCallbacks(liftRunnable)
+                                chip.removeCallbacks(menuRunnable)
                             }
                             return true
                         }
@@ -427,11 +450,16 @@ class TabStripView @JvmOverloads constructor(
                             // dragged out of the strip: the tab menu takes over this touch
                             handedOff = true
                             lifted = false
+                            chip.removeCallbacks(menuRunnable)
+                            menuFired = true
                             cancelDrag(chip)
                             onLongPressTab?.invoke(tabId)
                             return true
                         }
-                        if (Math.abs(dx) > dp(4f)) travelled = true
+                        if (Math.abs(dx) > dp(4f)) {
+                            travelled = true
+                            chip.removeCallbacks(menuRunnable)
+                        }
                         // the finger's movement, plus whatever the row scrolled under it,
                         // so the tab stays exactly under the finger while the row auto-scrolls
                         chip.translationX = dx + ((scrollOf(chip)?.scrollX ?: 0) - startScroll)
@@ -443,6 +471,7 @@ class TabStripView @JvmOverloads constructor(
 
                     MotionEvent.ACTION_UP -> {
                         chip.removeCallbacks(liftRunnable)
+                        chip.removeCallbacks(menuRunnable)
                         when {
                             handedOff -> handedOff = false
                             lifted -> {
@@ -450,9 +479,8 @@ class TabStripView @JvmOverloads constructor(
                                 if (travelled) {
                                     settleDrop(chip, tabId)
                                 } else {
-                                    // held and let go in place: the tab menu
+                                    // held and let go in place: the menu has its own timer
                                     cancelDrag(chip)
-                                    onLongPressTab?.invoke(tabId)
                                 }
                             }
                             dropping -> {
@@ -472,6 +500,7 @@ class TabStripView @JvmOverloads constructor(
 
                     MotionEvent.ACTION_CANCEL -> {
                         chip.removeCallbacks(liftRunnable)
+                        chip.removeCallbacks(menuRunnable)
                         if (lifted) {
                             lifted = false
                             cancelDrag(chip)

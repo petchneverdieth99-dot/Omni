@@ -44,6 +44,15 @@ object AdRules {
      * navigation to one of these is refused even when no filter list is imported.
      */
     val knownAdHosts = listOf(
+        // 15.0: more ad, pop-under and push networks. The two trash tabs seen on device
+        // (gleamingcount.com and adv.clickadu.net) are among them.
+        "gleamingcount.com", "clickadu.net", "clickadu.com", "clickadu.org", "clickadu.io",
+        "popads.net", "popcash.net", "propellerads.com", "propu.sh", "exoclick.com", "exosrv.com",
+        "trafficjunky.net", "trafficstars.com", "juicyads.com", "adcash.com", "adcash.net",
+        "onclickads.net", "admaven.com", "monetag.com", "richpush.co", "pushhouse.net", "pushwhy.com",
+        "pusherr.com", "aclib.net", "a-ads.com", "bidvertiser.com", "zeropark.com", "plugrush.com",
+        "adspyglass.com", "clickaine.com", "hilltopads.net", "adsterra.net", "popunder.net",
+        "popmyads.com", "mobidea.com", "revcontent.com", "mgid.com", "taboola.com", "outbrain.com",
         "popads.net", "popcash.net", "popmyads.com", "propellerads.com", "propellerpops.com",
         "adsterra.com", "adsterra.org", "hilltopads.net", "clickadu.com", "exoclick.com",
         "juicyads.com", "tsyndicate.com", "tsyndicate.net", "realsrv.com", "exosrv.com",

@@ -225,6 +225,16 @@ object Blocker {
         return candidate
     }
 
+    /**
+     * 15.0: a sub-resource the reader should never load: a host on an imported filter list, or a
+     * known ad or pop-under network. Only applies while ad blocking is on.
+     */
+    fun isAdRequest(url: String): Boolean {
+        if (!enabled) return false
+        if (isBlocked(url)) return true
+        return AdRules.isKnownAdHost(url) || AdRules.isAdSubdomain(url)
+    }
+
     /** Blocks a request URL, keeping the main frame untouched. */
     fun isBlocked(url: String): Boolean {
         if (!enabled) return false

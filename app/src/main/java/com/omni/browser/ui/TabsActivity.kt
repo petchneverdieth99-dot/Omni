@@ -1,5 +1,7 @@
 package com.omni.browser.ui
 
+import android.view.MenuItem
+import android.view.Menu
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
@@ -45,8 +47,8 @@ import com.omni.browser.util.Ui
 // 14.0: a switcher card is a square (height = width)
 private const val PHONE_RATIO = 1.0f
 
-/** 9.0: the switcher grid is always four cards across. */
-private const val SWITCHER_COLUMNS = 4
+/** 15.0: the switcher grid is three cards across (tabs and groups alike). */
+private const val SWITCHER_COLUMNS = 3
 
 class TabsActivity : BaseActivity() {
 
@@ -82,8 +84,9 @@ class TabsActivity : BaseActivity() {
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 56f))
         )
         setSupportActionBar(toolbar)
-        supportActionBar?.setDisplayHomeAsUpEnabled(true)
-        toolbar.setNavigationOnClickListener { onSupportNavigateUp() }
+        // 15.0: no X in the top bar; the ⋮ on the right is the only control there
+        supportActionBar?.setDisplayHomeAsUpEnabled(false)
+        toolbar.navigationIcon = null
 
         empty = TextView(this)
         empty.text = "No tabs yet.\nOpen a page and it will appear here."
@@ -347,6 +350,20 @@ class TabsActivity : BaseActivity() {
         reload()
     }
 
+    override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        menuInflater.inflate(R.menu.tabs_switcher, menu)
+        return true
+    }
+
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        when (item.itemId) {
+            R.id.action_switcher_new_tab -> addLooseTab()
+            R.id.action_switcher_new_group -> createGroupDialog()
+            else -> return super.onOptionsItemSelected(item)
+        }
+        return true
+    }
+
     private fun addLooseTab() {
         val tab = TabsRepository.addUngroupedTab(SearchEngine.START_PAGE, "New tab")
         TabsRepository.selectTab(tab.id)
@@ -493,7 +510,7 @@ class TabsActivity : BaseActivity() {
         val groups = TabsRepository.groups
         val options = arrayListOf(
             "Open",
-            if (tab.pinned) "Unpin this tab" else "Pin this tab",
+            if (tab.pinned) "Unpin tab" else "Pin tab",
             "Move earlier",
             "Move later",
             "Move out of every folder",

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <item
+        android:id="@+id/action_switcher_new_tab"
+        android:title="New tab" />
+    <item
+        android:id="@+id/action_switcher_new_group"
+        android:title="New tab group" />
+</menu>
