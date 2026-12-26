@@ -2528,7 +2528,7 @@ class MainActivity : BaseActivity() {
                     touchDownX = event.x
                     touchDownY = event.y
                     webView.removeCallbacks(longPressRunnable)
-                    webView.postDelayed(longPressRunnable, 520L)
+                    webView.postDelayed(longPressRunnable, longPressDelayMs())
                     try {
                         webView.requestFocusFromTouch()
                     } catch (t: Throwable) {
@@ -2537,8 +2537,8 @@ class MainActivity : BaseActivity() {
                 }
 
                 MotionEvent.ACTION_MOVE -> {
-                    if (Math.abs(event.x - touchDownX) > Ui.dp(this, 10f) ||
-                        Math.abs(event.y - touchDownY) > Ui.dp(this, 10f)
+                    if (Math.abs(event.x - touchDownX) > touchSlopPx() ||
+                        Math.abs(event.y - touchDownY) > touchSlopPx()
                     ) {
                         webView.removeCallbacks(longPressRunnable)
                     }
@@ -3510,7 +3510,7 @@ class MainActivity : BaseActivity() {
         wordMenuWord = word
         val box = android.widget.LinearLayout(this)
         box.orientation = android.widget.LinearLayout.HORIZONTAL
-        val pad = Ui.dp(this, 4f)
+        val pad = Ui.dp(this, 6f)
         box.setPadding(pad, pad, pad, pad)
         box.background = Ui.rounded(0xEE202124.toInt(), Ui.dp(this, 10f).toFloat())
         box.addView(wordMenuItem("Copy") { copyWordSelection(view, word) })
@@ -3541,10 +3541,12 @@ class MainActivity : BaseActivity() {
     private fun wordMenuItem(label: String, action: () -> Unit): android.widget.TextView {
         val item = android.widget.TextView(this)
         item.text = label
-        item.textSize = 13f
+        item.textSize = 14f
         item.setTextColor(android.graphics.Color.WHITE)
-        val side = Ui.dp(this, 11f)
-        val top = Ui.dp(this, 7f)
+        val side = Ui.dp(this, 14f)
+        val top = Ui.dp(this, 12f)
+        item.minHeight = Ui.dp(this, 48f)
+        item.gravity = android.view.Gravity.CENTER
         item.setPadding(side, top, side, top)
         item.setOnClickListener { action() }
         return item
@@ -3572,12 +3574,15 @@ class MainActivity : BaseActivity() {
             view.getLocationInWindow(loc)
             val width = popup.contentView.measuredWidth
             val height = popup.contentView.measuredHeight
-            val gap = Ui.dp(this, 16f)
+            val gap = Ui.dp(this, 24f)
             val screen = resources.displayMetrics.widthPixels
             val x = (loc[0] + (left + right) / 2 - width / 2).toInt()
                 .coerceIn(0, (screen - width).coerceAtLeast(0))
             val above = loc[1] + top - height - gap
-            val y = if (above >= Ui.dp(this, 4f)) above.toInt() else (loc[1] + bottom + gap).toInt()
+            val edge = Ui.dp(this, 4f)
+            val screenHeight = resources.displayMetrics.heightPixels
+            val wanted = if (above >= edge) above.toInt() else (loc[1] + bottom + gap).toInt()
+            val y = wanted.coerceIn(edge, (screenHeight - height - edge).coerceAtLeast(edge))
             if (popup.isShowing) {
                 popup.update(x, y, width, height)
             } else {
@@ -3585,6 +3590,14 @@ class MainActivity : BaseActivity() {
             }
         }
     }
+
+    /** 17.0: the system's long-press time, a little later, so the word is already selected by the WebView. */
+    private fun longPressDelayMs(): Long =
+        android.view.ViewConfiguration.getLongPressTimeout().toLong() + 60L
+
+    /** 17.0: the system's touch slop: the finger may wobble this far before a press counts as a scroll. */
+    private fun touchSlopPx(): Int =
+        android.view.ViewConfiguration.get(this).scaledTouchSlop
 
     /** 16.0: after a touch the menu follows the selection, so moved handles do not leave it behind. */
     private fun refreshWordMenu(view: WebView) {
