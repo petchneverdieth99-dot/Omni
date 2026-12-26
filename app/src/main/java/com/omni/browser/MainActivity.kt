@@ -724,12 +724,6 @@ class MainActivity : BaseActivity() {
             drawerLayout.closeDrawers()
             openIncognito()
         }
-        findViewById<TextView>(R.id.btnInstallApp).setOnClickListener {
-            drawerLayout.closeDrawers()
-            Panels.installApp(this, activeUrl(), TabsRepository.activeTab()?.title ?: "", { url ->
-                openUrlInNewTab(url)
-            })
-        }
         findViewById<TextView>(R.id.btnOpenExternal).setOnClickListener {
             drawerLayout.closeDrawers()
             openInAnotherBrowser()
@@ -1578,34 +1572,44 @@ class MainActivity : BaseActivity() {
      */
     private fun tabLongPress(tabId: String) {
         val tab = TabsRepository.tab(tabId) ?: return
-        val labels = arrayOf(
-            "Reload",
-            "Add tab to new group",
-            "Add tab to group…",
-            if (tab.pinned) "Unpin tab" else "Pin tab",
-            "Duplicate tab",
-            "Copy link",
-            "Close tab"
-        )
+        val labels = ArrayList<String>()
+        labels.add("Reload")
+        labels.add("Add tab to new group")
+        labels.add("Add tab to group…")
+        labels.add(if (tab.pinned) "Unpin tab" else "Pin tab")
+        labels.add("Duplicate tab")
+        labels.add("Copy link")
+        if (tab.groupId.isNotEmpty()) labels.add("Out of group")
+        labels.add("Close tab")
         MaterialAlertDialogBuilder(this)
             .setTitle(tab.title.ifBlank { Ui.shortUrl(tab.url) })
-            .setItems(labels) { _, which ->
-                when (which) {
-                    0 -> reloadTab(tabId)
-                    1 -> addTabToNewGroup(tabId)
-                    2 -> chooseGroupForTab(tabId)
-                    3 -> togglePin(tabId)
-                    4 -> openNewTab(tab.url, tab.groupId)
-                    5 -> {
+            .setItems(labels.toTypedArray()) { _, which ->
+                when (labels[which]) {
+                    "Reload" -> reloadTab(tabId)
+                    "Add tab to new group" -> addTabToNewGroup(tabId)
+                    "Add tab to group…" -> chooseGroupForTab(tabId)
+                    "Pin tab", "Unpin tab" -> togglePin(tabId)
+                    "Duplicate tab" -> openNewTab(tab.url, tab.groupId)
+                    "Copy link" -> {
                         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         clipboard.setPrimaryClip(ClipData.newPlainText("link", tab.url))
                         Ui.toast(this, "Link copied")
                     }
-                    6 -> closeTab(tabId)
+                    "Out of group" -> moveOutOfGroup(tabId)
+                    "Close tab" -> closeTab(tabId)
                     else -> Unit
                 }
             }
             .show()
+    }
+
+    /** 16.0: takes the tab out of its folder into the background; the page on screen does not change. */
+    private fun moveOutOfGroup(tabId: String) {
+        val error = TabsRepository.moveTabOutOfGroup(tabId)
+        if (error != null) Ui.toast(this, error) else Ui.toast(this, "Moved out of the group")
+        ChangeBus.tabsChanged()
+        tabStrip.refresh()
+        updateChrome()
     }
 
     /** 14.0: reloads a tab from its menu. The current tab reloads as ⟳ does; another reloads behind. */
@@ -2539,6 +2543,8 @@ class MainActivity : BaseActivity() {
 
                 MotionEvent.ACTION_UP -> {
                     webView.removeCallbacks(longPressRunnable)
+                    // 16.0: the word menu follows the selection once the handles have settled
+                    webView.postDelayed({ (webView as? WebView)?.let { wv -> refreshWordMenu(wv) } }, 200L)
                     webView.postDelayed({
                         // the touch listener hands us a View; the hit test lives on WebView
                         val type = (webView as? WebView)?.hitTestResult?.type ?: -1
@@ -3489,43 +3495,127 @@ class MainActivity : BaseActivity() {
     }
 
     /**
-     * 15.0: the small menu for a long-pressed word. The word stays highlighted on the page while
-     * the menu is open. The anchor is a 1px view placed at the finger, removed when the menu closes.
+     * 16.0: the tiny menu for a long-pressed word. It sits just above the selection (below it when
+     * there is no room above), so the word and its blue handles stay visible.
      */
+    private var wordMenu: android.widget.PopupWindow? = null
+    private var wordMenuWord = ""
+
     private fun showWordMenu(view: WebView, word: String) {
-        val anchor = View(this)
-        val lp = FrameLayout.LayoutParams(1, 1)
-        lp.leftMargin = touchDownX.toInt().coerceAtLeast(0)
-        lp.topMargin = touchDownY.toInt().coerceAtLeast(0)
-        webContainer.addView(anchor, lp)
-        val menu = android.widget.PopupMenu(this, anchor)
-        menu.menu.add(0, 1, 0, "Copy")
-        menu.menu.add(0, 2, 1, "Select All")
-        menu.menu.add(0, 3, 2, "Look Up")
-        menu.setOnDismissListener { try { webContainer.removeView(anchor) } catch (t: Throwable) { } }
-        menu.setOnMenuItemClickListener { item ->
-            when (item.itemId) {
-                1 -> try {
-                    view.evaluateJavascript("(window.getSelection && window.getSelection().toString()) || ''") { r ->
-                        val picked = decodeJsPayloadString(r).ifBlank { word }
-                        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        clipboard.setPrimaryClip(ClipData.newPlainText("word", picked))
-                        Ui.toast(this, "Copied “$picked”")
-                    }
-                } catch (t: Throwable) {
-                    // the page may be gone; nothing to copy
-                }
-                2 -> try {
-                    view.evaluateJavascript("document.execCommand('selectAll')", null)
-                } catch (t: Throwable) {
-                    // the page may be gone; nothing to select
-                }
-                3 -> lookUpWord(word)
+        dismissWordMenu()
+        wordMenuWord = word
+        val box = android.widget.LinearLayout(this)
+        box.orientation = android.widget.LinearLayout.HORIZONTAL
+        val pad = Ui.dp(this, 4f)
+        box.setPadding(pad, pad, pad, pad)
+        box.background = Ui.rounded(0xEE202124.toInt(), Ui.dp(this, 10f).toFloat())
+        box.addView(wordMenuItem("Copy") { copyWordSelection(view, word) })
+        box.addView(wordMenuItem("Select All") {
+            try {
+                view.evaluateJavascript("document.execCommand('selectAll')", null)
+            } catch (t: Throwable) {
+                // the page is gone
             }
-            true
-        }
-        menu.show()
+        })
+        box.addView(wordMenuItem("Look Up") {
+            dismissWordMenu()
+            lookUpWord(word)
+        })
+        box.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        val popup = android.widget.PopupWindow(box, box.measuredWidth, box.measuredHeight, false)
+        popup.isOutsideTouchable = true
+        popup.isFocusable = false
+        popup.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+        popup.setOnDismissListener { if (wordMenu === popup) wordMenu = null }
+        wordMenu = popup
+        placeWordMenu(view, popup)
     }
+
+    private fun wordMenuItem(label: String, action: () -> Unit): android.widget.TextView {
+        val item = android.widget.TextView(this)
+        item.text = label
+        item.textSize = 13f
+        item.setTextColor(android.graphics.Color.WHITE)
+        val side = Ui.dp(this, 11f)
+        val top = Ui.dp(this, 7f)
+        item.setPadding(side, top, side, top)
+        item.setOnClickListener { action() }
+        return item
+    }
+
+    /** 16.0: asks the page where the selection is, then moves the menu just clear of it. */
+    private fun placeWordMenu(view: WebView, popup: android.widget.PopupWindow) {
+        val scale = try {
+            view.scale.takeIf { it > 0f } ?: 1f
+        } catch (t: Throwable) {
+            1f
+        }
+        view.evaluateJavascript(WORD_RECT_SCRIPT) { result ->
+            if (wordMenu !== popup) return@evaluateJavascript
+            val rect = decodeJsPayload(result)
+            if (!rect.has("l")) {
+                dismissWordMenu()
+                return@evaluateJavascript
+            }
+            val left = rect.optDouble("l") * scale
+            val top = rect.optDouble("t") * scale
+            val right = rect.optDouble("r") * scale
+            val bottom = rect.optDouble("b") * scale
+            val loc = IntArray(2)
+            view.getLocationInWindow(loc)
+            val width = popup.contentView.measuredWidth
+            val height = popup.contentView.measuredHeight
+            val gap = Ui.dp(this, 16f)
+            val screen = resources.displayMetrics.widthPixels
+            val x = (loc[0] + (left + right) / 2 - width / 2).toInt()
+                .coerceIn(0, (screen - width).coerceAtLeast(0))
+            val above = loc[1] + top - height - gap
+            val y = if (above >= Ui.dp(this, 4f)) above.toInt() else (loc[1] + bottom + gap).toInt()
+            if (popup.isShowing) {
+                popup.update(x, y, width, height)
+            } else {
+                popup.showAtLocation(view, android.view.Gravity.TOP or android.view.Gravity.START, x, y)
+            }
+        }
+    }
+
+    /** 16.0: after a touch the menu follows the selection, so moved handles do not leave it behind. */
+    private fun refreshWordMenu(view: WebView) {
+        val popup = wordMenu ?: return
+        placeWordMenu(view, popup)
+    }
+
+    private fun dismissWordMenu() {
+        val popup = wordMenu ?: return
+        wordMenu = null
+        try {
+            popup.dismiss()
+        } catch (t: Throwable) {
+            // already gone
+        }
+    }
+
+    private fun copyWordSelection(view: WebView, word: String) {
+        view.evaluateJavascript("(window.getSelection && String(window.getSelection())) || ''") { raw ->
+            val picked = decodeJsPayloadString(raw).ifBlank { word }
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("word", picked))
+            Ui.toast(this, "Copied “$picked”")
+        }
+        dismissWordMenu()
+    }
+
+    /** 16.0: reads the selection rectangle in CSS pixels; empty when nothing is selected. */
+    private val WORD_RECT_SCRIPT = """
+(function () {
+  try {
+    var s = window.getSelection();
+    if (!s || s.rangeCount === 0 || !String(s).trim()) { return '{}'; }
+    var r = s.getRangeAt(0).getBoundingClientRect();
+    return JSON.stringify({ l: r.left, t: r.top, r: r.right, b: r.bottom });
+  } catch (e) { return '{}'; }
+})()
+"""
 
     private fun decodeJsPayloadString(result: String?): String {
         if (result.isNullOrBlank() || result == "null") return ""

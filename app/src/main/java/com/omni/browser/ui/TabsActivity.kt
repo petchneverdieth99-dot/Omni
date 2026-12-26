@@ -47,15 +47,14 @@ import com.omni.browser.util.Ui
 // 14.0: a switcher card is a square (height = width)
 private const val PHONE_RATIO = 1.0f
 
-/** 15.0: the switcher grid is three cards across (tabs and groups alike). */
-private const val SWITCHER_COLUMNS = 3
+/** 16.0: the switcher grid is two cards across (tabs and groups alike). */
+private const val SWITCHER_COLUMNS = 2
 
 class TabsActivity : BaseActivity() {
 
     private lateinit var toolbar: MaterialToolbar
     private lateinit var list: RecyclerView
     private lateinit var empty: TextView
-    private lateinit var newTabButton: MaterialButton
     private lateinit var adapter: SwitcherAdapter
 
     private var insideGroupId = ""
@@ -86,7 +85,12 @@ class TabsActivity : BaseActivity() {
         setSupportActionBar(toolbar)
         // 15.0: no X in the top bar; the ⋮ on the right is the only control there
         supportActionBar?.setDisplayHomeAsUpEnabled(false)
-        toolbar.navigationIcon = null
+        // 16.0: the ⋮ is at the left of the top bar and holds New tab and New tab group
+        toolbar.navigationIcon = androidx.core.content.ContextCompat.getDrawable(this, R.drawable.ic_more_vert)
+            ?.mutate()
+            ?.also { it.setTint(ThemeManager.text()) }
+        toolbar.setNavigationContentDescription("New tab or tab group")
+        toolbar.setNavigationOnClickListener { showSwitcherMenu() }
 
         empty = TextView(this)
         empty.text = "No tabs yet.\nOpen a page and it will appear here."
@@ -103,31 +107,6 @@ class TabsActivity : BaseActivity() {
         adapter = SwitcherAdapter()
         list.adapter = adapter
         root.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-
-        val buttons = LinearLayout(this)
-        buttons.orientation = LinearLayout.HORIZONTAL
-        buttons.setPadding(Ui.dp(this, 8f), Ui.dp(this, 4f), Ui.dp(this, 8f), Ui.dp(this, 10f))
-
-        newTabButton = MaterialButton(this)
-        newTabButton.text = "＋ Tab (no group)"
-        newTabButton.setOnClickListener { addLooseTab() }
-        buttons.addView(
-            newTabButton,
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = Ui.dp(this@TabsActivity, 4f)
-            }
-        )
-
-        val newGroup = MaterialButton(this)
-        newGroup.text = "＋ Group"
-        newGroup.setOnClickListener { createGroupDialog() }
-        buttons.addView(
-            newGroup,
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = Ui.dp(this@TabsActivity, 4f)
-            }
-        )
-        root.addView(buttons)
 
         setContentView(root)
         attachDrag()
@@ -155,27 +134,42 @@ class TabsActivity : BaseActivity() {
         TabsRepository.load()
         val rows = ArrayList<Row>()
         if (insideGroupId.isEmpty()) {
-            rows.add(Row(TYPE_ADD, null, null))
             TabsRepository.groups.forEach { group -> rows.add(Row(TYPE_GROUP, group, null)) }
             TabsRepository.ungroupedTabs().forEach { tab -> rows.add(Row(TYPE_TAB, null, tab)) }
             // a file explorer: folders first, then the files that live outside one
             toolbar.title = "TABS & GROUPS"
             toolbar.subtitle = TabsRepository.groups.size.toString() + " folders · " +
                 TabsRepository.ungroupedTabs().size.toString() + " tabs outside folders"
-            newTabButton.visibility = View.VISIBLE
         } else {
             val group = TabsRepository.group(insideGroupId)
-            rows.add(Row(TYPE_ADD, group, null))
             TabsRepository.tabsIn(insideGroupId).forEach { tab -> rows.add(Row(TYPE_TAB, group, tab)) }
             toolbar.title = "📁 " + (group?.let { TabsRepository.labelOf(it) } ?: "Group").uppercase()
             toolbar.subtitle = TabsRepository.tabsIn(insideGroupId).size.toString() +
                 " tabs in this folder · drag a tab to another cell"
-            newTabButton.visibility = View.GONE
         }
         adapter.rows = rows
         adapter.notifyDataSetChanged()
         empty.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
         list.visibility = if (rows.isEmpty()) View.GONE else View.VISIBLE
+    }
+
+    /** 16.0: a drag only combines things after it has hovered still over the target this long. */
+    private val fuseHoverMs = 1500L
+    private val dwellTickMs = 100L
+
+    // the row that has been hovered long enough to combine with, and the hover in progress
+    private var fuseTarget: Row? = null
+    private var hoverKey: String? = null
+    private var hoverSince = 0L
+    private var dragReordered = false
+    private var dwellHolder: RecyclerView.ViewHolder? = null
+
+    private val dwellTick = object : Runnable {
+        override fun run() {
+            val holder = dwellHolder ?: return
+            updateHover(holder)
+            list.postDelayed(this, dwellTickMs)
+        }
     }
 
     private fun attachDrag() {
@@ -184,10 +178,6 @@ class TabsActivity : BaseActivity() {
                 recyclerView: RecyclerView,
                 viewHolder: RecyclerView.ViewHolder
             ): Int {
-                // the "add" tile is a button, not something you drag
-                if (adapter.rows.getOrNull(viewHolder.bindingAdapterPosition)?.type == TYPE_ADD) {
-                    return makeMovementFlags(0, 0)
-                }
                 return makeMovementFlags(
                     ItemTouchHelper.UP or ItemTouchHelper.DOWN or
                         ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT,
@@ -206,12 +196,8 @@ class TabsActivity : BaseActivity() {
                 val to = adapter.rows.getOrNull(toPos) ?: return false
                 if (from === to || fromPos == toPos) return false
                 if (from.type == TYPE_ADD || to.type == TYPE_ADD) return false
-                // 7.3: a card travels in every direction (the grid gives eight of
-                // them) and re-orders live, like dragging a tab in the tab strip.
-                // What the drop *means* — a new position, a folder, a new folder — is
-                // decided in applyDrop, so a tab can be dragged onto a folder again.
-                dragFrom = from
-                dragTo = to
+                // passing over a card reorders it; only a still hover combines (see canDropOver)
+                dragReordered = true
                 val mutable = adapter.rows.toMutableList()
                 val moved = mutable.removeAt(fromPos)
                 mutable.add(toPos, moved)
@@ -220,15 +206,48 @@ class TabsActivity : BaseActivity() {
                 return true
             }
 
+            override fun canDropOver(
+                recyclerView: RecyclerView,
+                current: RecyclerView.ViewHolder,
+                target: RecyclerView.ViewHolder
+            ): Boolean {
+                val from = adapter.rows.getOrNull(current.bindingAdapterPosition)
+                val to = adapter.rows.getOrNull(target.bindingAdapterPosition)
+                // 16.0: centred over a card it would combine with, the dragged card waits there
+                // (it does not swap places); hovering the hover time combines them.
+                if (from != null && to != null && fusesWith(from, to) &&
+                    centreInside(current.itemView, target.itemView)
+                ) {
+                    return false
+                }
+                return super.canDropOver(recyclerView, current, target)
+            }
+
             override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {}
 
             override fun isLongPressDragEnabled(): Boolean = true
+
+            override fun onSelectedChanged(viewHolder: RecyclerView.ViewHolder?, actionState: Int) {
+                super.onSelectedChanged(viewHolder, actionState)
+                if (actionState == ItemTouchHelper.ACTION_STATE_DRAG && viewHolder != null) {
+                    dragFrom = adapter.rows.getOrNull(viewHolder.bindingAdapterPosition)
+                    dragTo = null
+                    dragReordered = false
+                    fuseTarget = null
+                    hoverKey = null
+                    dwellHolder = viewHolder
+                    list.removeCallbacks(dwellTick)
+                    list.postDelayed(dwellTick, dwellTickMs)
+                }
+            }
 
             override fun clearView(
                 recyclerView: RecyclerView,
                 viewHolder: RecyclerView.ViewHolder
             ) {
                 super.clearView(recyclerView, viewHolder)
+                list.removeCallbacks(dwellTick)
+                dwellHolder = null
                 applyDrop()
             }
         })
@@ -236,81 +255,154 @@ class TabsActivity : BaseActivity() {
         dragHelper = helper
     }
 
+    /** 16.0: true when the centre of [dragged] is inside [target] (both in list coordinates). */
+    private fun centreInside(dragged: View, target: View): Boolean {
+        val cx = dragged.left + dragged.translationX + dragged.width / 2f
+        val cy = dragged.top + dragged.translationY + dragged.height / 2f
+        return cx >= target.left && cx <= target.right && cy >= target.top && cy <= target.bottom
+    }
+
+    /** 16.0: which row the dragged card's centre rests on, and for how long. */
+    private fun updateHover(holder: RecyclerView.ViewHolder) {
+        val from = dragFrom ?: return
+        val view = holder.itemView
+        var under: Row? = null
+        for (i in 0 until list.childCount) {
+            val child = list.getChildAt(i)
+            if (child === view) continue
+            if (centreInside(view, child)) {
+                under = adapter.rows.getOrNull(list.getChildViewHolder(child).bindingAdapterPosition)
+                break
+            }
+        }
+        val key = under?.let { rowKey(it) }
+        if (under == null || key == null || !fusesWith(from, under)) {
+            hoverKey = null
+            fuseTarget = null
+            return
+        }
+        if (key != hoverKey) {
+            hoverKey = key
+            hoverSince = System.currentTimeMillis()
+            fuseTarget = null
+            return
+        }
+        if (fuseTarget == null && System.currentTimeMillis() - hoverSince >= fuseHoverMs) {
+            fuseTarget = under
+            view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        }
+    }
+
+    private fun rowKey(row: Row): String? = when (row.type) {
+        TYPE_GROUP -> row.group?.let { "g:" + it.id }
+        TYPE_TAB -> row.tab?.let { "t:" + it.id }
+        else -> null
+    }
+
+    /**
+     * 16.0: the drags that combine things: a folder onto a folder, a tab onto a folder, a tab onto a
+     * tab that is loose or in another folder. Anything else only reorders.
+     */
+    private fun fusesWith(from: Row, to: Row): Boolean = when (from.type) {
+        TYPE_GROUP -> to.type == TYPE_GROUP && from.group?.id != to.group?.id
+        TYPE_TAB -> when (to.type) {
+            TYPE_GROUP -> to.group?.id != from.group?.id
+            TYPE_TAB -> to.tab?.id != from.tab?.id && (from.group == null || to.group?.id != from.group.id)
+            else -> false
+        }
+        else -> false
+    }
+
     private fun applyDrop() {
         val from = dragFrom
-        val to = dragTo
+        val reordered = dragReordered
+        val fuse = fuseTarget
         dragFrom = null
         dragTo = null
-        if (from == null || to == null) return
+        dragReordered = false
+        fuseTarget = null
+        hoverKey = null
+        if (from == null) return
 
+        if (fuse != null && fusesWith(from, fuse)) {
+            combine(from, fuse)
+        } else if (reordered) {
+            writeReorder(from)
+        }
+        ChangeBus.tabsChanged()
+        list.post { reload() }
+    }
+
+    /** 16.0: the order a drag left behind is written: folders among folders, tabs within their folder. */
+    private fun writeReorder(from: Row) {
+        if (from.type == TYPE_GROUP) {
+            val group = from.group ?: return
+            val index = adapter.rows.filter { it.type == TYPE_GROUP }
+                .indexOfFirst { it.group?.id == group.id }
+            if (index >= 0) TabsRepository.moveGroup(group.id, index)
+            return
+        }
+        if (from.type == TYPE_TAB) {
+            val groupId = from.group?.id ?: ""
+            val desired = adapter.rows
+                .filter { it.type == TYPE_TAB && (it.group?.id ?: "") == groupId }
+                .mapNotNull { it.tab?.id }
+            if (desired.size < 2) return
+            val movedOk = if (groupId.isEmpty()) {
+                TabsRepository.reorderLooseTabs(desired)
+            } else {
+                TabsRepository.reorderGroup(groupId, desired)
+            }
+            val position = desired.indexOf(from.tab?.id ?: "") + 1
+            if (movedOk) {
+                Ui.toast(
+                    this,
+                    "Moved to position " + position + " in “" +
+                        (from.group?.let { TabsRepository.labelOf(it) } ?: "this list") + "”"
+                )
+            }
+        }
+    }
+
+    /** 16.0: the combine a hover asked for. */
+    private fun combine(from: Row, to: Row) {
         val tab = from.tab
         val targetTab = to.tab
         val targetGroup = to.group
-
         when {
-            // 7.3: tab dropped on another tab FIRST. Inside a folder every row carries
-            // the folder, so this used to fall through to "join that group" and answer
-            // "Tab is already in that group" — that was the notification you saw.
-            tab != null && targetTab != null && tab.id != targetTab.id -> {
-                if ((from.group?.id ?: "") == (to.group?.id ?: "")) {
-                    // same folder: the adapter already holds the dragged order, so the
-                    // whole order is written in one go
-                    val desired = adapter.rows.filter { it.type == TYPE_TAB }
-                        .mapNotNull { it.tab?.id }
-                    val groupId = from.group?.id ?: ""
-                    val movedOk = if (groupId.isEmpty()) {
-                        TabsRepository.reorderLooseTabs(desired)
-                    } else {
-                        TabsRepository.reorderGroup(groupId, desired)
-                    }
-                    val position = desired.indexOf(tab.id) + 1
-                    if (movedOk) {
-                        Ui.toast(
-                            this,
-                            "Moved to position " + position + " in “" +
-                                (from.group?.let { TabsRepository.labelOf(it) } ?: "this folder") + "”"
-                        )
-                    }
-                } else {
-                    // different folder (or a loose tab): a new folder with both, named in the panel
-                    GroupPanel.show(
-                        this,
-                        "New tab group",
-                        "",
-                        Ui.GROUP_COLORS[TabsRepository.groups.size % Ui.GROUP_COLORS.size],
-                        "Create"
-                    ) { name, color ->
-                        val created = TabsRepository.createGroup(name, color)
-                        TabsRepository.moveTab(tab.id, created.id)
-                        TabsRepository.moveTab(targetTab.id, created.id)
-                        TabsRepository.selectTab(tab.id)
-                        ChangeBus.tabsChanged()
-                        reload()
-                        Ui.toast(this, "Created folder “${TabsRepository.labelOf(created)}”")
-                    }
-                }
+            // folder onto folder: merge
+            from.type == TYPE_GROUP && to.type == TYPE_GROUP && from.group != null && targetGroup != null -> {
+                val error = TabsRepository.mergeGroups(from.group.id, targetGroup.id)
+                if (error != null) Ui.toast(this, error)
+                else Ui.toast(this, "Merged into “${TabsRepository.labelOf(targetGroup)}”")
             }
-            // tab dropped on a folder *card*: join that folder
+            // tab onto folder: join it
             tab != null && to.type == TYPE_GROUP && targetGroup != null -> {
-                if (tab.groupId == targetGroup.id) {
-                    // already inside: nothing to say, and definitely not an error
-                } else {
+                if (tab.groupId != targetGroup.id) {
                     val error = TabsRepository.moveTab(tab.id, targetGroup.id)
                     if (error != null) Ui.toast(this, error)
                     else Ui.toast(this, "Moved to “${TabsRepository.labelOf(targetGroup)}”")
                 }
             }
-            // folder dropped on a folder: merge
-            from.type == TYPE_GROUP && to.type == TYPE_GROUP &&
-                from.group != null && targetGroup != null &&
-                from.group.id != targetGroup.id -> {
-                val error = TabsRepository.mergeGroups(from.group.id, targetGroup.id)
-                if (error != null) Ui.toast(this, error)
-                else Ui.toast(this, "Merged into “${TabsRepository.labelOf(targetGroup)}”")
+            // tab onto another tab (loose, or in another folder): a new folder with both
+            tab != null && targetTab != null -> {
+                GroupPanel.show(
+                    this,
+                    "New tab group",
+                    "",
+                    Ui.GROUP_COLORS[TabsRepository.groups.size % Ui.GROUP_COLORS.size],
+                    "Create"
+                ) { name, color ->
+                    val created = TabsRepository.createGroup(name, color)
+                    TabsRepository.moveTab(tab.id, created.id)
+                    TabsRepository.moveTab(targetTab.id, created.id)
+                    TabsRepository.selectTab(tab.id)
+                    ChangeBus.tabsChanged()
+                    reload()
+                    Ui.toast(this, "Created folder “${TabsRepository.labelOf(created)}”")
+                }
             }
         }
-        ChangeBus.tabsChanged()
-        list.post { reload() }
     }
 
     // --------------------------------------------------------------- actions
@@ -350,18 +442,18 @@ class TabsActivity : BaseActivity() {
         reload()
     }
 
-    override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        menuInflater.inflate(R.menu.tabs_switcher, menu)
-        return true
-    }
-
-    override fun onOptionsItemSelected(item: MenuItem): Boolean {
-        when (item.itemId) {
-            R.id.action_switcher_new_tab -> addLooseTab()
-            R.id.action_switcher_new_group -> createGroupDialog()
-            else -> return super.onOptionsItemSelected(item)
+    private fun showSwitcherMenu() {
+        val menu = android.widget.PopupMenu(this, toolbar, Gravity.START)
+        menu.menu.add(0, 1, 0, "New tab")
+        menu.menu.add(0, 2, 1, "New tab group")
+        menu.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> addLooseTab()
+                2 -> createGroupDialog()
+            }
+            true
         }
-        return true
+        menu.show()
     }
 
     private fun addLooseTab() {
@@ -708,7 +800,7 @@ class TabsActivity : BaseActivity() {
         )
         column.addView(
             topBar,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 25f))
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 40f))
         )
 
         val dot = View(this)
@@ -749,13 +841,13 @@ class TabsActivity : BaseActivity() {
         val handle = TextView(this)
         handle.id = R.id.tabHandle
         handle.text = "⠿"
-        handle.textSize = 10f
+        handle.textSize = 14f
         handle.gravity = Gravity.CENTER
         handle.setTextColor(muted())
         handle.setPadding(Ui.dp(this, 2f), 0, Ui.dp(this, 2f), 0)
         handle.contentDescription = "Drag to move this tab"
         handle.visibility = View.GONE
-        topBar.addView(handle)
+        topBar.addView(handle, LinearLayout.LayoutParams(Ui.dp(this, 34f), LinearLayout.LayoutParams.MATCH_PARENT))
 
         val close = TextView(this)
         close.tag = "close"
@@ -833,7 +925,7 @@ class TabsActivity : BaseActivity() {
         val more = TextView(this)
         more.id = R.id.btnGroupMore
         more.text = "⋮"
-        more.textSize = 12f
+        more.textSize = 16f
         more.gravity = Gravity.CENTER
         more.setTextColor(Color.WHITE)
         more.setPadding(Ui.dp(this, 4f), 0, Ui.dp(this, 3f), 0)
@@ -841,7 +933,7 @@ class TabsActivity : BaseActivity() {
         more.visibility = View.GONE
         topBar.addView(
             more,
-            LinearLayout.LayoutParams(Ui.dp(this, 18f), Ui.dp(this, 18f)).apply {
+            LinearLayout.LayoutParams(Ui.dp(this, 34f), Ui.dp(this, 34f)).apply {
                 marginStart = Ui.dp(this@TabsActivity, 2f)
             }
         )

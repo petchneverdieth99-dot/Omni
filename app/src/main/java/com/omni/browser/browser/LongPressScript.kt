@@ -71,8 +71,12 @@ object LongPressScript {
         range.setStart(node, s);
         range.setEnd(node, e);
         var sel = window.getSelection();
-        sel.removeAllRanges();
-        sel.addRange(range);
+        // 16.0: the WebView's own long press has usually selected the word already, with its
+        // blue handles. Only when nothing is selected yet is the word highlighted here.
+        if (!String(sel).trim()) {
+          sel.removeAllRanges();
+          sel.addRange(range);
+        }
         return text.slice(s, e);
       } catch (err) { return ''; }
     };

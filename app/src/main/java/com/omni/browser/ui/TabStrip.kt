@@ -428,8 +428,12 @@ class TabStripView @JvmOverloads constructor(
                         travelled = false
                         handedOff = false
                         menuFired = false
-                        chip.postDelayed(liftRunnable, LIFT_DELAY_MS)
-                        chip.postDelayed(menuRunnable, MENU_DELAY_MS)
+                        // 16.0: the current tab only drags on hold; any other tab only opens its menu on hold
+                        if (tabId == TabsRepository.activeTabId) {
+                            chip.postDelayed(liftRunnable, LIFT_DELAY_MS)
+                        } else {
+                            chip.postDelayed(menuRunnable, MENU_DELAY_MS)
+                        }
                         // the gesture is ours until it ends: the timer and the moves stay with us
                         return true
                     }

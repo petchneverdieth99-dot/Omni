@@ -2,6 +2,7 @@ package com.omni.browser.browser
 
 import android.content.Context
 import android.util.AttributeSet
+import android.view.ActionMode
 import android.view.MotionEvent
 import android.webkit.WebView
 
@@ -39,6 +40,20 @@ class PinchWebView @JvmOverloads constructor(
         multiTouch = false
         setZoomedIn(false)
     }
+
+    /**
+     * 16.0: the page's floating text toolbar is not shown over the words. The reader gets Copy,
+     * Select All and Look Up in a small menu placed beside the selection instead. Text fields keep
+     * their own menu, so paste still works there.
+     */
+    override fun startActionMode(callback: ActionMode.Callback?): ActionMode? =
+        if (keepsNativeMenu()) super.startActionMode(callback) else null
+
+    override fun startActionMode(callback: ActionMode.Callback?, type: Int): ActionMode? =
+        if (keepsNativeMenu()) super.startActionMode(callback, type) else null
+
+    private fun keepsNativeMenu(): Boolean =
+        hitTestResult?.type == WebView.HitTestResult.EDIT_TEXT_TYPE
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {

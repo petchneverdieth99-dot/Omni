@@ -293,6 +293,22 @@ object TabsRepository {
         return null
     }
 
+    /**
+     * 16.0: takes a tab out of its folder and leaves it open in the background: nothing is
+     * selected, the page on screen does not change.
+     */
+    fun moveTabOutOfGroup(tabId: String): String? {
+        val tab = tab(tabId) ?: return "Tab not found"
+        if (tab.groupId.isEmpty()) return "Tab is not in a group"
+        val source = group(tab.groupId)
+        if (source?.locked == true) return "Source group “${labelOf(source)}” is locked"
+        tab.groupId = ""
+        tab.updatedAt = System.currentTimeMillis()
+        if (activeTabId == tabId) activeGroupId = ""
+        save()
+        return null
+    }
+
     /** Moves a tab to another position inside its own group (tab strip drag). */
     fun moveTabInGroup(tabId: String, targetIndex: Int): Boolean {
         load()
