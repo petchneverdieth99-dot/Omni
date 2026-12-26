@@ -451,13 +451,14 @@ class TabStripView @JvmOverloads constructor(
                             return true
                         }
                         if (Math.abs(dy) > dp(OUT_OF_STRIP_DP)) {
-                            // dragged out of the strip: the tab menu takes over this touch
+                            // dragged out of the strip: the touch is handed over and ends here.
+                            // 17.0: the current tab only drags, so it never opens its menu this way.
                             handedOff = true
                             lifted = false
                             chip.removeCallbacks(menuRunnable)
                             menuFired = true
                             cancelDrag(chip)
-                            onLongPressTab?.invoke(tabId)
+                            if (tabId != TabsRepository.activeTabId) onLongPressTab?.invoke(tabId)
                             return true
                         }
                         if (Math.abs(dx) > dp(4f)) {

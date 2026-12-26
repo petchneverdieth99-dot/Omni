@@ -151,6 +151,7 @@ class TabsActivity : BaseActivity() {
         adapter.notifyDataSetChanged()
         empty.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
         list.visibility = if (rows.isEmpty()) View.GONE else View.VISIBLE
+        invalidateOptionsMenu()
     }
 
     /** 16.0: a drag only combines things after it has hovered still over the target this long. */
@@ -454,6 +455,28 @@ class TabsActivity : BaseActivity() {
             true
         }
         menu.show()
+    }
+
+    /** 17.0: inside a folder the top bar's right side has "Exit group": back to the tab switcher. */
+    private val menuExitGroup = 1
+
+    override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        menu.add(0, menuExitGroup, 0, "Exit group").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+        return true
+    }
+
+    override fun onPrepareOptionsMenu(menu: Menu): Boolean {
+        menu.findItem(menuExitGroup)?.isVisible = insideGroupId.isNotEmpty()
+        return super.onPrepareOptionsMenu(menu)
+    }
+
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        if (item.itemId == menuExitGroup) {
+            insideGroupId = ""
+            reload()
+            return true
+        }
+        return super.onOptionsItemSelected(item)
     }
 
     private fun addLooseTab() {
@@ -1089,7 +1112,8 @@ class TabsActivity : BaseActivity() {
             // Chrome's card carries the favicon, the title and the ✕ — no path line
             holder.count.text = ""
             holder.count.visibility = View.GONE
-            holder.close.visibility = if (tab.pinned) View.GONE else View.VISIBLE
+            // 17.0: no ✕ on a tab card; a tab is closed from its menu
+            holder.close.visibility = View.GONE
             holder.close.setOnClickListener { closeTab(tab) }
             // 7.2: the ⠿ is the drag handle — hold it and the card travels with the
             // finger, inside a folder or among the loose tabs, and the new order is

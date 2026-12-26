@@ -446,7 +446,10 @@ class MainActivity : BaseActivity() {
         }
         tabStrip.onToggleCollapse = { _ -> promptNewGroup() }
         tabStrip.onNewTab = { openNewTab(SearchEngine.START_PAGE) }
-        tabStrip.onLongPressTab = { tabId -> tabLongPress(tabId) }
+        // 17.0: the tab the reader is on never opens the tab menu on hold (it drags instead)
+        tabStrip.onLongPressTab = { tabId ->
+            if (tabId != TabsRepository.activeTabId) tabLongPress(tabId)
+        }
         tabStrip.onTabMoved = {
             ChangeBus.tabsChanged()
             updateChrome()
@@ -3500,6 +3503,7 @@ class MainActivity : BaseActivity() {
      */
     private var wordMenu: android.widget.PopupWindow? = null
     private var wordMenuWord = ""
+    private var wordMenuView: WebView? = null
 
     private fun showWordMenu(view: WebView, word: String) {
         dismissWordMenu()
@@ -3523,11 +3527,14 @@ class MainActivity : BaseActivity() {
         })
         box.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
         val popup = android.widget.PopupWindow(box, box.measuredWidth, box.measuredHeight, false)
-        popup.isOutsideTouchable = true
+        // 17.0: a tap outside does not close it; the menu lives as long as the selection does
+        popup.isOutsideTouchable = false
         popup.isFocusable = false
         popup.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
-        popup.setOnDismissListener { if (wordMenu === popup) wordMenu = null }
+        popup.setOnDismissListener { if (wordMenu === popup) dismissWordMenu() }
         wordMenu = popup
+        wordMenuView = view
+        (view as? PinchWebView)?.selectionActive = true
         placeWordMenu(view, popup)
     }
 
@@ -3586,10 +3593,13 @@ class MainActivity : BaseActivity() {
     }
 
     private fun dismissWordMenu() {
-        val popup = wordMenu ?: return
+        val popup = wordMenu
+        val owner = wordMenuView
         wordMenu = null
+        wordMenuView = null
+        (owner as? PinchWebView)?.selectionActive = false
         try {
-            popup.dismiss()
+            popup?.dismiss()
         } catch (t: Throwable) {
             // already gone
         }
