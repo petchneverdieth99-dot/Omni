@@ -35,7 +35,9 @@ object AdGuardScript {
       "ouo.io", "linkvertise", "safelinkconverter", "ad-maven", "pemsrv", "srvtrck",
       "pub2srv", "dtscout", "adnxs", "taboola", "outbrain", "popunder", "pushnami",
       // 8.0: the adult pop-under chain (a tap opens a landing page, which forwards to a cam site)
-      "wantboobs", "hornystudents", "sexpops", "plugrush", "adultadworld"];
+      "wantboobs", "hornystudents", "sexpops", "plugrush", "adultadworld",
+      // 19.0: the trash-tab ad tags
+      "vampsferring", "guza888b", "av-th.net", "ck9=eyj", "pubadx"];
 
     function isBad(url) {
       if (!url) return false;

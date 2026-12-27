@@ -81,7 +81,9 @@ object AdRules {
         "zedo.com", "adroll.com", "smartadserver.com", "yieldmo.com", "triplelift.com",
         "popunder.net", "popunderjs.com", "popunderx.com", "popunder.com",
         // 8.0: the adult pop-under networks, and the landing sites their taps are sent to
-        "wantboobs.com", "hornystudents.com", "plugrush.com", "adultadworld.com"
+        "wantboobs.com", "hornystudents.com", "plugrush.com", "adultadworld.com",
+        // 19.0: the trash tab from a video page (an ad host on a made-up domain and its pop-up landing site)
+        "vampsferring.qpon", "guza888b.com", "av-th.net"
     )
 
     /**
@@ -99,7 +101,9 @@ object AdRules {
      */
     val junkTlds = listOf(
         "cyou", "cfd", "icu", "sbs", "zest", "beauty", "makeup", "hair", "skin",
-        "boats", "monster", "rest", "quest", "autos", "buzz", "surf"
+        "boats", "monster", "rest", "quest", "autos", "buzz", "surf",
+        // 19.0: free or throw-away domains that ad tags are served from
+        "qpon", "gq", "ml", "tk", "ga", "cf", "pw"
     )
 
     /**
@@ -135,6 +139,17 @@ object AdRules {
         "adf.ly", "shorte.st", "ouo.io", "linkvertise.com", "safelinkconverter.com",
         "ouo.press", "bc.vc", "shrinkme.io", "shrinkearn.com", "exe.io", "fc.lc"
     )
+
+    /**
+     * 19.0: parts of an ad tag's address that no ordinary page uses, matched on any host so a
+     * real site (for example a novel site that shows one ad) keeps working.
+     */
+    val adUrlFragments = listOf("pubadx.html", "/ads/pubadx", "ck9=eyj", "source=av-th.net", "av-th.net/")
+
+    fun hasAdUrlFragment(url: String): Boolean {
+        val lower = url.lowercase()
+        return adUrlFragments.any { lower.contains(it) }
+    }
 
     fun isKnownAdHost(url: String): Boolean {
         val host = hostOf(url) ?: return false
@@ -194,6 +209,6 @@ object AdRules {
     fun isAdDestination(url: String): Boolean {
         if (!url.startsWith("http")) return false
         return isKnownAdHost(url) || isJunkHost(url) || isTrackerUrl(url) || isAdSubdomain(url) ||
-            isPopClick(url)
+            isPopClick(url) || hasAdUrlFragment(url)
     }
 }

@@ -66,6 +66,7 @@ import com.omni.browser.browser.PageZoom
 import com.omni.browser.browser.PinchFreeze
 import com.omni.browser.browser.PinchWebView
 import com.omni.browser.browser.AdOverlayGuard
+import com.omni.browser.browser.VideoAdSkipper
 import com.omni.browser.browser.ContextScript
 import com.omni.browser.browser.FeedPager
 import com.omni.browser.browser.RuleScript
@@ -1695,6 +1696,10 @@ class MainActivity : BaseActivity() {
         try {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                 WebViewCompat.addDocumentStartJavaScript(view, AdOverlayGuard.SCRIPT, setOf("*"))
+                // 19.0: skips the video ads (skip buttons, fast-forward of ad video)
+                if (SettingsRepository.adBlockEnabled) {
+                    WebViewCompat.addDocumentStartJavaScript(view, VideoAdSkipper.SCRIPT, setOf("*"))
+                }
             }
         } catch (t: Throwable) {
             // the guard is a help, never a reason for a page to fail
@@ -2169,7 +2174,9 @@ class MainActivity : BaseActivity() {
         val text: String,
         val detail: String,
         val onTap: () -> Unit,
-        val onLong: (() -> Unit)? = null
+        val onLong: (() -> Unit)? = null,
+        // 19.0: the arrow puts this text in the bar to be edited, without going there
+        val fillable: Boolean = false
     )
 
     // Online suggestions are fetched on a background thread; a slow network never blocks typing.
@@ -2228,7 +2235,7 @@ class MainActivity : BaseActivity() {
         }
         val q = query.trim()
         mainHandler.removeCallbacks(fetchSuggestionsLater)
-        if (q.isNotEmpty() && SettingsRepository.remoteSuggestions) {
+        if (q.isNotEmpty()) {
             mainHandler.postDelayed(fetchSuggestionsLater, 180L)
         }
         renderSuggestions(q)
@@ -2242,6 +2249,24 @@ class MainActivity : BaseActivity() {
         if (anchor.width <= 0) return
         val sections = ArrayList<Pair<String, List<SuggestionRow>>>()
         val seen = HashSet<String>()
+
+        // 19.0, like Chrome: the typed text comes first, as a search or as a site when it is an address
+        if (q.isNotEmpty()) {
+            val address = !q.contains(' ') && q.contains('.') && !q.endsWith('.')
+            val detail = if (address) "Go to site" else "Search " + SettingsRepository.searchEngine().label
+            seen.add(q.lowercase())
+            sections.add("" to listOf(SuggestionRow(text = q, detail = detail, onTap = { openSuggestion(q) })))
+        }
+
+        // then the engine's own suggestions, above the older searches
+        if (q.isNotEmpty() && remoteQuery == q) {
+            val online = remoteResults.filter { seen.add(it.lowercase()) }.take(8)
+            if (online.isNotEmpty()) {
+                sections.add("Suggestions" to online.map { text ->
+                    SuggestionRow(text = text, detail = "", onTap = { openSuggestion(text) }, fillable = true)
+                })
+            }
+        }
 
         val searches = SearchHistoryRepository.matching(q, 4).filter { seen.add(it.lowercase()) }
         if (searches.isNotEmpty()) {
@@ -2258,15 +2283,6 @@ class MainActivity : BaseActivity() {
                     )
                 }
             )
-        }
-
-        if (q.isNotEmpty() && remoteQuery == q) {
-            val online = remoteResults.filter { seen.add(it.lowercase()) }.take(8)
-            if (online.isNotEmpty()) {
-                sections.add("Suggestions" to online.map { text ->
-                    SuggestionRow(text = text, detail = "", onTap = { openSuggestion(text) })
-                })
-            }
         }
 
         val history = HistoryRepository.search(q, 60)
@@ -2304,7 +2320,7 @@ class MainActivity : BaseActivity() {
 
         holder.removeAllViews()
         sections.forEach { (title, rows) ->
-            holder.addView(suggestionHeader(title))
+            if (title.isNotEmpty()) holder.addView(suggestionHeader(title))
             rows.forEach { row -> holder.addView(suggestionView(row, q)) }
         }
 
@@ -2338,11 +2354,15 @@ class MainActivity : BaseActivity() {
     }
 
     private fun suggestionView(row: SuggestionRow, q: String): View {
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(Ui.dp(this@MainActivity, 14f), Ui.dp(this@MainActivity, 8f), Ui.dp(this@MainActivity, 14f), Ui.dp(this@MainActivity, 8f))
+        val outer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
             isClickable = true
             setBackgroundResource(android.R.drawable.list_selector_background)
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(Ui.dp(this@MainActivity, 14f), Ui.dp(this@MainActivity, 8f), Ui.dp(this@MainActivity, 6f), Ui.dp(this@MainActivity, 8f))
         }
         val main = TextView(this).apply {
             text = highlightMatch(row.text, q)
@@ -2362,14 +2382,29 @@ class MainActivity : BaseActivity() {
             }
             container.addView(detail)
         }
-        container.setOnClickListener { row.onTap() }
+        outer.addView(container, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (row.fillable) {
+            val fill = android.widget.ImageView(this).apply {
+                setImageResource(android.R.drawable.ic_menu_edit)
+                setColorFilter(ThemeManager.muted())
+                contentDescription = "Use in the address bar"
+                setPadding(Ui.dp(this@MainActivity, 12f), Ui.dp(this@MainActivity, 12f), Ui.dp(this@MainActivity, 14f), Ui.dp(this@MainActivity, 12f))
+                isClickable = true
+                setOnClickListener {
+                    urlInput.setText(row.text)
+                    urlInput.setSelection(row.text.length)
+                }
+            }
+            outer.addView(fill, LinearLayout.LayoutParams(Ui.dp(this, 44f), ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        outer.setOnClickListener { row.onTap() }
         row.onLong?.let { onLong ->
-            container.setOnLongClickListener {
+            outer.setOnLongClickListener {
                 onLong()
                 true
             }
         }
-        return container
+        return outer
     }
 
     /** The part of [text] that matches [query] is bold. */
@@ -2396,7 +2431,7 @@ class MainActivity : BaseActivity() {
     }
 
     private fun requestRemoteSuggestions(q: String) {
-        if (q.isEmpty() || !SettingsRepository.remoteSuggestions || !urlInput.hasFocus()) return
+        if (q.isEmpty() || !urlInput.hasFocus()) return
         val engine = SettingsRepository.searchEngine().id
         val key = engine + "|" + q.lowercase()
         val cached = suggestCache[key]

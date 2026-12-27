@@ -232,7 +232,7 @@ object Blocker {
     fun isAdRequest(url: String): Boolean {
         if (!enabled) return false
         if (isBlocked(url)) return true
-        return AdRules.isKnownAdHost(url) || AdRules.isAdSubdomain(url)
+        return AdRules.isKnownAdHost(url) || AdRules.isAdSubdomain(url) || AdRules.hasAdUrlFragment(url)
     }
 
     /** Blocks a request URL, keeping the main frame untouched. */

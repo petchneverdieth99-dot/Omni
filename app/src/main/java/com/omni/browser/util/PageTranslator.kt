@@ -23,8 +23,16 @@ import java.net.URLEncoder
  */
 object PageTranslator {
 
-    private const val MAX_NODES = 400
-    private const val MAX_SINGLE_RETRIES = 40
+    /** 19.0: the longest text in one request; longer text is cut at sentence ends. */
+    private const val MAX_CHUNK_CHARS = 3000
+    /** 19.0: short blocks share one request, up to this many characters. */
+    private const val MAX_BATCH_CHARS = 2800
+    private const val USER_AGENT =
+        "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 " +
+            "(KHTML, like Gecko) Chrome/125.0.0.0 Mobile Safari/537.36"
+    private val sentenceEnd = Regex("[.!?。！？]\\s+")
+    /** 19.0: each translation run has a number; a newer run (or Show original) stops the older one. */
+    @Volatile private var runCounter = 0
     private const val MAX_BATCH_CHARS = 2600
     private val main = Handler(Looper.getMainLooper())
 
@@ -87,9 +95,9 @@ object PageTranslator {
     window.__omni_tn_nodes = nodes;
     window.__omni_units = [];
     var out = [];
-    for (var u = 0; u < units.length && out.length < 400; u++) {
+    for (var u = 0; u < units.length; u++) {
       var text = units[u].text;
-      if (text.length < 2 || text.length > 1500 || !letters.test(text)) continue;
+      if (text.length < 2 || !letters.test(text)) continue;
       window.__omni_units.push(units[u].idx);
       out.push({ i: window.__omni_units.length - 1, t: text });
     }
@@ -109,6 +117,7 @@ object PageTranslator {
             onFinished(0)
             return
         }
+        val run = ++runCounter
         try {
             view.evaluateJavascript(COLLECT_JS) { collected ->
                 val items = parseItems(collected)
@@ -118,33 +127,17 @@ object PageTranslator {
                 }
                 val batches = buildBatches(items)
                 Thread {
-                    val translated = LinkedHashMap<Int, String>()
+                    var total = 0
                     for (batch in batches) {
-                        val joined = batch.joinToString("\n") { it.second }
-                        val answer = request(joined, target)
-                        val lines = answer?.split("\n")
-                        if (answer == null) {
-                            // the network gave no answer for this batch: it stays as it is
-                        } else if (batch.size == 1) {
-                            val one = answer.trim()
-                            if (one.isNotBlank() && one != batch[0].second) translated[batch[0].first] = one
-                        } else if (lines != null && lines.size == batch.size) {
-                            batch.forEachIndexed { index, entry ->
-                                val line = lines[index].trim()
-                                if (line.isNotBlank() && line != entry.second) translated[entry.first] = line
-                            }
-                        } else {
-                            // the lines did not line up: each block goes alone, so each sentence
-                            // keeps its own context and reads naturally
-                            for (entry in batch.take(MAX_SINGLE_RETRIES)) {
-                                val one = request(entry.second, target)?.trim()
-                                if (!one.isNullOrBlank() && one != entry.second) translated[entry.first] = one
-                                Thread.sleep(80L)
-                            }
-                        }
-                        Thread.sleep(120L)
+                        // a newer run, a reload or Show original has taken over: this run stops
+                        if (run != runCounter) return@Thread
+                        val translated = translateBatch(batch, target)
+                        if (translated.isEmpty()) continue
+                        total += translated.size
+                        // each batch shows on the page as soon as it is ready
+                        main.post { if (run == runCounter) apply(view, translated) { } }
                     }
-                    main.post { apply(view, translated, onFinished) }
+                    main.post { if (run == runCounter) onFinished(total) }
                 }.start()
             }
         } catch (t: Throwable) {
@@ -152,8 +145,73 @@ object PageTranslator {
         }
     }
 
+    /** Translates one batch. Blocks that come back out of step are translated one by one. */
+    private fun translateBatch(batch: List<Pair<Int, String>>, target: String): Map<Int, String> {
+        val out = LinkedHashMap<Int, String>()
+        if (batch.size == 1) {
+            val (index, text) = batch[0]
+            val one = translateText(text, target)
+            if (one != null && one != text) out[index] = one
+            return out
+        }
+        var answer = request(batch.joinToString("\n") { it.second }, target)
+        if (answer == null) {
+            Thread.sleep(600L)
+            answer = request(batch.joinToString("\n") { it.second }, target)
+        }
+        if (answer == null) return out
+        val lines = answer.split("\n")
+        if (lines.size == batch.size) {
+            batch.forEachIndexed { i, entry ->
+                val line = lines[i].trim()
+                if (line.isNotBlank() && line != entry.second) out[entry.first] = line
+            }
+        } else {
+            // the lines did not line up: each block goes alone, so each one keeps its own context
+            for ((index, text) in batch) {
+                val one = translateText(text, target)
+                if (one != null && one != text) out[index] = one
+            }
+        }
+        return out
+    }
+
+    /** One block of text. A block longer than one request is cut at sentence ends and joined again. */
+    private fun translateText(text: String, target: String): String? {
+        if (text.length <= MAX_CHUNK_CHARS) {
+            val result = request(text, target)?.trim()
+            return if (result.isNullOrBlank()) null else result
+        }
+        val pieces = ArrayList<String>()
+        for (part in splitLong(text)) {
+            val piece = request(part, target)?.trim()
+            pieces.add(if (piece.isNullOrBlank()) part else piece)
+        }
+        return pieces.joinToString(" ")
+    }
+
+    private fun splitLong(text: String): List<String> {
+        val parts = ArrayList<String>()
+        var rest = text.trim()
+        while (rest.length > MAX_CHUNK_CHARS) {
+            val window = rest.substring(0, MAX_CHUNK_CHARS)
+            val sentence = sentenceEnd.findAll(window).lastOrNull()
+            val space = window.lastIndexOf(' ')
+            val cut = when {
+                sentence != null -> sentence.range.last + 1
+                space > MAX_CHUNK_CHARS / 2 -> space
+                else -> MAX_CHUNK_CHARS
+            }
+            parts.add(rest.substring(0, cut).trim())
+            rest = rest.substring(cut).trim()
+        }
+        if (rest.isNotEmpty()) parts.add(rest)
+        return parts
+    }
+
     /** Puts the original strings back into the page. */
     fun showOriginal(view: WebView) {
+        runCounter++
         try {
         view.evaluateJavascript(
             """
@@ -240,7 +298,7 @@ object PageTranslator {
         } catch (t: Throwable) {
             return emptyList()
         }
-        return items.take(MAX_NODES)
+        return items
     }
 
     private fun buildBatches(items: List<Pair<Int, String>>): List<List<Pair<Int, String>>> {
@@ -248,40 +306,46 @@ object PageTranslator {
         var current = ArrayList<Pair<Int, String>>()
         var size = 0
         for (item in items) {
-            if (current.isNotEmpty() && size + item.second.length > MAX_BATCH_CHARS) {
+            val length = item.second.length
+            if (length > MAX_CHUNK_CHARS) {
+                if (current.isNotEmpty()) {
+                    batches.add(current)
+                    current = ArrayList()
+                    size = 0
+                }
+                batches.add(listOf(item))
+                continue
+            }
+            if (current.isNotEmpty() && size + length > MAX_BATCH_CHARS) {
                 batches.add(current)
                 current = ArrayList()
                 size = 0
             }
             current.add(item)
-            size += item.second.length + 1
+            size += length + 1
         }
         if (current.isNotEmpty()) batches.add(current)
         return batches
     }
 
+    /** One request to Google's public endpoint. The text is sent in the POST body, so long text is fine. */
     private fun request(text: String, target: String): String? {
         var connection: HttpURLConnection? = null
         return try {
-            val encoded = URLEncoder.encode(text, "UTF-8")
-            val url = URL(
-                "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto" +
-                    "&tl=$target&dt=t&q=$encoded"
-            )
-            connection = (url.openConnection() as HttpURLConnection).apply {
+            val body = "client=gtx&sl=auto&tl=" + URLEncoder.encode(target, "UTF-8") +
+                "&dt=t&q=" + URLEncoder.encode(text, "UTF-8")
+            connection = (URL("https://translate.googleapis.com/translate_a/single").openConnection() as HttpURLConnection).apply {
                 connectTimeout = 12_000
-                readTimeout = 15_000
-                requestMethod = "GET"
-                setRequestProperty(
-                    "User-Agent",
-                    "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 " +
-                        "(KHTML, like Gecko) Chrome/125.0.0.0 Mobile Safari/537.36"
-                )
+                readTimeout = 20_000
+                requestMethod = "POST"
+                doOutput = true
+                setRequestProperty("User-Agent", USER_AGENT)
+                setRequestProperty("Content-Type", "application/x-www-form-urlencoded;charset=UTF-8")
             }
-            val code = connection.responseCode
-            if (code !in 200..299) return null
-            val body = connection.inputStream.bufferedReader().use { it.readText() }
-            parseTranslation(body)
+            connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            if (connection.responseCode !in 200..299) return null
+            val raw = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            parseTranslation(raw)
         } catch (t: Throwable) {
             null
         } finally {
