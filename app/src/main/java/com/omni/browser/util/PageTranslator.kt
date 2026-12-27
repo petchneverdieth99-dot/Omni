@@ -33,7 +33,6 @@ object PageTranslator {
     private val sentenceEnd = Regex("[.!?。！？]\\s+")
     /** 19.0: each translation run has a number; a newer run (or Show original) stops the older one. */
     @Volatile private var runCounter = 0
-    private const val MAX_BATCH_CHARS = 2600
     private val main = Handler(Looper.getMainLooper())
 
     private const val COLLECT_JS = """
@@ -135,7 +134,7 @@ object PageTranslator {
                         if (translated.isEmpty()) continue
                         total += translated.size
                         // each batch shows on the page as soon as it is ready
-                        main.post { if (run == runCounter) apply(view, translated) { } }
+                        main.post { if (run == runCounter) apply(view, translated) { _ -> } }
                     }
                     main.post { if (run == runCounter) onFinished(total) }
                 }.start()
