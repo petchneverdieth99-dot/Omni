@@ -229,11 +229,22 @@ object Blocker {
      * 15.0: a sub-resource the reader should never load: a host on an imported filter list, or a
      * known ad or pop-under network. Only applies while ad blocking is on.
      */
-    fun isAdRequest(url: String): Boolean {
+    fun isAdRequest(url: String, pageUrl: String? = null): Boolean {
         if (!enabled) return false
         if (isBlocked(url)) return true
-        return AdRules.isKnownAdHost(url) || AdRules.isAdSubdomain(url) || AdRules.hasAdUrlFragment(url)
+        if (AdRules.isKnownAdHost(url) || AdRules.hasAdUrlFragment(url)) return true
+        // 22.0: a site's own host (its API, its player, its images) is never refused for
+        // starting with a word ad servers use. The prefix rule only judges other sites.
+        if (pageUrl != null && pageUrl.startsWith("http") && SiteIdentity.sameSite(pageUrl, url)) return false
+        return AdRules.isAdSubdomain(url)
     }
+
+    /**
+     * 22.0: an ad network on its own (the known list, the filter lists, ad-tag address
+     * fragments, pop-click tags). Refused even on a tap, except a tapped shortener.
+     */
+    fun isHardAdHost(url: String): Boolean =
+        isKnownAdHost(url) || AdRules.hasAdUrlFragment(url) || AdRules.isPopClick(url)
 
     /** Blocks a request URL, keeping the main frame untouched. */
     fun isBlocked(url: String): Boolean {

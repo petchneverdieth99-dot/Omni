@@ -50,13 +50,26 @@ object PageTranslator {
     @Volatile
     private var runCounter = 0
 
-    private class Run(val view: WebView, val id: Int, val target: String, val onFinished: (Int) -> Unit) {
+    /** 23.0: how one page is translated: from [source] (null = unknown) into [target]. */
+    private class Route(val source: String?, val target: String, val offline: Boolean)
+
+    private class Run(
+        val view: WebView,
+        val id: Int,
+        val target: String,
+        val onFinished: (Int, Boolean) -> Unit
+    ) {
         var sid = ""
         var total = 0
         var failed = 0
         var emptyPolls = 0
         var slowPolls = 0
         var reported = false
+        /** the page's <html lang>, read once at the start */
+        var lang = ""
+        @Volatile var route: Route? = null
+        @Volatile var sameLanguage = false
+        @Volatile var usedOffline = false
     }
 
     /**
@@ -65,9 +78,9 @@ object PageTranslator {
      * translation service did not answer). The page keeps being watched afterwards, so text that
      * appears later is translated too.
      */
-    fun translate(context: Context, view: WebView, target: String, onFinished: (Int) -> Unit) {
+    fun translate(context: Context, view: WebView, target: String, onFinished: (Int, Boolean) -> Unit) {
         if (!runCatching { view.url?.startsWith("http") == true }.getOrDefault(false)) {
-            onFinished(0)
+            onFinished(0, false)
             return
         }
         val run = Run(view, ++runCounter, target, onFinished)
@@ -80,14 +93,14 @@ object PageTranslator {
                 val sid = decodeString(raw)
                 if (sid.isEmpty()) {
                     run.reported = true
-                    onFinished(0)
+                    onFinished(0, false)
                     return@evaluateJavascript
                 }
                 run.sid = sid
-                poll(run)
+                readLang(run)
             }
         } catch (t: Throwable) {
-            onFinished(0)
+            onFinished(0, false)
         }
     }
 
@@ -102,6 +115,19 @@ object PageTranslator {
     }
 
     // ------------------------------------------------------------------ the driver
+
+    /** Reads the page's declared language, then starts the rounds. */
+    private fun readLang(run: Run) {
+        try {
+            run.view.evaluateJavascript(LANG_JS) { raw ->
+                if (run.id != runCounter) return@evaluateJavascript
+                run.lang = decodeString(raw)
+                poll(run)
+            }
+        } catch (t: Throwable) {
+            finish(run)
+        }
+    }
 
     private fun poll(run: Run) {
         if (run.id != runCounter) return
@@ -145,11 +171,45 @@ object PageTranslator {
     private fun finish(run: Run) {
         if (run.reported) return
         run.reported = true
-        run.onFinished(if (run.total == 0 && run.failed > 0) -1 else run.total)
+        val count = when {
+            run.sameLanguage -> -2
+            run.total == 0 && run.failed > 0 -> -1
+            else -> run.total
+        }
+        run.onFinished(count, run.usedOffline)
+    }
+
+    /**
+     * 23.0: picks the route for this page. The language is what the text says, with the page's
+     * declared language as the fallback. The phone translates by itself only when both languages
+     * are downloaded; otherwise the online service is used, as before.
+     */
+    private fun chooseRoute(lang: String, sample: String, targetTag: String): Route {
+        val target = OfflineTranslation.codeFor(targetTag) ?: targetTag
+        val source = OfflineTranslation.identify(sample) ?: OfflineTranslation.codeFor(lang)
+        if (source == null) return Route(null, target, false)
+        if (source == target) return Route(source, target, false)
+        val have = OfflineTranslation.downloaded()
+        return Route(source, target, have.contains(source) && have.contains(target))
     }
 
     /** Runs on a background thread: translates one round, then applies it on the main thread. */
     private fun translateRound(run: Run, items: List<Pair<Int, String>>) {
+        val route = run.route ?: chooseRoute(
+            run.lang,
+            // the longest pieces say the most about the language (menus are short and often English)
+            items.sortedByDescending { it.second.length }.take(8).joinToString(" ") { it.second }.take(1200),
+            run.target
+        ).also { run.route = it }
+        if (route.source != null && route.source == route.target) {
+            // the page is already in the language the reader wants
+            main.post {
+                if (run.id != runCounter) return@post
+                run.sameLanguage = true
+                finish(run)
+            }
+            return
+        }
         val batches = buildBatches(items)
         val pool = Executors.newFixedThreadPool(PARALLEL_REQUESTS)
         val done = LinkedHashMap<Int, String>()
@@ -158,7 +218,7 @@ object PageTranslator {
             val futures = batches.map { batch ->
                 pool.submit(
                     Callable<Map<Int, String>?> {
-                        if (run.id == runCounter) translateBatch(batch, run.target) else null
+                        if (run.id == runCounter) translateBatch(batch, route) else null
                     }
                 )
             }
@@ -180,6 +240,7 @@ object PageTranslator {
             if (done.isEmpty()) {
                 main.postDelayed({ poll(run) }, FAST_POLL_MS)
             } else {
+                run.usedOffline = route.offline
                 applyRound(run, done)
             }
         }
@@ -268,19 +329,23 @@ object PageTranslator {
     }
 
     /** Translates one batch. null when the service did not answer at all. */
-    private fun translateBatch(batch: List<Pair<Int, String>>, target: String): Map<Int, String>? {
+    private fun translateBatch(batch: List<Pair<Int, String>>, route: Route): Map<Int, String>? {
         val out = LinkedHashMap<Int, String>()
-        if (batch.size == 1) {
-            val (index, text) = batch[0]
-            val one = translateText(text, target) ?: return null
-            if (one != text) out[index] = one
-            return out
+        if (batch.size == 1 || route.offline) {
+            // on the phone each piece goes alone: the engine translates one sentence at a time best
+            var answered = 0
+            for ((index, text) in batch) {
+                val one = translateText(text, route) ?: continue
+                answered++
+                if (one != text) out[index] = one
+            }
+            return if (answered == 0) null else out
         }
         val joined = batch.joinToString("\n") { it.second }
-        var answer = request(joined, target)
+        var answer = request(joined, route)
         if (answer == null) {
             Thread.sleep(600L)
-            answer = request(joined, target)
+            answer = request(joined, route)
         }
         if (answer == null) return null
         val lines = answer.split("\n")
@@ -293,7 +358,7 @@ object PageTranslator {
             // the lines did not line up: each piece goes alone, so each one keeps its own context
             var answered = 0
             for ((index, text) in batch) {
-                val one = translateText(text, target) ?: continue
+                val one = translateText(text, route) ?: continue
                 answered++
                 if (one != text) out[index] = one
             }
@@ -303,14 +368,14 @@ object PageTranslator {
     }
 
     /** One piece of text. A piece longer than one request is cut at sentence ends and joined again. */
-    private fun translateText(text: String, target: String): String? {
+    private fun translateText(text: String, route: Route): String? {
         if (text.length <= MAX_CHUNK_CHARS) {
-            val result = request(text, target)?.trim()
+            val result = request(text, route)?.trim()
             return if (result.isNullOrBlank()) null else result
         }
         val pieces = ArrayList<String>()
         for (part in splitLong(text)) {
-            val piece = request(part, target)?.trim()
+            val piece = request(part, route)?.trim()
             pieces.add(if (piece.isNullOrBlank()) part else piece)
         }
         return pieces.joinToString(" ")
@@ -335,9 +400,17 @@ object PageTranslator {
         return parts
     }
 
-    /** One request to Google's public endpoint: POST first, then the address itself as a fallback. */
-    private fun request(text: String, target: String): String? =
-        fetch(text, target, post = true) ?: fetch(text, target, post = false)
+    /**
+     * 23.0: one text. On the phone when the route is offline and the engine answers; otherwise
+     * Google's public endpoint (POST first, then the address itself as a fallback).
+     */
+    private fun request(text: String, route: Route): String? {
+        val source = route.source
+        if (route.offline && source != null) {
+            OfflineTranslation.translate(source, route.target, text)?.let { return it }
+        }
+        return fetch(text, route.target, post = true) ?: fetch(text, route.target, post = false)
+    }
 
     private fun fetch(text: String, target: String, post: Boolean): String? {
         if (!post && text.length > MAX_GET_CHARS) return null
@@ -388,6 +461,10 @@ object PageTranslator {
     }
 
     // ------------------------------------------------------------------ the page script
+
+    /** The page's declared language (<html lang>), '' when it has none. */
+    private const val LANG_JS =
+        "(function(){try{return document.documentElement.lang||'';}catch(e){return '';}})()"
 
     private val RESTORE_JS = """
 (function () {

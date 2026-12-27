@@ -1880,6 +1880,7 @@ class MainActivity : BaseActivity() {
             openNewTab(url)
             return
         }
+        markUserLoad(tabId, url)
         if (SearchEngine.isStartPage(url)) {
             // 6.0: going home no longer destroys the WebView. It loads about:blank,
             // which pushes one history entry, and the start page is drawn on top —
@@ -2165,14 +2166,14 @@ class MainActivity : BaseActivity() {
             return
         }
         Ui.toast(this, "Translating to " + Translator.labelFor(target) + "…")
-        PageTranslator.translate(this, view, target) { count ->
+        PageTranslator.translate(this, view, target) { count, offline ->
             if (isFinishing || isDestroyed) return@translate
-            if (count > 0) {
-                Ui.toast(this, "Translated $count blocks · this tab stays the same")
-            } else if (count < 0) {
-                Ui.toast(this, "The translation service did not answer. Check the connection and try again")
-            } else {
-                Ui.toast(this, "Nothing to translate here — try after the page loads")
+            val engine = if (offline) "offline" else "online"
+            when {
+                count == -2 -> Ui.toast(this, "This page is already in " + Translator.labelFor(target))
+                count > 0 -> Ui.toast(this, "Translated $count parts · $engine · this tab stays the same")
+                count < 0 -> Ui.toast(this, "Translation did not answer. Check the connection, or download the languages for offline use")
+                else -> Ui.toast(this, "Nothing to translate here — try again after the page loads")
             }
         }
     }
@@ -2689,13 +2690,100 @@ class MainActivity : BaseActivity() {
         return view
     }
 
+    /** 22.0: the host the reader asked for in each tab, by typing it, a bookmark, history or a new tab. */
+    private val userAskedHost = HashMap<String, String>()
+
+    private fun markUserLoad(tabId: String, url: String) {
+        val host = Ui.hostOf(url)
+        if (tabId.isNotEmpty() && host.isNotBlank()) userAskedHost[tabId] = host
+    }
+
+    /** 22.0: a navigation to the host the reader asked for is the reader's own choice. */
+    private fun isUserAsked(view: WebView, target: String): Boolean {
+        val tabId = view.tag as? String ?: return false
+        val asked = userAskedHost[tabId] ?: return false
+        val host = Ui.hostOf(target)
+        if (host.isBlank()) return false
+        return host == asked || host.endsWith("." + asked) || asked.endsWith("." + host)
+    }
+
+    /**
+     * 22.0: is this main-frame navigation an ad? An ad network on the known list is always refused,
+     * except a tapped shortener. The heuristic families (free TLDs, bare IP addresses, ad-like
+     * subdomains, tracker paths) are refused only when the page moved by itself: a link the reader
+     * tapped and an address the reader typed always open.
+     */
+    private fun isAdNavigation(view: WebView, target: String, isRedirect: Boolean): Boolean {
+        if (!target.startsWith("http")) return false
+        if (Blocker.isHardAdHost(target)) {
+            return !(lastTouchWasAnchor && Blocker.allowsTap(target))
+        }
+        if (!Blocker.isAdDestination(target)) return false
+        if (isUserAsked(view, target)) return false
+        val tapped = !isRedirect && System.currentTimeMillis() - lastTouchAt <= 1500
+        return !tapped
+    }
+
     private fun loadInto(view: WebView, url: String) {
+        (view.tag as? String)?.let { markUserLoad(it, url) }
         if (SearchEngine.isHomeUrl(url)) {
             view.loadUrl("about:blank")
         } else {
             view.loadUrl(url)
         }
     }
+
+    /**
+     * 22.0: a page that cannot be opened shows a plain explanation with a Try again button,
+     * instead of a short toast and a blank tab.
+     */
+    private fun showErrorPage(view: WebView, failing: String, code: Int, description: String) {
+        val host = escapeHtml(Ui.hostOf(failing).ifBlank { failing })
+        val reason = when (code) {
+            WebViewClient.ERROR_HOST_LOOKUP ->
+                "The address could not be found. Check the spelling, or the network and DNS setting."
+            WebViewClient.ERROR_CONNECT ->
+                "The site refused the connection, or the phone could not reach it."
+            WebViewClient.ERROR_TIMEOUT -> "The site took too long to answer. Try again."
+            WebViewClient.ERROR_IO -> "The connection dropped while the page was loading."
+            WebViewClient.ERROR_FAILED_SSL_HANDSHAKE ->
+                "A secure connection could not be made to this site."
+            WebViewClient.ERROR_BAD_URL -> "The address is not valid."
+            WebViewClient.ERROR_UNSUPPORTED_SCHEME -> "This kind of address cannot be opened here."
+            WebViewClient.ERROR_FILE_NOT_FOUND -> "The page was not found."
+            WebViewClient.ERROR_TOO_MANY_REQUESTS -> "The site asked the browser to wait. Try again in a moment."
+            WebViewClient.ERROR_REDIRECT_LOOP -> "The site sends the browser around in a loop."
+            else -> "The page could not be loaded." + if (description.isNotBlank()) " (" + escapeHtml(description) + ")" else ""
+        }
+        val link = escapeHtml(failing)
+        val html = """<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+body{font-family:sans-serif;margin:0;padding:32px 22px;background:#fff;color:#202124}
+h1{font-size:20px;margin:0 0 12px}
+p{color:#5f6368;line-height:1.5;font-size:15px;margin:8px 0}
+.host{font-size:14px;word-break:break-all;color:#202124;font-weight:600}
+a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;background:#1a73e8;color:#fff;text-decoration:none;font-weight:600}
+@media (prefers-color-scheme: dark){body{background:#202124;color:#e8eaed}p{color:#9aa0a6}.host{color:#e8eaed}}
+</style></head><body>
+<h1>This page can't be opened</h1>
+<p class="host">$host</p>
+<p>$reason</p>
+<a class="btn" href="$link">Try again</a>
+</body></html>"""
+        try {
+            view.loadDataWithBaseURL(failing, html, "text/html", "utf-8", failing)
+        } catch (t: Throwable) {
+            Ui.toast(this, "Could not load page")
+        }
+    }
+
+    private fun escapeHtml(text: String): String = text
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("\"", "&quot;")
+        .replace("'", "&#39;")
 
     private val omniWebViewClient = object : WebViewClient() {
         // 14.0: a pinch that changes the page's scale is seen here (WebView has no such callback)
@@ -2720,19 +2808,7 @@ class MainActivity : BaseActivity() {
             // a link the reader really tapped may pass through a shortener, but
             // nothing else gets to open an ad destination — not even on a tap, which
             // is exactly how a popunder is born.
-            if (request.isForMainFrame && Blocker.isAdDestination(target) &&
-                !(lastTouchWasAnchor && Blocker.allowsTap(target))
-            ) {
-                blockAdNavigation(view, target)
-                return true
-            }
-            if (request.isForMainFrame && Blocker.isKnownAdHost(target) && request.isRedirect) {
-                blockAdNavigation(view, target)
-                return true
-            }
-            if (request.isForMainFrame && Blocker.isJunkHost(target) &&
-                (request.isRedirect || System.currentTimeMillis() - lastTouchAt > 1500)
-            ) {
+            if (request.isForMainFrame && isAdNavigation(view, target, request.isRedirect)) {
                 blockAdNavigation(view, target)
                 return true
             }
@@ -2779,7 +2855,7 @@ class MainActivity : BaseActivity() {
                 MediaSniffer.record(id, request.url.toString(), request.requestHeaders?.get("Accept"))
             }
             return try {
-                if (Blocker.isAdRequest(request.url.toString())) {
+                if (Blocker.isAdRequest(request.url.toString(), view.url)) {
                     WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
                 } else {
                     null
@@ -2824,7 +2900,7 @@ class MainActivity : BaseActivity() {
                 mainHandler.post { discardPopupTab(rescueId) }
                 return
             }
-            if (rescueId != null && url.startsWith("http") && Blocker.isAdDestination(url) &&
+            if (rescueId != null && url.startsWith("http") && isAdNavigation(view, url, false) &&
                 System.currentTimeMillis() - lastTouchAt > 900 && !lastTouchWasAnchor
             ) {
                 val safe = lastSafeUrl[rescueId]
@@ -2965,9 +3041,13 @@ class MainActivity : BaseActivity() {
             request: WebResourceRequest,
             error: WebResourceError
         ) {
-            if (request.isForMainFrame) {
-                Ui.toast(this@MainActivity, "Could not load page: ${error.description}")
-            }
+            if (!request.isForMainFrame) return
+            val failing = request.url.toString()
+            if (!failing.startsWith("http")) return
+            // a page the reader stopped on purpose is not an error
+            val text = error.description?.toString().orEmpty()
+            if (text.contains("ERR_ABORTED")) return
+            showErrorPage(view, failing, error.errorCode, text)
         }
 
         override fun onRenderProcessGone(
@@ -2994,14 +3074,29 @@ class MainActivity : BaseActivity() {
             handler: SslErrorHandler,
             error: android.net.http.SslError
         ) {
+            val errorHost = Ui.hostOf(error.url.orEmpty())
+            val tabId = view.tag as? String
+            val asked = tabId?.let { userAskedHost[it] }
+            val isPage = errorHost.isNotBlank() &&
+                (errorHost == Ui.hostOf(view.url.orEmpty()) || errorHost == asked)
+            if (!isPage || isFinishing || isDestroyed) {
+                // a picture or script from a site with a broken certificate is refused and the page goes on
+                handler.cancel()
+                return
+            }
+            val why = when (error.primaryError) {
+                android.net.http.SslError.SSL_EXPIRED -> "the certificate has expired"
+                android.net.http.SslError.SSL_IDMISMATCH -> "the certificate is for a different site"
+                android.net.http.SslError.SSL_NOTYETVALID -> "the certificate is not valid yet"
+                android.net.http.SslError.SSL_DATE_INVALID -> "the phone's date or time is wrong"
+                else -> "the certificate is not trusted"
+            }
             MaterialAlertDialogBuilder(this@MainActivity)
-                .setTitle("Certificate problem")
-                .setMessage(
-                    "The certificate for ${error.url} is not trusted (error ${error.primaryError}). " +
-                        "Continue only if you trust this network."
-                )
-                .setNegativeButton("Cancel") { _, _ -> handler.cancel() }
+                .setTitle("This connection is not private")
+                .setMessage("$errorHost: $why. Continue only if you trust this site and this network.")
+                .setNegativeButton("Go back") { _, _ -> handler.cancel() }
                 .setPositiveButton("Continue anyway") { _, _ -> handler.proceed() }
+                .setOnCancelListener { handler.cancel() }
                 .show()
         }
     }
@@ -3226,7 +3321,7 @@ class MainActivity : BaseActivity() {
         if (lastAutoTranslation == key) return
         lastAutoTranslation = key
         try {
-            PageTranslator.translate(this, view, SettingsRepository.translateTarget) { count ->
+            PageTranslator.translate(this, view, SettingsRepository.translateTarget) { count, _ ->
                 if (count > 0) Ui.toast(this, "Auto-translated to " + Translator.labelFor(SettingsRepository.translateTarget))
             }
         } catch (t: Throwable) {

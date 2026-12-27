@@ -148,10 +148,19 @@ class TabStripView @JvmOverloads constructor(
 
     private fun dp(value: Float): Int = (value * density + 0.5f).toInt()
 
+    /** 23.0: the tab that was on screen last time, so a new one is scrolled into view once. */
+    private var lastActiveId: String? = null
+
     fun refresh() {
         // 5.0: updateChrome() calls refresh() on almost every page event; rebuilding
         // the rows mid-drag was what made tabs "get stuck" and undraggable.
         if (dragTabId != null || dragGroupId != null) return
+        // 23.0: a rebuild must not jump the strips back to the start
+        val keepTabX = tabScroll.scrollX
+        val keepGroupX = groupScroll.scrollX
+        val activeId = TabsRepository.activeTabId
+        val followActive = activeId != lastActiveId
+        lastActiveId = activeId
         dragTabId = null
         dragChip = null
         dragRow = null
@@ -190,6 +199,26 @@ class TabStripView @JvmOverloads constructor(
             val tabs = TabsRepository.tabsIn(activeGroupId)
             tabs.forEach { tab -> tabRow.addView(tabChip(tab.id, tab.title, tab.url)) }
             if (tabs.isEmpty()) tabRow.addView(hintText("No tabs here yet"))
+        }
+
+        // laid out after this pass: the active tab slides into view, otherwise the strips stay put
+        post {
+            if (followActive) {
+                groupRow.findViewWithTag<View>("tab:$activeId")?.let { chip ->
+                    groupScroll.smoothScrollTo((chip.left - dp(12f)).coerceAtLeast(0), 0)
+                }
+                tabRow.findViewWithTag<View>("tab:$activeId")?.let { chip ->
+                    tabScroll.smoothScrollTo((chip.left - dp(12f)).coerceAtLeast(0), 0)
+                }
+                if (activeGroupId.isNotEmpty()) {
+                    groupRow.findViewWithTag<View>("group:$activeGroupId")?.let { chip ->
+                        groupScroll.smoothScrollTo((chip.left - dp(12f)).coerceAtLeast(0), 0)
+                    }
+                }
+            } else {
+                groupScroll.scrollTo(keepGroupX, 0)
+                tabScroll.scrollTo(keepTabX, 0)
+            }
         }
     }
 
@@ -316,8 +345,9 @@ class TabStripView @JvmOverloads constructor(
         label.text = when {
             SearchEngine.isHomeUrl(url) -> "New tab"
             title.isNotBlank() -> title
-            else -> url
+            else -> Ui.hostOf(url).ifBlank { url }
         }
+        chip.contentDescription = label.text
         label.textSize = 11f
         label.maxLines = 1
         label.ellipsize = android.text.TextUtils.TruncateAt.END
@@ -332,8 +362,9 @@ class TabStripView @JvmOverloads constructor(
             close.gravity = Gravity.CENTER
             close.setTextColor(if (active) accent() else mutedText())
             close.setPadding(dp(6f), 0, dp(6f), 0)
+            close.contentDescription = "Close tab"
             close.setOnClickListener { onCloseTab?.invoke(tabId) }
-            chip.addView(close, LayoutParams(dp(24f), dp(24f)))
+            chip.addView(close, LayoutParams(dp(30f), dp(28f)))
         } else {
             // padding so the pin sits where the ✕ used to
             chip.setPadding(dp(8f), 0, dp(10f), 0)

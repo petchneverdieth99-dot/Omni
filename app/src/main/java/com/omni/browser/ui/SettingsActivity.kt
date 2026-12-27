@@ -29,6 +29,7 @@ import com.omni.browser.data.Store
 import com.omni.browser.data.TabsRepository
 import com.omni.browser.databinding.ActivitySettingsBinding
 import com.omni.browser.util.CrashLog
+import com.omni.browser.util.OfflineTranslation
 import com.omni.browser.util.ThemeManager
 import com.omni.browser.util.Translator
 import com.omni.browser.util.Ui
@@ -244,8 +245,9 @@ class SettingsActivity : BaseActivity() {
 
         content.addView(header("Translate"))
         content.addView(row("Target language", Translator.labelFor(SettingsRepository.translateTarget)) {
-            val codes = Translator.LANGUAGES.map { it.first }.toTypedArray()
-            val names = Translator.LANGUAGES.map { it.second }.toTypedArray()
+            val languages = OfflineTranslation.languages()
+            val codes = languages.map { it.first }.toTypedArray()
+            val names = languages.map { it.second }.toTypedArray()
             MaterialAlertDialogBuilder(this)
                 .setTitle("Translate into")
                 .setItems(names) { _, which ->
@@ -255,6 +257,10 @@ class SettingsActivity : BaseActivity() {
                 }
                 .show()
         })
+        content.addView(row(
+            "Offline languages",
+            "Download languages to translate pages without internet"
+        ) { showOfflineLanguages() })
         content.addView(switchRow(
             "Auto-translate pages",
             "Foreign pages open through the translator",
@@ -559,6 +565,51 @@ class SettingsActivity : BaseActivity() {
         view.textSize = 12f
         view.setPadding(0, Ui.dp(this, 10f), 0, Ui.dp(this, 10f))
         return view
+    }
+
+    /**
+     * 23.0: the languages kept on the phone for translating without internet. A ticked language is
+     * downloaded, an unticked one is removed. A page needs its own language and the target ticked.
+     */
+    private fun showOfflineLanguages() {
+        Ui.toast(this, "Loading languages…")
+        Thread {
+            val have = OfflineTranslation.downloaded()
+            val all = OfflineTranslation.languages()
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val state = BooleanArray(all.size) { have.contains(all[it].first) }
+                val names = all.map { it.second }.toTypedArray()
+                MaterialAlertDialogBuilder(this)
+                    .setTitle("Offline languages")
+                    .setMessage(
+                        "Ticked languages stay on this phone. A page translates on the phone when its language " +
+                            "and the target language are both ticked. Each download can be large, so use Wi-Fi."
+                    )
+                    .setMultiChoiceItems(names, state) { _, which, checked -> state[which] = checked }
+                    .setPositiveButton("Apply") { _, _ ->
+                        val add = all.indices.filter { state[it] && !have.contains(all[it].first) }.map { all[it].first }
+                        val remove = all.indices.filter { !state[it] && have.contains(all[it].first) }.map { all[it].first }
+                        if (add.isEmpty() && remove.isEmpty()) return@setPositiveButton
+                        Ui.toast(this, "Updating offline languages…")
+                        Thread {
+                            var failed = 0
+                            remove.forEach { code -> if (!OfflineTranslation.delete(code)) failed++ }
+                            add.forEach { code -> if (!OfflineTranslation.download(code)) failed++ }
+                            runOnUiThread {
+                                if (isFinishing || isDestroyed) return@runOnUiThread
+                                Ui.toast(
+                                    this,
+                                    if (failed == 0) "Offline languages updated"
+                                    else "$failed language(s) could not be updated. Check the connection and try again"
+                                )
+                            }
+                        }.start()
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            }
+        }.start()
     }
 
     private fun row(title: String, subtitle: String, onClick: () -> Unit): View {

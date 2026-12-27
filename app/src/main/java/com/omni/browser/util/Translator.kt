@@ -24,7 +24,7 @@ object Translator {
     )
 
     fun labelFor(code: String): String =
-        LANGUAGES.firstOrNull { it.first == code }?.second ?: code
+        LANGUAGES.firstOrNull { it.first == code }?.second ?: OfflineTranslation.nameOf(code)
 
     /**
      * Page translation that actually works inside a WebView.
