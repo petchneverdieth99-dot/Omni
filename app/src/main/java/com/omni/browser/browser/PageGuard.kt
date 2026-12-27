@@ -218,6 +218,35 @@ object PageGuard {
       } catch (e) { }
     }
 
+    // ------------------------------------------------- suggestion lists keep the field
+    //
+    // 17.x: a tap on an item of a suggestion list (Gender, Tags, Genre and similar) used to
+    // blur the text field first, so the list closed before the tap landed. While a text field
+    // has focus, a press on a list item no longer moves the focus, so the list stays open and
+    // the item is chosen.
+    if (!window.__omniSuggestKeep) {
+      window.__omniSuggestKeep = true;
+      var SUGGEST_SEL = '[role="listbox"],[role="option"],[role="menu"],[role="menuitem"],' +
+        '[role="combobox"] ~ *,[class*="suggest" i],[class*="autocomplete" i],' +
+        '[class*="typeahead" i],[class*="listbox" i],[class*="dropdown-menu" i],' +
+        '[class*="select-menu" i],[id*="suggest" i],[id*="autocomplete" i]';
+      var isFieldEl = function (el) {
+        if (!el) { return false; }
+        var tag = (el.tagName || '').toLowerCase();
+        return tag === 'input' || tag === 'textarea' || !!el.isContentEditable;
+      };
+      var keepField = function (event) {
+        try {
+          var target = event.target;
+          if (!isFieldEl(doc.activeElement) || isFieldEl(target)) { return; }
+          if (!target || !target.closest || !target.closest(SUGGEST_SEL)) { return; }
+          if (event.cancelable) { event.preventDefault(); }
+        } catch (e) { }
+      };
+      doc.addEventListener('pointerdown', keepField, { capture: true, passive: false });
+      doc.addEventListener('mousedown', keepField, { capture: true, passive: false });
+    }
+
     if (!window.__omniFocusGuard) {
       window.__omniFocusGuard = true;
       var pointerEvents = ['click', 'touchend', 'pointerup', 'mouseup'];

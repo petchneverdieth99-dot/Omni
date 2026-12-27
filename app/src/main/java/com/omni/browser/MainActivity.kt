@@ -178,7 +178,6 @@ class MainActivity : BaseActivity() {
     private lateinit var switchAdBlock: Switch
     private lateinit var switchDesktop: Switch
     private lateinit var switchCapitalize: Switch
-    private lateinit var switchRemoteSuggest: Switch
     private lateinit var switchFeedPages: Switch
 
     private val webViews = HashMap<String, WebView>()
@@ -429,7 +428,6 @@ class MainActivity : BaseActivity() {
         switchAdBlock = findViewById(R.id.switchAdBlock)
         switchDesktop = findViewById(R.id.switchDesktop)
         switchCapitalize = findViewById(R.id.switchCapitalize)
-        switchRemoteSuggest = findViewById(R.id.switchRemoteSuggest)
         switchFeedPages = findViewById(R.id.switchFeedPages)
     }
 
@@ -677,15 +675,6 @@ class MainActivity : BaseActivity() {
                 Ui.toast(this, if (checked) "Every word starts with a capital" else "Capitals off")
             }
         }
-        // 11.0: online search suggestions
-        switchRemoteSuggest.isChecked = SettingsRepository.remoteSuggestions
-        switchRemoteSuggest.setOnCheckedChangeListener { _, checked ->
-            if (checked != SettingsRepository.remoteSuggestions) {
-                SettingsRepository.remoteSuggestions = checked
-                SettingsRepository.save()
-                if (!checked) hideSuggestions()
-            }
-        }
         // 11.0: infinite feeds in pages of 20 (applied to every open page at once)
         switchFeedPages.isChecked = SettingsRepository.feedPaging
         switchFeedPages.setOnCheckedChangeListener { _, checked ->
@@ -833,7 +822,6 @@ class MainActivity : BaseActivity() {
         switchAdBlock.isChecked = SettingsRepository.adBlockEnabled
         switchDesktop.isChecked = desktopFor(activeUrl() ?: "")
         switchCapitalize.isChecked = SettingsRepository.capitalizeWords
-        switchRemoteSuggest.isChecked = SettingsRepository.remoteSuggestions
         switchFeedPages.isChecked = SettingsRepository.feedPaging
         tabStrip.refresh()
         if (group?.incognito == true) {
@@ -3505,6 +3493,9 @@ class MainActivity : BaseActivity() {
     private var wordMenuWord = ""
     private var wordMenuView: WebView? = null
 
+    /** 17.x: the most text a Look Up sends to the search engine. */
+    private val lookUpMaxChars = 300
+
     private fun showWordMenu(view: WebView, word: String) {
         dismissWordMenu()
         wordMenuWord = word
@@ -3522,8 +3513,7 @@ class MainActivity : BaseActivity() {
             }
         })
         box.addView(wordMenuItem("Look Up") {
-            dismissWordMenu()
-            lookUpWord(word)
+            lookUpSelection(view, word)
         })
         box.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
         val popup = android.widget.PopupWindow(box, box.measuredWidth, box.measuredHeight, false)
@@ -3615,6 +3605,15 @@ class MainActivity : BaseActivity() {
             popup?.dismiss()
         } catch (t: Throwable) {
             // already gone
+        }
+    }
+
+    /** 17.x: looks up the whole selection (a word or a sentence), not only the word under the finger. */
+    private fun lookUpSelection(view: WebView, word: String) {
+        view.evaluateJavascript("(window.getSelection && String(window.getSelection())) || ''") { raw ->
+            val picked = decodeJsPayloadString(raw).trim().take(lookUpMaxChars).ifBlank { word }
+            dismissWordMenu()
+            lookUpWord(picked)
         }
     }
 

@@ -23,7 +23,8 @@ import java.net.URLEncoder
  */
 object PageTranslator {
 
-    private const val MAX_NODES = 240
+    private const val MAX_NODES = 400
+    private const val MAX_SINGLE_RETRIES = 40
     private const val MAX_BATCH_CHARS = 2600
     private val main = Handler(Looper.getMainLooper())
 
@@ -37,26 +38,61 @@ object PageTranslator {
         try { if (rec && rec.orig != null && rec.node) rec.node.nodeValue = rec.orig; } catch (e) { }
       }
     }
-    var skip = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, TEXTAREA: 1, CODE: 1, PRE: 1, SVG: 1, CANVAS: 1, IFRAME: 1, HEAD: 1 };
-    var out = [];
+    var skip = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, TEXTAREA: 1, CODE: 1, PRE: 1, SVG: 1, CANVAS: 1, IFRAME: 1, HEAD: 1, INPUT: 1, SELECT: 1, OPTION: 1 };
+    // inline elements sit inside a sentence: the sentence belongs to the block around them
+    var inline = { A: 1, SPAN: 1, B: 1, I: 1, EM: 1, STRONG: 1, SMALL: 1, U: 1, MARK: 1, SUB: 1, SUP: 1, ABBR: 1, TIME: 1, Q: 1, CITE: 1, FONT: 1, S: 1, DEL: 1, INS: 1, BDI: 1, BDO: 1 };
+    var letters = /[A-Za-z\u00C0-\u024F\u0370-\u03FF\u0400-\u04FF\u0E00-\u0E7F\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]/;
     var nodes = [];
+    var groups = [];
+    var group = null;
     var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null, false);
     var node;
-    while ((node = walker.nextNode()) && out.length < 240) {
+    while ((node = walker.nextNode())) {
       var parent = node.parentNode;
       if (!parent || skip[parent.nodeName]) continue;
       var raw = node.nodeValue;
-      if (!raw) continue;
-      var text = raw.trim();
-      if (text.length < 2 || text.length > 600) continue;
-      if (!/[A-Za-z\u00C0-\u024F\u0400-\u04FF\u0E00-\u0E7F]/.test(text)) continue;
+      if (!raw || !raw.trim()) continue;
       var style = null;
       try { style = window.getComputedStyle(parent); } catch (e) { }
       if (style && (style.visibility === 'hidden' || style.display === 'none')) continue;
+      var block = parent;
+      var linked = false;
+      while (block && block !== document.body && inline[block.nodeName]) {
+        if (block.nodeName === 'A') linked = true;
+        block = block.parentNode;
+      }
+      if (!block) block = document.body;
+      if (!group || group.block !== block) {
+        group = { block: block, linked: false, items: [] };
+        groups.push(group);
+      }
+      if (linked) group.linked = true;
       nodes.push({ node: node, orig: null });
-      out.push({ i: out.length, t: text });
+      group.items.push({ index: nodes.length - 1, text: raw.replace(/\s+/g, ' ').trim() });
+    }
+    // a block of text is one unit, so its sentence is translated whole; a block with links keeps
+    // each piece on its own, so no link loses its words
+    var units = [];
+    for (var g = 0; g < groups.length; g++) {
+      var items = groups[g].items;
+      if (!groups[g].linked) {
+        var joined = items.map(function (p) { return p.text; }).join(' ').trim();
+        if (joined) units.push({ idx: items.map(function (p) { return p.index; }), text: joined });
+      } else {
+        for (var k = 0; k < items.length; k++) {
+          units.push({ idx: [items[k].index], text: items[k].text });
+        }
+      }
     }
     window.__omni_tn_nodes = nodes;
+    window.__omni_units = [];
+    var out = [];
+    for (var u = 0; u < units.length && out.length < 400; u++) {
+      var text = units[u].text;
+      if (text.length < 2 || text.length > 1500 || !letters.test(text)) continue;
+      window.__omni_units.push(units[u].idx);
+      out.push({ i: window.__omni_units.length - 1, t: text });
+    }
     return JSON.stringify(out);
   } catch (e) {
     return '[]';
@@ -74,32 +110,42 @@ object PageTranslator {
             return
         }
         try {
-            view.evaluateJavascript(COLLECT_JS) { result ->
-            val items = parseItems(result)
-            if (items.isEmpty()) {
-                onFinished(0)
-                return@evaluateJavascript
-            }
-            val batches = buildBatches(items)
-            Thread {
-                val translated = LinkedHashMap<Int, String>()
-                for (batch in batches) {
-                    val joined = batch.joinToString("\n") { it.second }
-                    val result = request(joined, target)
-                    if (result.isNullOrBlank()) continue
-                    val lines = result.split("\n")
-                    if (lines.size == batch.size) {
-                        batch.forEachIndexed { index, entry ->
-                            val text = lines[index].trim()
-                            if (text.isNotBlank() && text != entry.second) translated[entry.first] = text
-                        }
-                    } else if (batch.size == 1 && result.isNotBlank()) {
-                        translated[batch[0].first] = result.trim()
-                    }
-                    Thread.sleep(120L)
+            view.evaluateJavascript(COLLECT_JS) { collected ->
+                val items = parseItems(collected)
+                if (items.isEmpty()) {
+                    onFinished(0)
+                    return@evaluateJavascript
                 }
-                main.post { apply(view, translated, onFinished) }
-            }.start()
+                val batches = buildBatches(items)
+                Thread {
+                    val translated = LinkedHashMap<Int, String>()
+                    for (batch in batches) {
+                        val joined = batch.joinToString("\n") { it.second }
+                        val answer = request(joined, target)
+                        val lines = answer?.split("\n")
+                        if (answer == null) {
+                            // the network gave no answer for this batch: it stays as it is
+                        } else if (batch.size == 1) {
+                            val one = answer.trim()
+                            if (one.isNotBlank() && one != batch[0].second) translated[batch[0].first] = one
+                        } else if (lines != null && lines.size == batch.size) {
+                            batch.forEachIndexed { index, entry ->
+                                val line = lines[index].trim()
+                                if (line.isNotBlank() && line != entry.second) translated[entry.first] = line
+                            }
+                        } else {
+                            // the lines did not line up: each block goes alone, so each sentence
+                            // keeps its own context and reads naturally
+                            for (entry in batch.take(MAX_SINGLE_RETRIES)) {
+                                val one = request(entry.second, target)?.trim()
+                                if (!one.isNullOrBlank() && one != entry.second) translated[entry.first] = one
+                                Thread.sleep(80L)
+                            }
+                        }
+                        Thread.sleep(120L)
+                    }
+                    main.post { apply(view, translated, onFinished) }
+                }.start()
             }
         } catch (t: Throwable) {
             onFinished(0)
@@ -146,13 +192,23 @@ object PageTranslator {
   try {
     var map = $map;
     var nodes = window.__omni_tn_nodes || [];
+    var units = window.__omni_units || [];
     var changed = 0;
     for (var key in map) {
       if (!Object.prototype.hasOwnProperty.call(map, key)) continue;
-      var rec = nodes[parseInt(key, 10)];
-      if (!rec || !rec.node) continue;
-      if (rec.orig == null) rec.orig = rec.node.nodeValue;
-      rec.node.nodeValue = map[key];
+      var idx = units[parseInt(key, 10)];
+      if (!idx || !idx.length) continue;
+      for (var k = 0; k < idx.length; k++) {
+        var rec = nodes[idx[k]];
+        if (rec && rec.node && rec.orig == null) rec.orig = rec.node.nodeValue;
+      }
+      var first = nodes[idx[0]];
+      if (!first || !first.node) continue;
+      first.node.nodeValue = map[key];
+      for (var j = 1; j < idx.length; j++) {
+        var other = nodes[idx[j]];
+        if (other && other.node) other.node.nodeValue = '';
+      }
       changed++;
     }
     return changed;
