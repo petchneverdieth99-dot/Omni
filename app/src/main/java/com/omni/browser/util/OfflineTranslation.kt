@@ -24,7 +24,12 @@ object OfflineTranslation {
     private const val WAIT_SECONDS = 25L
     private const val MAX_TRANSLATORS = 4
 
-    private val translators = LinkedHashMap<String, Translator>()
+    /** 24.0: one cached engine per language pair; [ready] is set once its model is confirmed on the phone. */
+    private class Entry(val translator: Translator) {
+        @Volatile var ready = false
+    }
+
+    private val translators = LinkedHashMap<String, Entry>()
     private val lock = Any()
 
     private val identifier by lazy { LanguageIdentification.getClient() }
@@ -89,8 +94,14 @@ object OfflineTranslation {
 
     /** One text translated on the phone. Null when the model is missing or the engine failed. */
     fun translate(source: String, target: String, text: String): String? = try {
-        val translator = translatorFor(source, target)
-        val result = Tasks.await(translator.translate(text), WAIT_SECONDS, TimeUnit.SECONDS)
+        val entry = translatorFor(source, target)
+        // 24.0: as in Google's sample, the model is confirmed before the first text (it is on the
+        // phone, so this does not need the network); without it the engine can fail on a cold start
+        if (!entry.ready) {
+            Tasks.await(entry.translator.downloadModelIfNeeded(), WAIT_SECONDS, TimeUnit.SECONDS)
+            entry.ready = true
+        }
+        val result = Tasks.await(entry.translator.translate(text), WAIT_SECONDS, TimeUnit.SECONDS)
         result?.takeIf { it.isNotBlank() }
     } catch (t: Throwable) {
         null
@@ -104,14 +115,14 @@ object OfflineTranslation {
         null
     }
 
-    private fun translatorFor(source: String, target: String): Translator {
+    private fun translatorFor(source: String, target: String): Entry {
         synchronized(lock) {
             val key = "$source>$target"
             translators[key]?.let { return it }
             if (translators.size >= MAX_TRANSLATORS) {
                 translators.values.forEach {
                     try {
-                        it.close()
+                        it.translator.close()
                     } catch (t: Throwable) {
                         // already closed
                     }
@@ -122,7 +133,7 @@ object OfflineTranslation {
                 .setSourceLanguage(source)
                 .setTargetLanguage(target)
                 .build()
-            val created = Translation.getClient(options)
+            val created = Entry(Translation.getClient(options))
             translators[key] = created
             return created
         }

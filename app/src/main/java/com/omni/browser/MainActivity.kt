@@ -60,7 +60,7 @@ import com.omni.browser.browser.SiteIdentity
 import com.omni.browser.browser.AdRules
 import com.omni.browser.browser.Blocker
 import com.omni.browser.browser.DnsProviders
-import com.omni.browser.browser.DnsVpnService
+import com.omni.browser.browser.SecureDns
 import com.omni.browser.browser.ScrollDiagnostics
 import com.omni.browser.browser.KeepAliveScript
 import com.omni.browser.browser.PageGuard
@@ -101,6 +101,7 @@ import com.omni.browser.ui.TabsActivity
 import com.omni.browser.util.Favicons
 import com.omni.browser.util.MediaSaver
 import com.omni.browser.browser.MediaSniffer
+import com.omni.browser.util.Connectivity
 import com.omni.browser.util.PageTranslator
 import com.omni.browser.util.ThemeManager
 import com.omni.browser.util.Thumbnails
@@ -704,12 +705,6 @@ class MainActivity : BaseActivity() {
         // 21.0: the DNS choice
         findViewById<TextView>(R.id.btnDns).setOnClickListener { chooseDns() }
         refreshDnsRow()
-        // the choice stays on after a restart, as long as the VPN permission was given
-        if (SettingsRepository.dnsProvider != DnsProviders.SYSTEM && !DnsVpnService.active &&
-            android.net.VpnService.prepare(this) == null
-        ) {
-            DnsVpnService.start(this, SettingsRepository.dnsProvider)
-        }
         findViewById<TextView>(R.id.btnRightClose).setOnClickListener { drawerLayout.closeDrawers() }
         // 7.6: the scroll jump log — what the page changed just before it moved up.
         findViewById<TextView>(R.id.btnScrollLog).setOnClickListener {
@@ -803,21 +798,11 @@ class MainActivity : BaseActivity() {
 
     // ------------------------------------------------------------- DNS (21.0)
 
-    private var pendingDnsProvider = ""
-    private val dnsConsent = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val id = pendingDnsProvider
-        pendingDnsProvider = ""
-        if (result.resultCode == RESULT_OK && id.isNotEmpty()) {
-            startDns(id)
-        } else {
-            Ui.toast(this, "DNS change cancelled")
-        }
-    }
-
+    /** 24.0: the DNS choice. No VPN: the browser fetches pages over the chosen provider, at once. */
     private fun chooseDns() {
         val ids = listOf(DnsProviders.SYSTEM) + DnsProviders.all.map { it.id }
-        val labels = (listOf("System default (off)") + DnsProviders.all.map { it.label }).toTypedArray()
-        val checked = ids.indexOf(SettingsRepository.dnsProvider).coerceAtLeast(0)
+        val labels = (listOf("System default") + DnsProviders.all.map { it.label }).toTypedArray()
+        val checked = ids.indexOf(SecureDns.current()).coerceAtLeast(0)
         MaterialAlertDialogBuilder(this)
             .setTitle("DNS")
             .setSingleChoiceItems(labels, checked) { dialog, which ->
@@ -829,34 +814,19 @@ class MainActivity : BaseActivity() {
     }
 
     private fun applyDns(id: String) {
-        if (id == DnsProviders.SYSTEM) {
-            DnsVpnService.stop(this)
-            SettingsRepository.dnsProvider = DnsProviders.SYSTEM
-            SettingsRepository.save()
-            refreshDnsRow()
-            Ui.toast(this, "DNS back to the system default")
-            return
-        }
-        val consent = android.net.VpnService.prepare(this)
-        if (consent == null) {
-            startDns(id)
-        } else {
-            pendingDnsProvider = id
-            dnsConsent.launch(consent)
-        }
-    }
-
-    private fun startDns(id: String) {
-        val provider = DnsProviders.find(id) ?: return
-        SettingsRepository.dnsProvider = id
+        SecureDns.setProvider(id)
+        SettingsRepository.dnsProvider = SecureDns.current()
         SettingsRepository.save()
-        DnsVpnService.start(this, id)
         refreshDnsRow()
-        Ui.toast(this, "DNS set to " + provider.label + ". It applies to the whole phone while on.")
+        val label = DnsProviders.find(id)?.label
+        Ui.toast(
+            this,
+            if (label == null) "DNS back to the system default" else "DNS set to $label. No VPN is needed"
+        )
     }
 
     private fun refreshDnsRow() {
-        val label = DnsProviders.find(SettingsRepository.dnsProvider)?.label ?: "System default"
+        val label = DnsProviders.find(SecureDns.current())?.label ?: "System default"
         findViewById<TextView>(R.id.btnDns).text = "DNS: $label"
     }
 
@@ -2172,7 +2142,19 @@ class MainActivity : BaseActivity() {
             when {
                 count == -2 -> Ui.toast(this, "This page is already in " + Translator.labelFor(target))
                 count > 0 -> Ui.toast(this, "Translated $count parts · $engine · this tab stays the same")
-                count < 0 -> Ui.toast(this, "Translation did not answer. Check the connection, or download the languages for offline use")
+                // 24.0: the phone's own translation failed; the network is not to blame
+                count < 0 && offline -> Ui.toast(
+                    this,
+                    "This phone could not translate the page. Try again, or download the languages again in Settings"
+                )
+                count < 0 -> Ui.toast(
+                    this,
+                    if (Connectivity.online(this)) {
+                        "The translation service did not answer. Try again in a moment"
+                    } else {
+                        "No internet connection. Download the languages in Settings to translate without internet"
+                    }
+                )
                 else -> Ui.toast(this, "Nothing to translate here — try again after the page loads")
             }
         }
@@ -2842,13 +2824,13 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
                 // 21.0: a main-frame load of a known ad network is never shown; a pop-up that gets
                 // here is closed by the rescue in onPageStarted, the same as any other ad pop-up
                 val target = request.url.toString()
-                return if (SettingsRepository.adBlockEnabled && target.startsWith("http") &&
+                if (SettingsRepository.adBlockEnabled && target.startsWith("http") &&
                     (Blocker.isKnownAdHost(target) || AdRules.hasAdUrlFragment(target))
                 ) {
-                    WebResourceResponse("text/html", "utf-8", ByteArrayInputStream(ByteArray(0)))
-                } else {
-                    null
+                    return WebResourceResponse("text/html", "utf-8", ByteArrayInputStream(ByteArray(0)))
                 }
+                // 24.0: the page itself is fetched over the chosen DNS (null = the WebView loads it)
+                return secureFetch(view, request)
             }
             // 12.0: remember the video files this page asks for, from the network itself
             (view.tag as? String)?.let { id ->
@@ -2858,8 +2840,17 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
                 if (Blocker.isAdRequest(request.url.toString(), view.url)) {
                     WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
                 } else {
-                    null
+                    secureFetch(view, request)
                 }
+            } catch (t: Throwable) {
+                null
+            }
+        }
+
+        /** 24.0: a page or file fetched over the chosen DNS; any failure leaves it to the WebView. */
+        private fun secureFetch(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+            return try {
+                SecureDns.intercept(request, view.settings.userAgentString)
             } catch (t: Throwable) {
                 null
             }

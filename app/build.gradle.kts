@@ -11,8 +11,8 @@ android {
         applicationId = "com.omni.browser"
         minSdk = 26
         targetSdk = 35
-        versionCode = 38
-        versionName = "23.0"
+        versionCode = 39
+        versionName = "24.0"
         vectorDrawables.useSupportLibrary = true
         // Ship only the two languages the app is written in: every library
         // translation that is dropped is download size saved.
@@ -105,6 +105,9 @@ dependencies {
     // 23.0: on-device translation and language detection (Google ML Kit)
     implementation("com.google.mlkit:translate:17.0.3")
     implementation("com.google.mlkit:language-id:17.0.6")
+    // 24.0: secure DNS over HTTPS, in the app, with no VPN
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.squareup.okhttp3:okhttp-dnsoverhttps:4.12.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

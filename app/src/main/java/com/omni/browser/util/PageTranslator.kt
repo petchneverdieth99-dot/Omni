@@ -210,6 +210,8 @@ object PageTranslator {
             }
             return
         }
+        // 24.0: set before any answer, so a failure is reported as the route that failed
+        run.usedOffline = route.offline
         val batches = buildBatches(items)
         val pool = Executors.newFixedThreadPool(PARALLEL_REQUESTS)
         val done = LinkedHashMap<Int, String>()
@@ -240,7 +242,6 @@ object PageTranslator {
             if (done.isEmpty()) {
                 main.postDelayed({ poll(run) }, FAST_POLL_MS)
             } else {
-                run.usedOffline = route.offline
                 applyRound(run, done)
             }
         }
@@ -407,6 +408,8 @@ object PageTranslator {
     private fun request(text: String, route: Route): String? {
         val source = route.source
         if (route.offline && source != null) {
+            // 24.0: the phone's own engine is tried twice before the online service is used
+            OfflineTranslation.translate(source, route.target, text)?.let { return it }
             OfflineTranslation.translate(source, route.target, text)?.let { return it }
         }
         return fetch(text, route.target, post = true) ?: fetch(text, route.target, post = false)

@@ -724,10 +724,10 @@ class TabsActivity : BaseActivity() {
         val cardWidth = slot - Ui.dp(this, 4f)
         return (cardWidth * PHONE_RATIO).toInt()
     }
-    // 14.0: tabs are squares; a group keeps its folder body with square corners
-    private fun tabTopRadius(): Float = 0f
-    private fun tabBottomRadius(): Float = 0f
-    private fun folderRadius(): Float = 0f
+    // 24.0: softer, rounded cards (the Chrome-style card, with its corners softened for a phone)
+    private fun tabTopRadius(): Float = Ui.dp(this, 16f).toFloat()
+    private fun tabBottomRadius(): Float = Ui.dp(this, 16f).toFloat()
+    private fun folderRadius(): Float = Ui.dp(this, 16f).toFloat()
 
     private fun cardSlot(card: View, height: Int) {
         card.layoutParams = RecyclerView.LayoutParams(
@@ -819,11 +819,11 @@ class TabsActivity : BaseActivity() {
         topBar.orientation = LinearLayout.HORIZONTAL
         topBar.gravity = Gravity.CENTER_VERTICAL
         topBar.setPadding(
-            Ui.dp(this, 5f), Ui.dp(this, 2f), Ui.dp(this, 3f), Ui.dp(this, 2f)
+            Ui.dp(this, 8f), Ui.dp(this, 2f), Ui.dp(this, 3f), Ui.dp(this, 2f)
         )
         column.addView(
             topBar,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 40f))
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 46f))
         )
 
         val dot = View(this)
@@ -839,22 +839,23 @@ class TabsActivity : BaseActivity() {
         favicon.id = R.id.tabIcon
         topBar.addView(
             favicon,
-            LinearLayout.LayoutParams(Ui.dp(this, 12f), Ui.dp(this, 12f)).apply {
-                marginEnd = Ui.dp(this@TabsActivity, 3f)
+            LinearLayout.LayoutParams(Ui.dp(this, 16f), Ui.dp(this, 16f)).apply {
+                marginEnd = Ui.dp(this@TabsActivity, 6f)
             }
         )
 
         val title = TextView(this)
         title.id = if (folder) R.id.groupName else R.id.tabTitle
-        title.textSize = if (folder) 14f else 9.5f
+        title.textSize = if (folder) 15f else 12.5f
         title.maxLines = 1
         title.ellipsize = android.text.TextUtils.TruncateAt.END
         title.setTextColor(text())
+        title.typeface = ThemeManager.headingTypeface()
         topBar.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
         val meta = TextView(this)
         meta.id = R.id.groupMeta
-        meta.textSize = if (folder) 11f else 8f
+        meta.textSize = if (folder) 12f else 10f
         meta.maxLines = 1
         meta.ellipsize = android.text.TextUtils.TruncateAt.END
         meta.setTextColor(muted())
@@ -1102,7 +1103,7 @@ class TabsActivity : BaseActivity() {
             holder.bar.background = null
             holder.dot.visibility = View.VISIBLE
             holder.title.text = if (tab.pinned) "📌 " + title else title
-            holder.title.setTypeface(ThemeManager.headingTypeface())
+            holder.title.setTypeface(ThemeManager.headingTypeface(), if (active) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
             holder.title.setTextColor(if (active) ThemeManager.text() else text())
             holder.dot.background = Ui.rounded(
                 if (tab.pinned) ThemeManager.accentColor()
