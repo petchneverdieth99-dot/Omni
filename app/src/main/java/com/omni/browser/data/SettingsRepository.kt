@@ -31,7 +31,8 @@ object SettingsRepository {
 
     // Tools
     var remoteSuggestions: Boolean = false  // typed text goes to the search engine only when switched on
-    var feedPaging: Boolean = false        // 11.0: infinite feeds shown 20 at a time, when switched on
+    var feedPagingSites: MutableSet<String> = mutableSetOf()  // 21.0: sites whose infinite feeds open 20 at a time
+    var dnsProvider: String = "system"     // 21.0: DNS choice: system, cloudflare, opendns or google
     var autoTranslatePages: Boolean = false
     var translateTarget: String = "th"
     var bookmarkBarVisible: Boolean = false
@@ -61,7 +62,15 @@ object SettingsRepository {
             cosmeticFilterEnabled = o.optBoolean("cosmeticFilterEnabled", cosmeticFilterEnabled)
             desktopMode = o.optBoolean("desktopMode", desktopMode)
             capitalizeWords = o.optBoolean("capitalizeWords", capitalizeWords)
-            feedPaging = o.optBoolean("feedPaging", feedPaging)
+            o.optJSONArray("feedPagingSites")?.let { list ->
+                val sites = LinkedHashSet<String>()
+                for (i in 0 until list.length()) {
+                    val key = siteKey(list.optString(i))
+                    if (key.isNotEmpty()) sites.add(key)
+                }
+                feedPagingSites = sites
+            }
+            dnsProvider = o.optString("dnsProvider", dnsProvider)
             javascriptEnabled = o.optBoolean("javascriptEnabled", javascriptEnabled)
             thirdPartyCookies = o.optBoolean("thirdPartyCookies", thirdPartyCookies)
             autoBackup = o.optBoolean("autoBackup", autoBackup)
@@ -88,6 +97,20 @@ object SettingsRepository {
         }
     }
 
+    /** 21.0: the key a site's settings are kept under; "www." is ignored. */
+    fun siteKey(host: String): String = host.trim().lowercase().removePrefix("www.")
+
+    fun feedPagingFor(host: String): Boolean {
+        val key = siteKey(host)
+        return key.isNotEmpty() && feedPagingSites.contains(key)
+    }
+
+    fun setFeedPagingFor(host: String, on: Boolean) {
+        val key = siteKey(host)
+        if (key.isEmpty()) return
+        if (on) feedPagingSites.add(key) else feedPagingSites.remove(key)
+    }
+
     fun reload() {
         loaded = false
         load()
@@ -102,7 +125,8 @@ object SettingsRepository {
                 put("cosmeticFilterEnabled", cosmeticFilterEnabled)
                 put("desktopMode", desktopMode)
                 put("capitalizeWords", capitalizeWords)
-                put("feedPaging", feedPaging)
+                put("feedPagingSites", org.json.JSONArray(feedPagingSites.toList()))
+                put("dnsProvider", dnsProvider)
                 put("javascriptEnabled", javascriptEnabled)
                 put("thirdPartyCookies", thirdPartyCookies)
                 put("autoBackup", autoBackup)

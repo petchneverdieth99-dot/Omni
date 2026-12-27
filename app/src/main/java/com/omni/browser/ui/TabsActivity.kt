@@ -846,7 +846,7 @@ class TabsActivity : BaseActivity() {
 
         val title = TextView(this)
         title.id = if (folder) R.id.groupName else R.id.tabTitle
-        title.textSize = 9.5f
+        title.textSize = if (folder) 14f else 9.5f
         title.maxLines = 1
         title.ellipsize = android.text.TextUtils.TruncateAt.END
         title.setTextColor(text())
@@ -854,7 +854,7 @@ class TabsActivity : BaseActivity() {
 
         val meta = TextView(this)
         meta.id = R.id.groupMeta
-        meta.textSize = 8f
+        meta.textSize = if (folder) 11f else 8f
         meta.maxLines = 1
         meta.ellipsize = android.text.TextUtils.TruncateAt.END
         meta.setTextColor(muted())

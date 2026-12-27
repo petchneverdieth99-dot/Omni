@@ -27,6 +27,8 @@ object PageTranslator {
     private const val MAX_CHUNK_CHARS = 3000
     /** 19.0: short blocks share one request, up to this many characters. */
     private const val MAX_BATCH_CHARS = 2800
+    /** 21.0: the longest text sent in the address itself (the fallback when POST fails). */
+    private const val MAX_GET_CHARS = 1200
     private const val USER_AGENT =
         "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 " +
             "(KHTML, like Gecko) Chrome/125.0.0.0 Mobile Safari/537.36"
@@ -127,16 +129,23 @@ object PageTranslator {
                 val batches = buildBatches(items)
                 Thread {
                     var total = 0
+                    var failed = 0
                     for (batch in batches) {
                         // a newer run, a reload or Show original has taken over: this run stops
                         if (run != runCounter) return@Thread
                         val translated = translateBatch(batch, target)
+                        if (translated == null) {
+                            failed++
+                            continue
+                        }
                         if (translated.isEmpty()) continue
                         total += translated.size
                         // each batch shows on the page as soon as it is ready
                         main.post { if (run == runCounter) apply(view, translated) { _ -> } }
                     }
-                    main.post { if (run == runCounter) onFinished(total) }
+                    // nothing came back because the service failed: that is not "nothing to translate"
+                    val outcome = if (total == 0 && failed > 0) -1 else total
+                    main.post { if (run == runCounter) onFinished(outcome) }
                 }.start()
             }
         } catch (t: Throwable) {
@@ -145,20 +154,22 @@ object PageTranslator {
     }
 
     /** Translates one batch. Blocks that come back out of step are translated one by one. */
-    private fun translateBatch(batch: List<Pair<Int, String>>, target: String): Map<Int, String> {
+    /** Translates one batch. null when the service did not answer at all. */
+    private fun translateBatch(batch: List<Pair<Int, String>>, target: String): Map<Int, String>? {
         val out = LinkedHashMap<Int, String>()
         if (batch.size == 1) {
             val (index, text) = batch[0]
-            val one = translateText(text, target)
-            if (one != null && one != text) out[index] = one
+            val one = translateText(text, target) ?: return null
+            if (one != text) out[index] = one
             return out
         }
-        var answer = request(batch.joinToString("\n") { it.second }, target)
+        val joined = batch.joinToString("\n") { it.second }
+        var answer = request(joined, target)
         if (answer == null) {
             Thread.sleep(600L)
-            answer = request(batch.joinToString("\n") { it.second }, target)
+            answer = request(joined, target)
         }
-        if (answer == null) return out
+        if (answer == null) return null
         val lines = answer.split("\n")
         if (lines.size == batch.size) {
             batch.forEachIndexed { i, entry ->
@@ -167,10 +178,13 @@ object PageTranslator {
             }
         } else {
             // the lines did not line up: each block goes alone, so each one keeps its own context
+            var answered = 0
             for ((index, text) in batch) {
-                val one = translateText(text, target)
-                if (one != null && one != text) out[index] = one
+                val one = translateText(text, target) ?: continue
+                answered++
+                if (one != text) out[index] = one
             }
+            if (answered == 0) return null
         }
         return out
     }
@@ -327,21 +341,28 @@ object PageTranslator {
         return batches
     }
 
-    /** One request to Google's public endpoint. The text is sent in the POST body, so long text is fine. */
-    private fun request(text: String, target: String): String? {
+    /** One request to Google's public endpoint: POST first, then the address itself as a fallback. */
+    private fun request(text: String, target: String): String? =
+        fetch(text, target, post = true) ?: fetch(text, target, post = false)
+
+    private fun fetch(text: String, target: String, post: Boolean): String? {
+        if (!post && text.length > MAX_GET_CHARS) return null
         var connection: HttpURLConnection? = null
         return try {
-            val body = "client=gtx&sl=auto&tl=" + URLEncoder.encode(target, "UTF-8") +
+            val base = "https://translate.googleapis.com/translate_a/single"
+            val form = "client=gtx&sl=auto&tl=" + URLEncoder.encode(target, "UTF-8") +
                 "&dt=t&q=" + URLEncoder.encode(text, "UTF-8")
-            connection = (URL("https://translate.googleapis.com/translate_a/single").openConnection() as HttpURLConnection).apply {
+            connection = (URL(if (post) base else "$base?$form").openConnection() as HttpURLConnection).apply {
                 connectTimeout = 12_000
                 readTimeout = 20_000
-                requestMethod = "POST"
-                doOutput = true
+                requestMethod = if (post) "POST" else "GET"
+                if (post) {
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/x-www-form-urlencoded;charset=UTF-8")
+                }
                 setRequestProperty("User-Agent", USER_AGENT)
-                setRequestProperty("Content-Type", "application/x-www-form-urlencoded;charset=UTF-8")
             }
-            connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            if (post) connection.outputStream.use { it.write(form.toByteArray(Charsets.UTF_8)) }
             if (connection.responseCode !in 200..299) return null
             val raw = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
             parseTranslation(raw)

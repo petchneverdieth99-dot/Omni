@@ -57,7 +57,10 @@ import com.omni.browser.browser.CapitalizeScript
 import com.omni.browser.browser.LongPressScript
 import com.omni.browser.browser.SearchSuggest
 import com.omni.browser.browser.SiteIdentity
+import com.omni.browser.browser.AdRules
 import com.omni.browser.browser.Blocker
+import com.omni.browser.browser.DnsProviders
+import com.omni.browser.browser.DnsVpnService
 import com.omni.browser.browser.ScrollDiagnostics
 import com.omni.browser.browser.KeepAliveScript
 import com.omni.browser.browser.PageGuard
@@ -676,15 +679,36 @@ class MainActivity : BaseActivity() {
                 Ui.toast(this, if (checked) "Every word starts with a capital" else "Capitals off")
             }
         }
-        // 11.0: infinite feeds in pages of 20 (applied to every open page at once)
-        switchFeedPages.isChecked = SettingsRepository.feedPaging
+        // 11.0 / 21.0: infinite feeds in pages of 20, switched on per site (only that site's pages change)
+        switchFeedPages.isChecked = SettingsRepository.feedPagingFor(Ui.hostOf(activeUrl()))
         switchFeedPages.setOnCheckedChangeListener { _, checked ->
-            if (checked != SettingsRepository.feedPaging) {
-                SettingsRepository.feedPaging = checked
-                SettingsRepository.save()
-                webViews.values.forEach { page -> FeedPager.apply(page, checked) }
-                Ui.toast(this, if (checked) "Feeds open 20 at a time" else "Feeds show every item")
+            val site = SettingsRepository.siteKey(Ui.hostOf(activeUrl()))
+            if (site.isEmpty()) {
+                if (checked) {
+                    switchFeedPages.isChecked = false
+                    Ui.toast(this, "Open a website first")
+                }
+                return@setOnCheckedChangeListener
             }
+            if (checked != SettingsRepository.feedPagingFor(site)) {
+                SettingsRepository.setFeedPagingFor(site, checked)
+                SettingsRepository.save()
+                webViews.values.forEach { page ->
+                    if (SettingsRepository.siteKey(Ui.hostOf(page.url.orEmpty())) == site) {
+                        FeedPager.apply(page, checked)
+                    }
+                }
+                Ui.toast(this, if (checked) "Feeds on $site open 20 at a time" else "Feeds on $site show every item")
+            }
+        }
+        // 21.0: the DNS choice
+        findViewById<TextView>(R.id.btnDns).setOnClickListener { chooseDns() }
+        refreshDnsRow()
+        // the choice stays on after a restart, as long as the VPN permission was given
+        if (SettingsRepository.dnsProvider != DnsProviders.SYSTEM && !DnsVpnService.active &&
+            android.net.VpnService.prepare(this) == null
+        ) {
+            DnsVpnService.start(this, SettingsRepository.dnsProvider)
         }
         findViewById<TextView>(R.id.btnRightClose).setOnClickListener { drawerLayout.closeDrawers() }
         // 7.6: the scroll jump log — what the page changed just before it moved up.
@@ -777,6 +801,65 @@ class MainActivity : BaseActivity() {
 
     // -------------------------------------------------------------- chrome
 
+    // ------------------------------------------------------------- DNS (21.0)
+
+    private var pendingDnsProvider = ""
+    private val dnsConsent = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val id = pendingDnsProvider
+        pendingDnsProvider = ""
+        if (result.resultCode == RESULT_OK && id.isNotEmpty()) {
+            startDns(id)
+        } else {
+            Ui.toast(this, "DNS change cancelled")
+        }
+    }
+
+    private fun chooseDns() {
+        val ids = listOf(DnsProviders.SYSTEM) + DnsProviders.all.map { it.id }
+        val labels = (listOf("System default (off)") + DnsProviders.all.map { it.label }).toTypedArray()
+        val checked = ids.indexOf(SettingsRepository.dnsProvider).coerceAtLeast(0)
+        MaterialAlertDialogBuilder(this)
+            .setTitle("DNS")
+            .setSingleChoiceItems(labels, checked) { dialog, which ->
+                dialog.dismiss()
+                applyDns(ids[which])
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun applyDns(id: String) {
+        if (id == DnsProviders.SYSTEM) {
+            DnsVpnService.stop(this)
+            SettingsRepository.dnsProvider = DnsProviders.SYSTEM
+            SettingsRepository.save()
+            refreshDnsRow()
+            Ui.toast(this, "DNS back to the system default")
+            return
+        }
+        val consent = android.net.VpnService.prepare(this)
+        if (consent == null) {
+            startDns(id)
+        } else {
+            pendingDnsProvider = id
+            dnsConsent.launch(consent)
+        }
+    }
+
+    private fun startDns(id: String) {
+        val provider = DnsProviders.find(id) ?: return
+        SettingsRepository.dnsProvider = id
+        SettingsRepository.save()
+        DnsVpnService.start(this, id)
+        refreshDnsRow()
+        Ui.toast(this, "DNS set to " + provider.label + ". It applies to the whole phone while on.")
+    }
+
+    private fun refreshDnsRow() {
+        val label = DnsProviders.find(SettingsRepository.dnsProvider)?.label ?: "System default"
+        findViewById<TextView>(R.id.btnDns).text = "DNS: $label"
+    }
+
     private fun activeUrl(): String {
         val view = currentWebView()
         val live = view?.url
@@ -823,7 +906,8 @@ class MainActivity : BaseActivity() {
         switchAdBlock.isChecked = SettingsRepository.adBlockEnabled
         switchDesktop.isChecked = desktopFor(activeUrl() ?: "")
         switchCapitalize.isChecked = SettingsRepository.capitalizeWords
-        switchFeedPages.isChecked = SettingsRepository.feedPaging
+        switchFeedPages.isChecked = SettingsRepository.feedPagingFor(Ui.hostOf(activeUrl()))
+        refreshDnsRow()
         tabStrip.refresh()
         if (group?.incognito == true) {
             btnTabs.setTextColor(ThemeManager.PURPLE)
@@ -2085,6 +2169,8 @@ class MainActivity : BaseActivity() {
             if (isFinishing || isDestroyed) return@translate
             if (count > 0) {
                 Ui.toast(this, "Translated $count blocks · this tab stays the same")
+            } else if (count < 0) {
+                Ui.toast(this, "The translation service did not answer. Check the connection and try again")
             } else {
                 Ui.toast(this, "Nothing to translate here — try after the page loads")
             }
@@ -2676,7 +2762,18 @@ class MainActivity : BaseActivity() {
             view: WebView,
             request: WebResourceRequest
         ): WebResourceResponse? {
-            if (request.isForMainFrame) return null
+            if (request.isForMainFrame) {
+                // 21.0: a main-frame load of a known ad network is never shown; a pop-up that gets
+                // here is closed by the rescue in onPageStarted, the same as any other ad pop-up
+                val target = request.url.toString()
+                return if (SettingsRepository.adBlockEnabled && target.startsWith("http") &&
+                    (Blocker.isKnownAdHost(target) || AdRules.hasAdUrlFragment(target))
+                ) {
+                    WebResourceResponse("text/html", "utf-8", ByteArrayInputStream(ByteArray(0)))
+                } else {
+                    null
+                }
+            }
             // 12.0: remember the video files this page asks for, from the network itself
             (view.tag as? String)?.let { id ->
                 MediaSniffer.record(id, request.url.toString(), request.requestHeaders?.get("Accept"))
@@ -2822,7 +2919,7 @@ class MainActivity : BaseActivity() {
                 restoreOnNextLoad.remove(tabId)
             }
             // 11.0: infinite feeds are read in pages of 20 (a page without a feed is left alone)
-            if (clean.startsWith("http") && SettingsRepository.feedPaging) {
+            if (clean.startsWith("http") && SettingsRepository.feedPagingFor(Ui.hostOf(clean))) {
                 view.evaluateJavascript(FeedPager.enableScript(), null)
             }
             // 7.0: a pinned tab starts its keep-alive as soon as it has a document,
