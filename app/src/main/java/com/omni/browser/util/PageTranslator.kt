@@ -10,150 +10,263 @@ import org.json.JSONTokener
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
 
 /**
- * Translates the page that is already open, without opening a copy and without
- * sending the browser through translate.goog (a proxy page that some sites
- * answer with a reCAPTCHA / "unusual traffic" wall).
+ * 22.0: translates the page that is open, in place, for any site.
  *
- * How it works: the visible text nodes are read with a script, the text is sent
- * to Google's public translate endpoint in a few batches, and the translated
- * strings are written back into the same nodes. The original strings are kept in
- * the page so "Show original page" can put them back.
+ * The page does the reading. A script in the page collects every visible piece of text, and also
+ * the placeholder, title, alt and label texts. It goes into open shadow roots and same-origin
+ * frames. Each piece keeps its original, so "Show original" puts everything back. The pieces are
+ * handed out in rounds, translated in parallel by Google's public translate endpoint, and written
+ * back into the same text nodes, so links, images and the layout stay where they are. A
+ * MutationObserver watches for text the page adds later (infinite feeds, single-page apps).
+ *
+ * Only the text is ever sent out, and only to the translate endpoint. A page whose text cannot be
+ * reached (a cross-site frame, for example) is left as it is.
  */
 object PageTranslator {
 
-    /** 19.0: the longest text in one request; longer text is cut at sentence ends. */
     private const val MAX_CHUNK_CHARS = 3000
-    /** 19.0: short blocks share one request, up to this many characters. */
     private const val MAX_BATCH_CHARS = 2800
-    /** 21.0: the longest text sent in the address itself (the fallback when POST fails). */
     private const val MAX_GET_CHARS = 1200
+    private const val ROUND_SIZE = 200
+    private const val PARALLEL_REQUESTS = 3
+    private const val FAST_POLL_MS = 400L
+    private const val SLOW_POLL_MS = 2500L
+    private const val DRAIN_POLLS = 3
+    private const val FAST_POLLS = 12
+    private const val LOAD_WAIT_POLLS = 25
+    private const val MAX_SLOW_POLLS = 300
     private const val USER_AGENT =
         "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 " +
             "(KHTML, like Gecko) Chrome/125.0.0.0 Mobile Safari/537.36"
+
     private val sentenceEnd = Regex("[.!?。！？]\\s+")
-    /** 19.0: each translation run has a number; a newer run (or Show original) stops the older one. */
-    @Volatile private var runCounter = 0
     private val main = Handler(Looper.getMainLooper())
 
-    private const val COLLECT_JS = """
-(function () {
-  try {
-    if (!document.body) return '[]';
-    if (window.__omni_tn_nodes) {
-      for (var r = 0; r < window.__omni_tn_nodes.length; r++) {
-        var rec = window.__omni_tn_nodes[r];
-        try { if (rec && rec.orig != null && rec.node) rec.node.nodeValue = rec.orig; } catch (e) { }
-      }
+    /** Each translation run has a number; a newer run, Show original or a reload ends the older one. */
+    @Volatile
+    private var runCounter = 0
+
+    private class Run(val view: WebView, val id: Int, val target: String, val onFinished: (Int) -> Unit) {
+        var sid = ""
+        var total = 0
+        var failed = 0
+        var emptyPolls = 0
+        var slowPolls = 0
+        var reported = false
     }
-    var skip = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, TEXTAREA: 1, CODE: 1, PRE: 1, SVG: 1, CANVAS: 1, IFRAME: 1, HEAD: 1, INPUT: 1, SELECT: 1, OPTION: 1 };
-    // inline elements sit inside a sentence: the sentence belongs to the block around them
-    var inline = { A: 1, SPAN: 1, B: 1, I: 1, EM: 1, STRONG: 1, SMALL: 1, U: 1, MARK: 1, SUB: 1, SUP: 1, ABBR: 1, TIME: 1, Q: 1, CITE: 1, FONT: 1, S: 1, DEL: 1, INS: 1, BDI: 1, BDO: 1 };
-    var letters = /[A-Za-z\u00C0-\u024F\u0370-\u03FF\u0400-\u04FF\u0E00-\u0E7F\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]/;
-    var nodes = [];
-    var groups = [];
-    var group = null;
-    var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null, false);
-    var node;
-    while ((node = walker.nextNode())) {
-      var parent = node.parentNode;
-      if (!parent || skip[parent.nodeName]) continue;
-      var raw = node.nodeValue;
-      if (!raw || !raw.trim()) continue;
-      var style = null;
-      try { style = window.getComputedStyle(parent); } catch (e) { }
-      if (style && (style.visibility === 'hidden' || style.display === 'none')) continue;
-      var block = parent;
-      var linked = false;
-      while (block && block !== document.body && inline[block.nodeName]) {
-        if (block.nodeName === 'A') linked = true;
-        block = block.parentNode;
-      }
-      if (!block) block = document.body;
-      if (!group || group.block !== block) {
-        group = { block: block, linked: false, items: [] };
-        groups.push(group);
-      }
-      if (linked) group.linked = true;
-      nodes.push({ node: node, orig: null });
-      group.items.push({ index: nodes.length - 1, text: raw.replace(/\s+/g, ' ').trim() });
-    }
-    // a block of text is one unit, so its sentence is translated whole; a block with links keeps
-    // each piece on its own, so no link loses its words
-    var units = [];
-    for (var g = 0; g < groups.length; g++) {
-      var items = groups[g].items;
-      if (!groups[g].linked) {
-        var joined = items.map(function (p) { return p.text; }).join(' ').trim();
-        if (joined) units.push({ idx: items.map(function (p) { return p.index; }), text: joined });
-      } else {
-        for (var k = 0; k < items.length; k++) {
-          units.push({ idx: [items[k].index], text: items[k].text });
-        }
-      }
-    }
-    window.__omni_tn_nodes = nodes;
-    window.__omni_units = [];
-    var out = [];
-    for (var u = 0; u < units.length; u++) {
-      var text = units[u].text;
-      if (text.length < 2 || !letters.test(text)) continue;
-      window.__omni_units.push(units[u].idx);
-      out.push({ i: window.__omni_units.length - 1, t: text });
-    }
-    return JSON.stringify(out);
-  } catch (e) {
-    return '[]';
-  }
-})()
-"""
 
     /**
-     * Translates [view] into [target] in place.
-     * [onFinished] gets the number of text blocks that changed (0 = nothing found).
+     * Installs the page script (once per page) and starts translating. [onFinished] gets the number
+     * of text pieces that were changed when the first pass is done (0 = nothing found, -1 = the
+     * translation service did not answer). The page keeps being watched afterwards, so text that
+     * appears later is translated too.
      */
     fun translate(context: Context, view: WebView, target: String, onFinished: (Int) -> Unit) {
-        if (!runCatching { view.url != null }.getOrDefault(false)) {
+        if (!runCatching { view.url?.startsWith("http") == true }.getOrDefault(false)) {
             onFinished(0)
             return
         }
-        val run = ++runCounter
+        val run = Run(view, ++runCounter, target, onFinished)
         try {
-            view.evaluateJavascript(COLLECT_JS) { collected ->
-                val items = parseItems(collected)
-                if (items.isEmpty()) {
+            // a fresh start: any earlier translation of this page goes back to its original first,
+            // so a new language (or a second press) translates everything again
+            view.evaluateJavascript(RESTORE_JS, null)
+            view.evaluateJavascript(INSTALL_JS) { raw ->
+                if (run.id != runCounter) return@evaluateJavascript
+                val sid = decodeString(raw)
+                if (sid.isEmpty()) {
+                    run.reported = true
                     onFinished(0)
                     return@evaluateJavascript
                 }
-                val batches = buildBatches(items)
-                Thread {
-                    var total = 0
-                    var failed = 0
-                    for (batch in batches) {
-                        // a newer run, a reload or Show original has taken over: this run stops
-                        if (run != runCounter) return@Thread
-                        val translated = translateBatch(batch, target)
-                        if (translated == null) {
-                            failed++
-                            continue
-                        }
-                        if (translated.isEmpty()) continue
-                        total += translated.size
-                        // each batch shows on the page as soon as it is ready
-                        main.post { if (run == runCounter) apply(view, translated) { _ -> } }
-                    }
-                    // nothing came back because the service failed: that is not "nothing to translate"
-                    val outcome = if (total == 0 && failed > 0) -1 else total
-                    main.post { if (run == runCounter) onFinished(outcome) }
-                }.start()
+                run.sid = sid
+                poll(run)
             }
         } catch (t: Throwable) {
             onFinished(0)
         }
     }
 
-    /** Translates one batch. Blocks that come back out of step are translated one by one. */
+    /** Puts the original text back into the page and stops the translation. */
+    fun showOriginal(view: WebView) {
+        runCounter++
+        try {
+            view.evaluateJavascript(RESTORE_JS, null)
+        } catch (t: Throwable) {
+            // the page is gone; there is nothing to restore
+        }
+    }
+
+    // ------------------------------------------------------------------ the driver
+
+    private fun poll(run: Run) {
+        if (run.id != runCounter) return
+        try {
+            run.view.evaluateJavascript(takeJs(run.sid)) { raw ->
+                if (run.id != runCounter) return@evaluateJavascript
+                if (raw == null || raw.trim() == "null") {
+                    // the page changed or went away: this run is over
+                    finish(run)
+                    return@evaluateJavascript
+                }
+                val items = parseItems(decodeString(raw))
+                if (items.isEmpty()) {
+                    idle(run)
+                } else {
+                    run.emptyPolls = 0
+                    run.slowPolls = 0
+                    Thread { translateRound(run, items) }.start()
+                }
+            }
+        } catch (t: Throwable) {
+            finish(run)
+        }
+    }
+
+    private fun idle(run: Run) {
+        run.emptyPolls++
+        // a page that is still loading may show its text a moment later, so the first answer waits for it
+        val loaded = runCatching { run.view.progress >= 100 }.getOrDefault(true)
+        if (!run.reported && run.emptyPolls >= DRAIN_POLLS && (loaded || run.emptyPolls >= LOAD_WAIT_POLLS)) {
+            finish(run)
+        }
+        if (run.emptyPolls < FAST_POLLS) {
+            main.postDelayed({ poll(run) }, FAST_POLL_MS)
+        } else {
+            run.slowPolls++
+            if (run.slowPolls <= MAX_SLOW_POLLS) main.postDelayed({ poll(run) }, SLOW_POLL_MS)
+        }
+    }
+
+    private fun finish(run: Run) {
+        if (run.reported) return
+        run.reported = true
+        run.onFinished(if (run.total == 0 && run.failed > 0) -1 else run.total)
+    }
+
+    /** Runs on a background thread: translates one round, then applies it on the main thread. */
+    private fun translateRound(run: Run, items: List<Pair<Int, String>>) {
+        val batches = buildBatches(items)
+        val pool = Executors.newFixedThreadPool(PARALLEL_REQUESTS)
+        val done = LinkedHashMap<Int, String>()
+        var failed = 0
+        try {
+            val futures = batches.map { batch ->
+                pool.submit(
+                    Callable<Map<Int, String>?> {
+                        if (run.id == runCounter) translateBatch(batch, run.target) else null
+                    }
+                )
+            }
+            for (i in batches.indices) {
+                val result = try {
+                    futures[i].get()
+                } catch (t: Throwable) {
+                    null
+                }
+                if (result == null) failed += batches[i].size else done.putAll(result)
+            }
+        } finally {
+            pool.shutdownNow()
+        }
+        val roundFailed = failed
+        main.post {
+            if (run.id != runCounter) return@post
+            run.failed += roundFailed
+            if (done.isEmpty()) {
+                main.postDelayed({ poll(run) }, FAST_POLL_MS)
+            } else {
+                applyRound(run, done)
+            }
+        }
+    }
+
+    private fun applyRound(run: Run, done: Map<Int, String>) {
+        val list = JSONArray()
+        for ((id, text) in done) {
+            list.put(JSONObject().put("id", id).put("text", text))
+        }
+        try {
+            run.view.evaluateJavascript(applyJs(run.sid, list.toString())) { raw ->
+                if (run.id != runCounter) return@evaluateJavascript
+                val count = raw?.trim()?.toIntOrNull() ?: 0
+                if (count < 0) {
+                    // the page changed under the round
+                    finish(run)
+                    return@evaluateJavascript
+                }
+                run.total += count
+                main.postDelayed({ poll(run) }, FAST_POLL_MS)
+            }
+        } catch (t: Throwable) {
+            finish(run)
+        }
+    }
+
+    private fun takeJs(sid: String): String =
+        "(function(){var T=window.__omniT;if(!T||T.sid!=='$sid')return null;return T.take($ROUND_SIZE);})()"
+
+    private fun applyJs(sid: String, json: String): String =
+        "(function(){var T=window.__omniT;if(!T||T.sid!=='$sid')return -1;return T.apply($json);})()"
+
+    /** The value of a JavaScript string result, as a plain string ("" for null or anything else). */
+    private fun decodeString(raw: String?): String {
+        if (raw.isNullOrBlank() || raw.trim() == "null") return ""
+        return try {
+            JSONTokener(raw).nextValue() as? String ?: ""
+        } catch (t: Throwable) {
+            ""
+        }
+    }
+
+    private fun parseItems(json: String): List<Pair<Int, String>> {
+        if (json.isBlank()) return emptyList()
+        return try {
+            val array = JSONArray(json)
+            val items = ArrayList<Pair<Int, String>>()
+            for (i in 0 until array.length()) {
+                val entry = array.optJSONObject(i) ?: continue
+                val id = entry.optInt("id", -1)
+                val text = entry.optString("text")
+                if (id >= 0 && text.isNotBlank()) items.add(id to text)
+            }
+            items
+        } catch (t: Throwable) {
+            emptyList()
+        }
+    }
+
+    private fun buildBatches(items: List<Pair<Int, String>>): List<List<Pair<Int, String>>> {
+        val batches = ArrayList<List<Pair<Int, String>>>()
+        var current = ArrayList<Pair<Int, String>>()
+        var size = 0
+        for (item in items) {
+            val length = item.second.length
+            if (length > MAX_CHUNK_CHARS) {
+                if (current.isNotEmpty()) {
+                    batches.add(current)
+                    current = ArrayList()
+                    size = 0
+                }
+                batches.add(listOf(item))
+                continue
+            }
+            if (current.isNotEmpty() && size + length > MAX_BATCH_CHARS) {
+                batches.add(current)
+                current = ArrayList()
+                size = 0
+            }
+            current.add(item)
+            size += length + 1
+        }
+        if (current.isNotEmpty()) batches.add(current)
+        return batches
+    }
+
     /** Translates one batch. null when the service did not answer at all. */
     private fun translateBatch(batch: List<Pair<Int, String>>, target: String): Map<Int, String>? {
         val out = LinkedHashMap<Int, String>()
@@ -177,7 +290,7 @@ object PageTranslator {
                 if (line.isNotBlank() && line != entry.second) out[entry.first] = line
             }
         } else {
-            // the lines did not line up: each block goes alone, so each one keeps its own context
+            // the lines did not line up: each piece goes alone, so each one keeps its own context
             var answered = 0
             for ((index, text) in batch) {
                 val one = translateText(text, target) ?: continue
@@ -189,7 +302,7 @@ object PageTranslator {
         return out
     }
 
-    /** One block of text. A block longer than one request is cut at sentence ends and joined again. */
+    /** One piece of text. A piece longer than one request is cut at sentence ends and joined again. */
     private fun translateText(text: String, target: String): String? {
         if (text.length <= MAX_CHUNK_CHARS) {
             val result = request(text, target)?.trim()
@@ -220,125 +333,6 @@ object PageTranslator {
         }
         if (rest.isNotEmpty()) parts.add(rest)
         return parts
-    }
-
-    /** Puts the original strings back into the page. */
-    fun showOriginal(view: WebView) {
-        runCounter++
-        try {
-        view.evaluateJavascript(
-            """
-(function () {
-  try {
-    var nodes = window.__omni_tn_nodes || [];
-    var restored = 0;
-    for (var i = 0; i < nodes.length; i++) {
-      var rec = nodes[i];
-      if (rec && rec.orig != null && rec.node) {
-        rec.node.nodeValue = rec.orig;
-        restored++;
-      }
-    }
-    window.__omni_tn_nodes = null;
-    return restored;
-  } catch (e) { return 0; }
-})()
-""",
-            null
-        )
-        } catch (t: Throwable) {
-            // the page is gone; there is nothing to restore
-        }
-    }
-
-    private fun apply(view: WebView, translated: Map<Int, String>, onFinished: (Int) -> Unit) {
-        if (translated.isEmpty()) {
-            onFinished(0)
-            return
-        }
-        val map = JSONObject()
-        translated.forEach { (index, text) -> map.put(index.toString(), text) }
-        val script = """
-(function () {
-  try {
-    var map = $map;
-    var nodes = window.__omni_tn_nodes || [];
-    var units = window.__omni_units || [];
-    var changed = 0;
-    for (var key in map) {
-      if (!Object.prototype.hasOwnProperty.call(map, key)) continue;
-      var idx = units[parseInt(key, 10)];
-      if (!idx || !idx.length) continue;
-      for (var k = 0; k < idx.length; k++) {
-        var rec = nodes[idx[k]];
-        if (rec && rec.node && rec.orig == null) rec.orig = rec.node.nodeValue;
-      }
-      var first = nodes[idx[0]];
-      if (!first || !first.node) continue;
-      first.node.nodeValue = map[key];
-      for (var j = 1; j < idx.length; j++) {
-        var other = nodes[idx[j]];
-        if (other && other.node) other.node.nodeValue = '';
-      }
-      changed++;
-    }
-    return changed;
-  } catch (e) { return 0; }
-})()
-"""
-        view.evaluateJavascript(script) { result ->
-            onFinished(result?.trim()?.toIntOrNull() ?: translated.size)
-        }
-    }
-
-    private fun parseItems(result: String?): List<Pair<Int, String>> {
-        if (result.isNullOrBlank() || result == "null") return emptyList()
-        val decoded = try {
-            val parsed = JSONTokener(result).nextValue()
-            parsed as? String ?: ""
-        } catch (t: Throwable) {
-            ""
-        }
-        if (decoded.isBlank()) return emptyList()
-        val items = ArrayList<Pair<Int, String>>()
-        try {
-            val array = JSONArray(decoded)
-            for (i in 0 until array.length()) {
-                val entry = array.optJSONObject(i) ?: continue
-                val text = entry.optString("t")
-                if (text.isNotBlank()) items.add(entry.optInt("i", i) to text)
-            }
-        } catch (t: Throwable) {
-            return emptyList()
-        }
-        return items
-    }
-
-    private fun buildBatches(items: List<Pair<Int, String>>): List<List<Pair<Int, String>>> {
-        val batches = ArrayList<List<Pair<Int, String>>>()
-        var current = ArrayList<Pair<Int, String>>()
-        var size = 0
-        for (item in items) {
-            val length = item.second.length
-            if (length > MAX_CHUNK_CHARS) {
-                if (current.isNotEmpty()) {
-                    batches.add(current)
-                    current = ArrayList()
-                    size = 0
-                }
-                batches.add(listOf(item))
-                continue
-            }
-            if (current.isNotEmpty() && size + length > MAX_BATCH_CHARS) {
-                batches.add(current)
-                current = ArrayList()
-                size = 0
-            }
-            current.add(item)
-            size += length + 1
-        }
-        if (current.isNotEmpty()) batches.add(current)
-        return batches
     }
 
     /** One request to Google's public endpoint: POST first, then the address itself as a fallback. */
@@ -392,4 +386,281 @@ object PageTranslator {
             null
         }
     }
+
+    // ------------------------------------------------------------------ the page script
+
+    private val RESTORE_JS = """
+(function () {
+  try {
+    var T = window.__omniT;
+    window.__omniT = null;
+    return T ? T.restore() : 0;
+  } catch (e) { return 0; }
+})()
+"""
+
+    /**
+     * Installs (or restarts) the page side. Returns the session id, or '' when the page has no
+     * document yet. Everything lives in window.__omniT, so a new page starts with a clean slate.
+     */
+    private val INSTALL_JS = """
+(function () {
+  try {
+    var prev = window.__omniT;
+    if (prev) { return prev.start(); }
+    if (!document.documentElement) { return ''; }
+
+    var sid = Math.random().toString(36).slice(2) + Date.now().toString(36);
+    var seen = new WeakSet();
+    var seenAttr = new WeakMap();
+    var units = {};
+    var pending = [];
+    var queued = [];
+    var nextId = 1;
+    var observer = null;
+    var timer = 0;
+    var on = false;
+    var skip = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, TEXTAREA: 1, INPUT: 1, SELECT: 1, OPTION: 1, CODE: 1,
+      PRE: 1, KBD: 1, SAMP: 1, SVG: 1, MATH: 1, CANVAS: 1, IFRAME: 1, OBJECT: 1, EMBED: 1, TEMPLATE: 1,
+      HEAD: 1, TITLE: 1, VIDEO: 1, AUDIO: 1 };
+    var inline = { A: 1, SPAN: 1, B: 1, I: 1, EM: 1, STRONG: 1, SMALL: 1, U: 1, MARK: 1, SUB: 1, SUP: 1,
+      ABBR: 1, TIME: 1, Q: 1, CITE: 1, FONT: 1, S: 1, DEL: 1, INS: 1, BDI: 1, BDO: 1, LABEL: 1 };
+    var letters = /[A-Za-z\u00C0-\u024F\u0370-\u03FF\u0400-\u04FF\u0E00-\u0E7F\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]/;
+    var ATTRS = ['placeholder', 'title', 'alt', 'aria-label'];
+
+    function tagOf(el) { return (el.nodeName || '').toUpperCase(); }
+
+    function skipEl(el) {
+      if (skip[tagOf(el)]) { return true; }
+      if (el.isContentEditable) { return true; }
+      try { return !!(el.closest && el.closest('[translate="no"],.notranslate')); } catch (e) { return false; }
+    }
+
+    function hiddenEl(el) {
+      try {
+        var st = window.getComputedStyle(el);
+        return st.display === 'none' || st.visibility === 'hidden';
+      } catch (e) { return false; }
+    }
+
+    function addAttrs(batch, el) {
+      var names = ATTRS.slice();
+      var tag = tagOf(el);
+      if (tag === 'INPUT' && /^(button|submit|reset)$/i.test(el.getAttribute('type') || '')) {
+        names.push('value');
+      }
+      for (var i = 0; i < names.length; i++) {
+        var name = names[i];
+        var value = el.getAttribute(name);
+        if (!value || !letters.test(value)) { continue; }
+        var flags = seenAttr.get(el);
+        if (!flags) { flags = {}; seenAttr.set(el, flags); }
+        if (flags[name]) { continue; }
+        flags[name] = true;
+        batch.attrs.push({ el: el, name: name, text: value.replace(/\s+/g, ' ').trim() });
+      }
+    }
+
+    function addText(batch, node) {
+      if (seen.has(node)) { return; }
+      var parent = node.parentNode;
+      if (!parent || parent.nodeType !== 1 || skipEl(parent)) { return; }
+      var raw = node.nodeValue;
+      if (!raw || !raw.trim()) { return; }
+      var text = raw.replace(/\s+/g, ' ').trim();
+      if (text.length < 2 || !letters.test(text) || hiddenEl(parent)) { return; }
+      var block = parent;
+      while (block && block.nodeType === 1 && inline[tagOf(block)]) {
+        block = block.parentNode;
+      }
+      if (!block || block.nodeType !== 1) { block = parent; }
+      var group = batch.last;
+      if (!group || group.block !== block) {
+        group = { block: block, items: [] };
+        batch.groups.push(group);
+        batch.last = group;
+      }
+      group.items.push({ node: node, text: text });
+      seen.add(node);
+    }
+
+    function walk(batch, root) {
+      var stack = [root];
+      while (stack.length) {
+        var node = stack.pop();
+        if (node.nodeType === 3) { addText(batch, node); continue; }
+        if (node.nodeType === 1) {
+          addAttrs(batch, node);
+          if (skipEl(node)) { continue; }
+          if (node.shadowRoot) { stack.push(node.shadowRoot); }
+        } else if (node.nodeType !== 9 && node.nodeType !== 11) {
+          continue;
+        }
+        var kids = node.childNodes;
+        for (var i = kids.length - 1; i >= 0; i--) { stack.push(kids[i]); }
+      }
+    }
+
+    function unit(nodes, attr, text, lens) {
+      var id = nextId++;
+      var orig = attr ? attr.el.getAttribute(attr.name) : nodes.map(function (n) { return n.nodeValue; });
+      units[id] = { nodes: nodes, attr: attr, orig: orig, lens: lens || [], shown: false };
+      pending.push({ id: id, text: text });
+    }
+
+    function makeUnits(batch) {
+      for (var g = 0; g < batch.groups.length; g++) {
+        var group = batch.groups[g];
+        var nodes = [];
+        var parts = [];
+        var lens = [];
+        for (var m = 0; m < group.items.length; m++) {
+          nodes.push(group.items[m].node);
+          parts.push(group.items[m].text);
+          lens.push(group.items[m].text.length);
+        }
+        unit(nodes, null, parts.join(' '), lens);
+      }
+      for (var a = 0; a < batch.attrs.length; a++) {
+        unit([], batch.attrs[a], batch.attrs[a].text, null);
+      }
+    }
+
+    function scan(root, depth) {
+      if (!root) { return; }
+      var batch = { groups: [], last: null, attrs: [] };
+      walk(batch, root);
+      makeUnits(batch);
+      if (depth < 2 && root.querySelectorAll) {
+        var frames = [];
+        try { frames = root.querySelectorAll('iframe'); } catch (e) { frames = []; }
+        for (var f = 0; f < frames.length; f++) {
+          try {
+            var doc = frames[f].contentDocument;
+            if (doc && doc.documentElement) { scan(doc.documentElement, depth + 1); }
+          } catch (e) { /* a frame from another site cannot be read */ }
+        }
+      }
+    }
+
+    function flush() {
+      timer = 0;
+      var roots = queued;
+      queued = [];
+      for (var i = 0; i < roots.length; i++) {
+        if (roots[i].isConnected) { scan(roots[i], 0); }
+      }
+    }
+
+    function onMutations(records) {
+      for (var r = 0; r < records.length; r++) {
+        var added = records[r].addedNodes;
+        for (var i = 0; i < added.length; i++) { queued.push(added[i]); }
+      }
+      if (queued.length > 300) { queued = [document.documentElement]; }
+      if (queued.length && !timer) { timer = setTimeout(flush, 350); }
+    }
+
+    function start() {
+      on = true;
+      if (!observer && document.body) {
+        observer = new MutationObserver(onMutations);
+        observer.observe(document.documentElement, { childList: true, subtree: true });
+      }
+      scan(document.documentElement, 0);
+      return sid;
+    }
+
+    function take(max) {
+      if (!on) { return '[]'; }
+      return JSON.stringify(pending.splice(0, max));
+    }
+
+    /**
+     * Cuts the translated sentence into as many parts as the original text had nodes, in the same
+     * proportion, at word boundaries. Inline bold words and links keep their place in the sentence.
+     */
+    function splitAcross(text, lens) {
+      var n = lens.length;
+      if (n <= 1) { return [text.trim()]; }
+      var total = 0;
+      for (var i = 0; i < n; i++) { total += lens[i]; }
+      var out = [];
+      var start = 0;
+      var cum = 0;
+      for (var k = 0; k < n; k++) {
+        cum += lens[k];
+        var end = k === n - 1 ? text.length : Math.round(text.length * cum / total);
+        if (k < n - 1 && end < text.length) {
+          var near = text.lastIndexOf(' ', end);
+          var fwd = text.indexOf(' ', end);
+          if (near > start && (fwd < 0 || end - near <= fwd - end)) { end = near; }
+          else if (fwd >= 0) { end = fwd; }
+        }
+        if (end < start) { end = start; }
+        out.push(text.slice(start, end).trim());
+        start = end;
+      }
+      return out;
+    }
+
+    function apply(list) {
+      if (!on || !list) { return 0; }
+      var n = 0;
+      for (var i = 0; i < list.length; i++) {
+        var item = list[i];
+        var u = units[item.id];
+        if (!u || u.shown || typeof item.text !== 'string') { continue; }
+        u.shown = true;
+        if (u.attr) {
+          try { u.attr.el.setAttribute(u.attr.name, item.text); } catch (e) { }
+        } else {
+          var pieces = splitAcross(item.text, u.lens);
+          for (var j = 0; j < u.nodes.length; j++) {
+            try {
+              var before = u.orig[j].match(/^\s*/)[0] ? ' ' : '';
+              var after = u.orig[j].match(/\s*$/)[0] ? ' ' : '';
+              var piece = pieces[j];
+              u.nodes[j].nodeValue = piece ? before + piece + after : (before || after ? ' ' : '');
+            } catch (e) { }
+          }
+        }
+        n++;
+      }
+      return n;
+    }
+
+    function restore() {
+      on = false;
+      if (observer) { observer.disconnect(); observer = null; }
+      if (timer) { clearTimeout(timer); timer = 0; }
+      var n = 0;
+      for (var key in units) {
+        if (!Object.prototype.hasOwnProperty.call(units, key)) { continue; }
+        var u = units[key];
+        if (!u.shown) { continue; }
+        try {
+          if (u.attr) {
+            u.attr.el.setAttribute(u.attr.name, u.orig);
+          } else {
+            for (var j = 0; j < u.nodes.length; j++) { u.nodes[j].nodeValue = u.orig[j]; }
+          }
+          n++;
+        } catch (e) { }
+      }
+      units = {};
+      pending = [];
+      queued = [];
+      seen = new WeakSet();
+      seenAttr = new WeakMap();
+      return n;
+    }
+
+    window.__omniT = { sid: sid, start: start, take: take, apply: apply, restore: restore };
+    return start();
+  } catch (e) {
+    return '';
+  }
+})()
+"""
 }
