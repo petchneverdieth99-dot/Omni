@@ -1,9 +1,9 @@
 # Omni APK build info
 
-- commit: `8b82d3e8770afaffd9e916498cb231431cfeeddf`
-- run: #92
-- built: Sun Dec 27 23:00:26 UTC 2026
-- apk size: 1.8M
+- commit: `4e3530eb659024ce7a2fb776939200a9d285cdbf`
+- run: #93
+- built: Sun Dec 27 23:23:02 UTC 2026
+- apk size: 67M
 
 ## Signature
 ```
@@ -28,7 +28,7 @@ V2 Signer: public key MD5 digest: 4a09eba056c054415a91c3b6530f69c9
 ```
 ## Package
 ```
-package: name='com.omni.browser' versionCode='37' versionName='22.0' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
+package: name='com.omni.browser' versionCode='38' versionName='23.0' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
 minSdkVersion:'26'
 targetSdkVersion:'35'
 uses-permission: name='android.permission.INTERNET'
@@ -48,21 +48,21 @@ Archive:  app/build/outputs/apk/release/app-release.apk
 ---------  ---------- -----   ----
        56  1981-01-01 01:01   META-INF/com/android/build/gradle/app-metadata.properties
       120  1981-01-01 01:01   META-INF/version-control-info.textproto
-     1962  1981-01-01 01:01   assets/dexopt/baseline.prof
-      265  1981-01-01 01:01   assets/dexopt/baseline.profm
-  1982640  1981-01-01 01:01   classes.dex
+     2111  1981-01-01 01:01   assets/dexopt/baseline.prof
+      297  1981-01-01 01:01   assets/dexopt/baseline.profm
+  2717392  1981-01-01 01:01   classes.dex
+  1019560  1981-01-01 01:01   lib/arm64-v8a/liblanguage_id_l2c_jni.so
+ 16361048  1981-01-01 01:01   lib/arm64-v8a/libtranslate_jni.so
+   609636  1981-01-01 01:01   lib/armeabi-v7a/liblanguage_id_l2c_jni.so
+ 11608808  1981-01-01 01:01   lib/armeabi-v7a/libtranslate_jni.so
+  1359352  1981-01-01 01:01   lib/x86/liblanguage_id_l2c_jni.so
+ 17258012  1981-01-01 01:01   lib/x86/libtranslate_jni.so
+  1324488  1981-01-01 01:01   lib/x86_64/liblanguage_id_l2c_jni.so
+ 17371632  1981-01-01 01:01   lib/x86_64/libtranslate_jni.so
      7792  1981-01-01 01:01   assets/filters/omni-base.txt
-      928  1981-01-01 01:01   kotlin/annotation/annotation.kotlin_builtins
-     3685  1981-01-01 01:01   kotlin/collections/collections.kotlin_builtins
-      200  1981-01-01 01:01   kotlin/coroutines/coroutines.kotlin_builtins
-      646  1981-01-01 01:01   kotlin/internal/internal.kotlin_builtins
-    18661  1981-01-01 01:01   kotlin/kotlin.kotlin_builtins
-     3399  1981-01-01 01:01   kotlin/ranges/ranges.kotlin_builtins
-     2426  1981-01-01 01:01   kotlin/reflect/reflect.kotlin_builtins
-     9472  1981-01-01 01:01   AndroidManifest.xml
-      744  1981-01-01 01:01   res/-1.xml
-     2180  1981-01-01 01:01   res/-4.xml
-      352  1981-01-01 01:01   res/-5.xml
-      712  1981-01-01 01:01   res/-7.xml
-      828  1981-01-01 01:01   res/-8.xml
+   315520  1981-01-01 01:01   assets/tflite_langid.tflite.jpg
+       52  1981-01-01 01:01   common.properties
+       78  1981-01-01 01:01   firebase-annotations.properties
+       76  1981-01-01 01:01   firebase-components.properties
+       82  1981-01-01 01:01   firebase-encoders-json.properties
 ```
