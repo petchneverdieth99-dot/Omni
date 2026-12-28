@@ -103,6 +103,7 @@ import com.omni.browser.util.MediaSaver
 import com.omni.browser.browser.MediaSniffer
 import com.omni.browser.util.Connectivity
 import com.omni.browser.util.PageTranslator
+import com.omni.browser.util.SelectionTranslate
 import com.omni.browser.util.ThemeManager
 import com.omni.browser.util.Thumbnails
 import com.omni.browser.util.Translator
@@ -3419,6 +3420,9 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
             applyBlockerCss(view, url)
             view.evaluateJavascript(pageHygieneScript, null)
             view.evaluateJavascript(ContextScript.SCRIPT, null)
+            if (SettingsRepository.selectionTranslate) {
+                view.evaluateJavascript(SelectionTranslate.SCRIPT, null)
+            }
             if (SettingsRepository.capitalizeWords) {
                 view.evaluateJavascript(CapitalizeScript.enable(), null)
             }
@@ -3502,6 +3506,8 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
             return
         }
         when (json.optString("type")) {
+            // 26.0: a selection on the page asks for its translation
+            "translate" -> handleSelectionTranslate(view, json)
             // 7.6: the page-side recorder reports an upward jump nobody caused
             "scroll-jump" -> ScrollDiagnostics.record(json, Ui.hostOf(currentUrl))
             // 7.10: the page's reader position, kept so a reload or restart returns to it
@@ -3509,6 +3515,39 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
                 ScrollMemory.save(applicationContext, currentUrl, json.optInt("y"))
             }
         }
+    }
+
+    /**
+     * 26.0: the selected text is translated on a background thread; the card on the page gets the
+     * result by its id, so an answer that comes late cannot land in a newer card.
+     */
+    private fun handleSelectionTranslate(view: WebView, json: JSONObject) {
+        if (!SettingsRepository.selectionTranslate) return
+        val id = json.optString("id").take(64)
+        val text = json.optString("text").trim().take(SelectionTranslate.MAX_CHARS)
+        val sentence = json.optString("context").trim().take(400)
+        if (id.isEmpty() || text.isEmpty()) return
+        val source = SettingsRepository.translateSource
+        val target = SettingsRepository.translateTarget
+        Thread {
+            val result = try {
+                SelectionTranslate.translate(applicationContext, text, sentence, source, target)
+            } catch (t: Throwable) {
+                JSONObject().put("ok", false).put("error", "Something went wrong. Try again.")
+            }
+            result.put("id", id)
+            runOnUiThread {
+                try {
+                    view.evaluateJavascript(
+                        "window.omniShowTranslation && window.omniShowTranslation(" +
+                            JSONObject.quote(result.toString()) + ")",
+                        null
+                    )
+                } catch (t: Throwable) {
+                    // the tab went away while the text was being translated
+                }
+            }
+        }.start()
     }
 
     private fun sameOrigin(currentUrl: String, origin: Uri): Boolean {

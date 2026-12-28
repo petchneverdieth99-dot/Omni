@@ -37,6 +37,7 @@ object SettingsRepository {
     var translateTarget: String = "th"
     var translateSource: String = ""      // 25.0: the page language; blank = detect it
     var secureSites: String = ""          // 25.0: sites opened over secure DNS, comma separated
+    var selectionTranslate: Boolean = true // 26.0: select text on a page to see its translation in a card
     var bookmarkBarVisible: Boolean = false
 
     // 5.0
@@ -90,6 +91,7 @@ object SettingsRepository {
             translateTarget = o.optString("translateTarget", translateTarget)
             translateSource = o.optString("translateSource", translateSource)
             secureSites = o.optString("secureSites", secureSites)
+            selectionTranslate = o.optBoolean("selectionTranslate", selectionTranslate)
             bookmarkBarVisible = o.optBoolean("bookmarkBarVisible", bookmarkBarVisible)
             backupFolderUri = o.optString("backupFolderUri", backupFolderUri)
             backupFolderLabel = o.optString("backupFolderLabel", backupFolderLabel)
@@ -148,6 +150,7 @@ object SettingsRepository {
                 put("translateTarget", translateTarget)
                 put("translateSource", translateSource)
                 put("secureSites", secureSites)
+                put("selectionTranslate", selectionTranslate)
                 put("bookmarkBarVisible", bookmarkBarVisible)
                 put("backupFolderUri", backupFolderUri)
                 put("backupFolderLabel", backupFolderLabel)

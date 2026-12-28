@@ -281,6 +281,14 @@ class SettingsActivity : BaseActivity() {
             SettingsRepository.save()
         })
         content.addView(switchRow(
+            "Translate selected text",
+            "Select a word or a paragraph on a page: a card shows its translation. Applies to pages opened after the change.",
+            SettingsRepository.selectionTranslate
+        ) { checked ->
+            SettingsRepository.selectionTranslate = checked
+            SettingsRepository.save()
+        })
+        content.addView(switchRow(
             "Bookmark bar on the homepage",
             "Show a compact bookmark row under the search box",
             SettingsRepository.bookmarkBarVisible
