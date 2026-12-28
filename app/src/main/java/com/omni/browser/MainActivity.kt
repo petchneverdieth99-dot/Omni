@@ -1409,8 +1409,25 @@ class MainActivity : BaseActivity() {
         } else {
             tabLoading.add(tabId)
             tabProgress[tabId] = percent
+            // 28.2: a watchdog re-reads the WebView while a page loads, so the bar cannot stay
+            // on screen after the page has actually finished, even if a callback was missed.
+            if (::progress.isInitialized) {
+                progress.removeCallbacks(loadWatchdog)
+                progress.postDelayed(loadWatchdog, 300L)
+            }
         }
         if (tabId == TabsRepository.activeTabId) paintProgress(tabId)
+    }
+
+    private val loadWatchdog = Runnable { tickLoadWatchdog() }
+
+    /** 28.2: repaints the active tab's bar; keeps ticking only while that tab is still loading. */
+    private fun tickLoadWatchdog() {
+        val id = TabsRepository.activeTabId
+        paintProgress(id)
+        if (tabLoading.contains(id) && ::progress.isInitialized) {
+            progress.postDelayed(loadWatchdog, 300L)
+        }
     }
 
     /**
@@ -2636,8 +2653,8 @@ class MainActivity : BaseActivity() {
             cacheMode = WebSettings.LOAD_DEFAULT
             textZoom = 100
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                // 27.0: no built-in "deceptive site" wall: any site the reader opens loads
-                safeBrowsingEnabled = false
+                // 28.2: Safe Browsing stays on, as chosen: known phishing and malware sites keep the browser's warning
+                safeBrowsingEnabled = true
             }
             userAgentString = if (desktopFor(tab.url)) DESKTOP_UA else CHROME_UA
             setGeolocationEnabled(false)
@@ -2740,9 +2757,10 @@ class MainActivity : BaseActivity() {
      * tapped and an address the reader typed always open.
      */
     private fun isAdNavigation(view: WebView, target: String, isRedirect: Boolean): Boolean {
-        if (!target.startsWith("http")) return false
-        if (!Blocker.isHardAdHost(target)) return false
-        return refusesPageNavigation(view, target, isRedirect)
+        // 28.2: the reader asked to browse any site. A page's own redirect to an ad network is
+        // no longer refused in the main frame; auto popups are still closed (see onCreateWindow
+        // and the popup rescue in onPageStarted), and ads inside a page are still blocked.
+        return false
     }
 
     /** 27.0: the page a tab shows, read without touching the WebView (the network thread asks too). */
@@ -2905,14 +2923,8 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
             request: WebResourceRequest
         ): WebResourceResponse? {
             if (request.isForMainFrame) {
-                // 27.0: a page that sends the reader to an ad network by itself is never shown. An
-                // address the reader typed, a link the reader tapped, and any other site always load.
-                val target = request.url.toString()
-                if (SettingsRepository.adBlockEnabled && target.startsWith("http") &&
-                    Blocker.isHardAdHost(target) && refusesPageNavigation(view, target, request.isRedirect)
-                ) {
-                    return WebResourceResponse("text/html", "utf-8", ByteArrayInputStream(ByteArray(0)))
-                }
+                // 28.2: every main-frame page loads, whatever its host (the reader asked to browse
+                // any site). Popups are still closed by their own checks.
                 // 24.0: the page itself is fetched over the chosen DNS (null = the WebView loads it)
                 return secureFetch(view, request)
             }
