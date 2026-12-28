@@ -343,13 +343,20 @@ class SettingsActivity : BaseActivity() {
             "Create local backup now",
             "Last backup: ${Ui.whenText(SettingsRepository.lastBackupAt)}"
         ) {
-            val file = BackupManager.createLocalBackup(this)
-            if (file == null) {
-                Ui.toast(this, "Backup failed")
-            } else {
-                Ui.toast(this, "Saved ${file.name} (${file.length() / 1024} KB)")
-                rebuild()
-            }
+            // 29.0: the snapshot is written on a background thread; the result is shown on the UI thread
+            val appContext = applicationContext
+            Thread {
+                val file = BackupManager.createLocalBackup(appContext)
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (file == null) {
+                        Ui.toast(this, "Backup failed")
+                    } else {
+                        Ui.toast(this, "Saved ${file.name} (${file.length() / 1024} KB)")
+                        rebuild()
+                    }
+                }
+            }.start()
         })
         content.addView(row(
             "Local backups",

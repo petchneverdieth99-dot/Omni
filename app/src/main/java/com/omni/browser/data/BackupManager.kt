@@ -166,7 +166,8 @@ object BackupManager {
             val existing = folder.findFile(fileName)
             val target = existing ?: folder.createFile("application/json", fileName)
             ?: return false
-            context.contentResolver.openOutputStream(target.uri)?.use { output ->
+            // 29.0: "wt" truncates an existing copy; plain "w" can leave old bytes after a shorter rewrite
+            context.contentResolver.openOutputStream(target.uri, "wt")?.use { output ->
                 output.write(text.toByteArray(Charsets.UTF_8))
                 output.flush()
             } ?: return false
@@ -219,18 +220,17 @@ object BackupManager {
         all.drop(MAX_LOCAL_BACKUPS).forEach { it.delete() }
     }
 
+    /**
+     * 29.0: the label reads the time from the file name (omni-yyyyMMdd-HHmmss.json) instead of
+     * parsing the whole backup on the UI thread, which could be tens of megabytes.
+     */
     fun describe(file: File): String {
         val size = file.length()
-        val stamp = try {
-            JSONObject(file.readText()).optLong("createdAt")
-        } catch (t: Throwable) {
-            0L
-        }
-        val whenText = if (stamp > 0) {
-            SimpleDateFormat("d MMM yyyy HH:mm", Locale.getDefault()).format(Date(stamp))
-        } else {
-            file.name
-        }
+        val named = Regex("omni-(\\d{8}-\\d{6})\\.json").matchEntire(file.name)?.groupValues?.get(1)
+        val stamp = named?.let {
+            runCatching { SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).parse(it)?.time }.getOrNull()
+        } ?: file.lastModified()
+        val whenText = SimpleDateFormat("d MMM yyyy HH:mm", Locale.getDefault()).format(Date(stamp))
         return "$whenText · ${size / 1024} KB"
     }
 

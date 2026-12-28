@@ -361,7 +361,9 @@ class MainActivity : BaseActivity() {
         sleepBackgroundTabs(keep = 1)
         TabsRepository.save()
         DownloadsRepository.save()
-        BackupManager.maybeAutoBackup(this)
+        // 29.0: the backup serialises all data; it runs off the UI thread so stopping the app never stalls
+        val appContext = applicationContext
+        Thread { BackupManager.maybeAutoBackup(appContext) }.start()
     }
 
     override fun onDestroy() {
@@ -376,6 +378,8 @@ class MainActivity : BaseActivity() {
             }
         }
         webViews.clear()
+        // 29.0: the search-suggestion thread is shut down with the activity (it was never stopped)
+        suggestExecutor.shutdownNow()
         super.onDestroy()
     }
 
@@ -2570,6 +2574,8 @@ class MainActivity : BaseActivity() {
             renderSuggestions(q)
             return
         }
+        // 29.0: a late keystroke after the activity has stopped must not throw
+        if (suggestExecutor.isShutdown) return
         suggestExecutor.execute {
             val result = SearchSuggest.fetch(engine, q)
             mainHandler.post {

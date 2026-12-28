@@ -780,7 +780,7 @@ object Panels {
             if (entry.width > 0) facts.add(entry.width.toString() + "×" + entry.height)
             if (entry.duration > 0) facts.add(formatDuration(entry.duration))
             if (entry.bytes > 0) facts.add(com.omni.browser.util.VideoProbe.humanSize(entry.bytes))
-            facts.add(if (entry.sources.first().contains(".m3u8")) "HLS" else "MP4")
+            facts.add(if (entry.sources.firstOrNull().orEmpty().contains(".m3u8")) "HLS" else "MP4")
             column.addView(Ui.label(activity, facts.joinToString(" · "), 11f, mutedColor()))
 
             card.addView(column, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
