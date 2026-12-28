@@ -217,15 +217,7 @@ class SettingsActivity : BaseActivity() {
             SettingsRepository.save()
         })
 
-        content.addView(header("Memory & safety"))
-        content.addView(switchRow(
-            "Sleep background tabs",
-            "Free the memory of tabs you are not looking at (they reload when reopened)",
-            SettingsRepository.sleepBackgroundTabs
-        ) { checked ->
-            SettingsRepository.sleepBackgroundTabs = checked
-            SettingsRepository.save()
-        })
+        content.addView(header("Safety"))
         content.addView(switchRow(
             "Block popups",
             "Popups only open when they come from a real tap",

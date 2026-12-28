@@ -151,6 +151,7 @@ class MainActivity : BaseActivity() {
     private var lastTouchAt = 0L
     private var lastTouchWasAnchor = false
     private var touchDownX = 0f
+    private var addressSwipe = false
     private var touchDownY = 0f
     // 10.0: one touch makes at most one long-press menu. The touch timer and the WebView's
     // own long-click both ask for the press; the first one served for a touch wins.
@@ -358,7 +359,6 @@ class MainActivity : BaseActivity() {
 
     override fun onStop() {
         super.onStop()
-        sleepBackgroundTabs(keep = 1)
         TabsRepository.save()
         DownloadsRepository.save()
         // 29.0: the backup serialises all data; it runs off the UI thread so stopping the app never stalls
@@ -629,17 +629,6 @@ class MainActivity : BaseActivity() {
         findViewById<TextView>(R.id.btnLeftDownloads).setOnClickListener {
             drawerLayout.closeDrawers()
             Panels.downloads(this, { open -> openDownload(open) })
-        }
-        findViewById<TextView>(R.id.btnLeftSleep).setOnClickListener {
-            drawerLayout.closeDrawers()
-            val before = webViews.size
-            sleepBackgroundTabs(keep = 1)
-            val freed = before - webViews.size
-            if (freed <= 0) {
-                Ui.toast(this, "Nothing to sleep — only this tab is open")
-            } else {
-                Ui.toast(this, "Slept $freed background tabs")
-            }
         }
         findViewById<TextView>(R.id.btnLeftFilters).setOnClickListener {
             drawerLayout.closeDrawers()
@@ -1089,6 +1078,8 @@ class MainActivity : BaseActivity() {
             MotionEvent.ACTION_DOWN -> {
                 touchDownX = ev.rawX
                 touchDownY = ev.rawY
+                // 29.1: a swipe that starts on the address bar switches tabs
+                addressSwipe = insideView(findViewById<View>(R.id.addressPill), ev.rawX, ev.rawY)
             }
             MotionEvent.ACTION_UP -> {
                 val slop = android.view.ViewConfiguration.get(this).scaledTouchSlop
@@ -1097,9 +1088,45 @@ class MainActivity : BaseActivity() {
                     (ev.rawY - touchDownY).toDouble()
                 ) > slop
                 if (!moved) Keyboard.dismissIfOutside(currentFocus, ev.rawX, ev.rawY)
+                if (addressSwipe) {
+                    addressSwipe = false
+                    val dx = ev.rawX - touchDownX
+                    val dy = ev.rawY - touchDownY
+                    val minDistance = Ui.dp(this, 72f)
+                    // left: the tab to the right; right: the tab to the left. Mostly-horizontal only.
+                    if (Math.abs(dx) >= minDistance && Math.abs(dx) > 2f * Math.abs(dy)) {
+                        switchTabBy(if (dx < 0) 1 else -1)
+                    }
+                }
             }
+            MotionEvent.ACTION_CANCEL -> addressSwipe = false
         }
         return super.dispatchTouchEvent(ev)
+    }
+
+    /** 29.1: true when the screen point is inside [view]. */
+    private fun insideView(view: View?, x: Float, y: Float): Boolean {
+        if (view == null || !view.isShown) return false
+        val location = IntArray(2)
+        view.getLocationOnScreen(location)
+        return x >= location[0] && x <= location[0] + view.width &&
+            y >= location[1] && y <= location[1] + view.height
+    }
+
+    /**
+     * 29.1: moves to the neighbouring tab in the strip (the tabs of the current group, in order).
+     * Stops at the first and last tab; it does not wrap.
+     */
+    private fun switchTabBy(step: Int) {
+        val current = TabsRepository.activeTab() ?: return
+        val order = TabsRepository.tabsIn(current.groupId)
+        val index = order.indexOfFirst { it.id == current.id }
+        if (index < 0) return
+        val target = order.getOrNull(index + step) ?: return
+        TabsRepository.selectTab(target.id)
+        ChangeBus.tabsChanged()
+        tabStrip.refresh()
+        showTab(target.id)
     }
 
     /** Grants a WebView media request after the runtime permission is in place. */
@@ -1469,33 +1496,6 @@ class MainActivity : BaseActivity() {
     }
 
     /**
-     * Releases the WebViews of tabs that are not on screen. The tab record keeps
-     * its URL, so a sleeping tab reloads when it is shown again - that is what
-     * gives the RAM back without losing the session.
-     */
-    private fun sleepBackgroundTabs(keep: Int = 2) {
-        if (!SettingsRepository.sleepBackgroundTabs) return
-        val active = TabsRepository.activeTabId
-        val pinned = TabsRepository.pinnedTabs().map { it.id }.toHashSet()
-        val idle = webViews.keys.filter { it != active && !pinned.contains(it) }
-        val limit = keep.coerceAtLeast(0)
-        if (idle.size <= limit) return
-        idle.dropLast(limit).forEach { id ->
-            val view = webViews.remove(id) ?: return@forEach
-            Thumbnails.drop(id)
-            try {
-                (view.parent as? ViewGroup)?.removeView(view)
-                view.stopLoading()
-                view.loadUrl("about:blank")
-                view.destroy()
-            } catch (t: Throwable) {
-                // ignore: the tab is already gone
-            }
-        }
-        TabsRepository.save()
-    }
-
-    /**
      * 12.0: back and forward return the reader to where they were on that page, as browsers
      * do. Any other way of reaching a page starts at its top (see onPageFinished).
      */
@@ -1566,8 +1566,6 @@ class MainActivity : BaseActivity() {
         // the bar now belongs to the tab that just came on screen
         paintProgress(tabId)
         updateChrome()
-        // keep the last two tabs warm, park the rest so the app stays light
-        sleepBackgroundTabs(keep = 2)
     }
 
     private fun closeTab(tabId: String) {
@@ -1736,7 +1734,7 @@ class MainActivity : BaseActivity() {
             restoreOnNextLoad[tabId] = view.url ?: tab.url
             view.reload()
         } else {
-            // a sleeping tab: it loads now, behind the page on screen
+            // a tab with no page loaded yet (after a restart): it loads now, behind the page on screen
             val created = createTabWebView(tab, loadNow = true)
             webViews[tabId] = created
             webContainer.addView(created)

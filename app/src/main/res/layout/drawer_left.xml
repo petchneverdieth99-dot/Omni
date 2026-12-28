@@ -72,11 +72,6 @@
                 android:text="⬇   Downloads" />
 
 
-            <TextView
-                style="@style/DrawerRow"
-                android:id="@+id/btnLeftSleep"
-                android:text="💤   Sleep background tabs" />
-
             <View
                 android:layout_width="match_parent"
                 android:layout_height="1dp"

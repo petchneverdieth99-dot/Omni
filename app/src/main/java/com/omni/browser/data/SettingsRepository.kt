@@ -45,7 +45,6 @@ object SettingsRepository {
     var backupFolderLabel: String = ""
 
     // 4.0
-    var sleepBackgroundTabs: Boolean = true
     var blockHijackRedirects: Boolean = true
     var blockPopups: Boolean = true
 
@@ -95,7 +94,6 @@ object SettingsRepository {
             bookmarkBarVisible = o.optBoolean("bookmarkBarVisible", bookmarkBarVisible)
             backupFolderUri = o.optString("backupFolderUri", backupFolderUri)
             backupFolderLabel = o.optString("backupFolderLabel", backupFolderLabel)
-            sleepBackgroundTabs = o.optBoolean("sleepBackgroundTabs", sleepBackgroundTabs)
             blockHijackRedirects = o.optBoolean("blockHijackRedirects", blockHijackRedirects)
             blockPopups = o.optBoolean("blockPopups", blockPopups)
         } catch (t: Throwable) {
@@ -154,7 +152,6 @@ object SettingsRepository {
                 put("bookmarkBarVisible", bookmarkBarVisible)
                 put("backupFolderUri", backupFolderUri)
                 put("backupFolderLabel", backupFolderLabel)
-                put("sleepBackgroundTabs", sleepBackgroundTabs)
                 put("blockHijackRedirects", blockHijackRedirects)
                 put("blockPopups", blockPopups)
             }
