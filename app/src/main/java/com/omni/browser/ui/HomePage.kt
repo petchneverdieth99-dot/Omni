@@ -92,7 +92,36 @@ class HomePageView @JvmOverloads constructor(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         if (childCount > 0) refresh()
-        startClock()
+        updateClock()
+    }
+
+    // 28.1: the one-second clock stops when the start page is hidden or the app is in the background
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        updateClock()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        updateClock()
+    }
+
+    private fun updateClock() {
+        if (isAttachedToWindow && windowVisibility == View.VISIBLE && getVisibility() == View.VISIBLE) {
+            startClock()
+        } else {
+            stopClock()
+        }
+    }
+
+    /** 28.1: a touch ripple for any control that is not a plain text view. */
+    private fun pressable(view: View, borderless: Boolean = false) {
+        val attr = if (borderless) android.R.attr.selectableItemBackgroundBorderless
+        else android.R.attr.selectableItemBackground
+        val typed = android.util.TypedValue()
+        if (context.theme.resolveAttribute(attr, typed, true) && typed.resourceId != 0) {
+            view.foreground = context.getDrawable(typed.resourceId)
+        }
     }
 
     override fun onDetachedFromWindow() {
@@ -134,7 +163,7 @@ class HomePageView @JvmOverloads constructor(
             val file = File(value)
             if (file.exists()) {
                 try {
-                    val bitmap = BitmapFactory.decodeFile(file.absolutePath)
+                    val bitmap = decodeBackground(file)
                     if (bitmap != null) {
                         background.setImageDrawable(BitmapDrawable(resources, bitmap))
                         scrim.setBackgroundColor(Color.argb(settings.homeBackgroundDim, 0, 0, 0))
@@ -160,6 +189,35 @@ class HomePageView @JvmOverloads constructor(
             GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(start, end))
         )
         scrim.setBackgroundColor(Color.argb(settings.homeBackgroundDim, 0, 0, 0))
+    }
+
+    private var backgroundKey = ""
+    private var backgroundBitmap: android.graphics.Bitmap? = null
+
+    /**
+     * 28.1: a photo as large as the phone's screen, not its camera resolution. A full-size decode of a
+     * big photo on every visit to the start page made it stutter and could run the app out of memory.
+     */
+    private fun decodeBackground(file: File): android.graphics.Bitmap? {
+        val key = file.absolutePath + "@" + file.lastModified()
+        backgroundBitmap?.let { cached ->
+            if (key == backgroundKey && !cached.isRecycled) return cached
+        }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val screen = maxOf(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= screen && bounds.outHeight / (sample * 2) >= screen) {
+            sample *= 2
+        }
+        val bitmap = BitmapFactory.decodeFile(
+            file.absolutePath,
+            BitmapFactory.Options().apply { inSampleSize = sample }
+        ) ?: return null
+        backgroundKey = key
+        backgroundBitmap = bitmap
+        return bitmap
     }
 
     private fun rebuild() {
@@ -209,7 +267,7 @@ class HomePageView @JvmOverloads constructor(
         hour.setTypeface(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)
         column.addView(hour)
         clockText = hour
-        startClock()
+        updateClock()
 
         val divider = View(context)
         divider.background = Ui.rounded(
@@ -253,7 +311,8 @@ class HomePageView @JvmOverloads constructor(
         lens.background = Ui.rounded(Ui.withAlpha(Color.WHITE, 1), dp(20f).toFloat())
         lens.contentDescription = "Search with Lens"
         lens.setOnClickListener { onLens?.invoke() }
-        card.addView(lens, LinearLayout.LayoutParams(dp(38f), dp(38f)))
+        pressable(lens, true)
+        card.addView(lens, LinearLayout.LayoutParams(dp(44f), dp(44f)))
 
         searchField.hint = SettingsRepository.searchEngine().label + "  ·  Search or type a URL"
         searchField.textSize = 15f
@@ -294,8 +353,10 @@ class HomePageView @JvmOverloads constructor(
         go.textSize = 18f
         go.gravity = Gravity.CENTER
         go.setTextColor(ThemeManager.accentColor())
+        go.contentDescription = "Search"
         go.setOnClickListener { submitSearch(searchField.text.toString()) }
-        card.addView(go, LinearLayout.LayoutParams(dp(30f), dp(30f)))
+        pressable(go, true)
+        card.addView(go, LinearLayout.LayoutParams(dp(44f), dp(44f)))
         return card
     }
 
@@ -353,6 +414,7 @@ class HomePageView @JvmOverloads constructor(
                 dp(12f).toFloat()
             )
             chip.setOnClickListener { onBarBookmark?.invoke(bookmark) }
+            pressable(chip)
             chip.setOnLongClickListener {
                 onBarMenu?.invoke(bookmark)
                 true
@@ -369,7 +431,12 @@ class HomePageView @JvmOverloads constructor(
         more.textSize = 14f
         more.setPadding(dp(8f), dp(2f), dp(8f), dp(2f))
         more.setTextColor(ThemeManager.accentColor())
+        more.gravity = Gravity.CENTER
+        more.minWidth = dp(44f)
+        more.minHeight = dp(40f)
+        more.contentDescription = "More bookmarks"
         more.setOnClickListener { onBarMore?.invoke() }
+        pressable(more, true)
         chips.addView(more)
         return strip
     }
@@ -412,6 +479,9 @@ class HomePageView @JvmOverloads constructor(
                 onFolderMenu?.invoke(folder)
                 true
             }
+            chip.minHeight = dp(40f)
+            chip.gravity = Gravity.CENTER
+            pressable(chip)
             chips.addView(chip, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
                 marginEnd = dp(6f)
             })
@@ -427,7 +497,9 @@ class HomePageView @JvmOverloads constructor(
             dp(1f).toFloat(), dp(15f).toFloat()
         )
         add.setOnClickListener { onAddFolder?.invoke() }
-        chips.addView(add, LinearLayout.LayoutParams(dp(30f), dp(30f)))
+        add.contentDescription = "New folder"
+        pressable(add, true)
+        chips.addView(add, LinearLayout.LayoutParams(dp(40f), dp(40f)))
 
         holder.addView(strip, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
 
@@ -435,7 +507,10 @@ class HomePageView @JvmOverloads constructor(
         edit.text = if (editMode) "Done" else "Edit"
         edit.textSize = 12.5f
         edit.setTextColor(ThemeManager.accentColor())
-        edit.setPadding(dp(10f), dp(6f), dp(2f), dp(6f))
+        edit.setPadding(dp(10f), dp(6f), dp(6f), dp(6f))
+        edit.minHeight = dp(40f)
+        edit.gravity = Gravity.CENTER_VERTICAL
+        pressable(edit, true)
         edit.setOnClickListener {
             editMode = !editMode
             rebuild()
@@ -482,6 +557,8 @@ class HomePageView @JvmOverloads constructor(
         holder.gravity = Gravity.CENTER_HORIZONTAL
         holder.setPadding(dp(4f), dp(6f), dp(4f), dp(4f))
         holder.isClickable = true
+        holder.contentDescription = bookmark.title.ifBlank { Avatars.hostLabel(bookmark.url) }
+        pressable(holder)
 
         val frame = FrameLayout(context)
         val icon = ImageView(context)
@@ -491,6 +568,7 @@ class HomePageView @JvmOverloads constructor(
 
         if (editMode) {
             val remove = TextView(context)
+            remove.contentDescription = "Remove from this folder"
             remove.text = "×"
             remove.textSize = 12f
             remove.gravity = Gravity.CENTER
@@ -498,7 +576,7 @@ class HomePageView @JvmOverloads constructor(
             remove.background = Ui.rounded(ThemeManager.MAGENTA, dp(10f).toFloat())
             frame.addView(
                 remove,
-                FrameLayout.LayoutParams(dp(20f), dp(20f), Gravity.TOP or Gravity.END).apply {
+                FrameLayout.LayoutParams(dp(28f), dp(28f), Gravity.TOP or Gravity.END).apply {
                     topMargin = dp(2f)
                     marginEnd = dp(4f)
                 }
@@ -536,6 +614,8 @@ class HomePageView @JvmOverloads constructor(
         holder.orientation = LinearLayout.VERTICAL
         holder.gravity = Gravity.CENTER
         holder.isClickable = true
+        holder.contentDescription = "Add a bookmark"
+        pressable(holder)
         holder.background = Ui.roundedStroke(
             ThemeManager.alpha(ThemeManager.accentColor(), 10),
             ThemeManager.alpha(ThemeManager.accentColor(), 45),
@@ -568,6 +648,9 @@ class HomePageView @JvmOverloads constructor(
             ThemeManager.alpha(ThemeManager.accentColor(), 60),
             dp(1f).toFloat(), dp(16f).toFloat()
         )
+        customize.minHeight = dp(44f)
+        customize.gravity = Gravity.CENTER
+        pressable(customize)
         customize.setOnClickListener { onCustomize?.invoke() }
         row.addView(customize)
 
@@ -583,6 +666,9 @@ class HomePageView @JvmOverloads constructor(
             ThemeManager.alpha(ThemeManager.accentAlt(), 55),
             dp(1f).toFloat(), dp(16f).toFloat()
         )
+        manager.minHeight = dp(44f)
+        manager.gravity = Gravity.CENTER
+        pressable(manager)
         manager.setOnClickListener { onManager?.invoke() }
         row.addView(manager, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
             marginStart = dp(8f)
