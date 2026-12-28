@@ -32,7 +32,17 @@ object PageTranslator {
     private const val MAX_BATCH_CHARS = 2800
     private const val MAX_GET_CHARS = 1200
     private const val ROUND_SIZE = 200
-    private const val PARALLEL_REQUESTS = 3
+    private const val PARALLEL_REQUESTS = 2
+    /** 25.0: rounds of asking Google before the phone's own engine is tried, and the pause that grows between rounds. */
+    private const val ONLINE_ROUNDS = 3
+    private const val BACKOFF_MS = 700L
+    /** 25.0: a piece that fails is asked again, up to this many times in all, and then given up. */
+    private const val MAX_ATTEMPTS = 3
+    /** 25.0: the two addresses of Google's translate endpoint; a round uses the other when one fails. */
+    private val HOSTS = listOf(
+        "https://translate.googleapis.com/translate_a/single",
+        "https://translate.google.com/translate_a/single"
+    )
     private const val FAST_POLL_MS = 400L
     private const val SLOW_POLL_MS = 2500L
     private const val DRAIN_POLLS = 3
@@ -43,21 +53,45 @@ object PageTranslator {
         "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 " +
             "(KHTML, like Gecko) Chrome/125.0.0.0 Mobile Safari/537.36"
 
-    private val sentenceEnd = Regex("[.!?。！？]\\s+")
+    /** 25.0: Chinese and Japanese sentences end without a space, so the mark alone is a cut. */
+    private val sentenceEnd = Regex("[。！？]|[.!?]\\s+")
     private val main = Handler(Looper.getMainLooper())
+
+    /** 25.0: why the last request to Google failed, such as "HTTP 429"; shown when a page cannot be translated. */
+    @Volatile var lastFailure: String = ""
+        private set
 
     /** Each translation run has a number; a newer run, Show original or a reload ends the older one. */
     @Volatile
     private var runCounter = 0
 
     /** 23.0: how one page is translated: from [source] (null = unknown) into [target]. */
-    private class Route(val source: String?, val target: String, val offline: Boolean)
+    /**
+     * 23.0 / 25.0: how one page is translated. [source] is null when the language is unknown,
+     * [target] is the on-device code and [targetTag] the tag Google's endpoint takes. [offlinePacks]
+     * says both languages are on the phone; [online] says the network was up when the run started.
+     */
+    private class Route(
+        val source: String?,
+        val target: String,
+        val targetTag: String,
+        val offlinePacks: Boolean,
+        val online: Boolean
+    )
+
+    /** 25.0: what one round of translation produced: the changed pieces, and the ones to ask again. */
+    private class Outcome {
+        val done = LinkedHashMap<Int, String>()
+        val failed = ArrayList<Pair<Int, String>>()
+    }
 
     private class Run(
         val view: WebView,
         val id: Int,
         val target: String,
-        val onFinished: (Int, Boolean) -> Unit
+        val onFinished: (Int, Boolean) -> Unit,
+        /** 25.0: the network was up when the run started; Google is asked first while it is. */
+        val online: Boolean
     ) {
         var sid = ""
         var total = 0
@@ -70,6 +104,15 @@ object PageTranslator {
         @Volatile var route: Route? = null
         @Volatile var sameLanguage = false
         @Volatile var usedOffline = false
+        /** 25.0: pieces that failed and are asked again, and how many times each one has been asked. */
+        val retry = ArrayList<Pair<Int, String>>()
+        val attempts = HashMap<Int, Int>()
+
+        fun drainRetry(): List<Pair<Int, String>> = synchronized(retry) {
+            val copy = ArrayList(retry)
+            retry.clear()
+            copy
+        }
     }
 
     /**
@@ -83,7 +126,8 @@ object PageTranslator {
             onFinished(0, false)
             return
         }
-        val run = Run(view, ++runCounter, target, onFinished)
+        lastFailure = ""
+        val run = Run(view, ++runCounter, target, onFinished, Connectivity.online(context))
         try {
             // a fresh start: any earlier translation of this page goes back to its original first,
             // so a new language (or a second press) translates everything again
@@ -139,7 +183,8 @@ object PageTranslator {
                     finish(run)
                     return@evaluateJavascript
                 }
-                val items = parseItems(decodeString(raw))
+                // 25.0: pieces that failed earlier are asked again before the page's new pieces
+                val items = run.drainRetry() + parseItems(decodeString(raw))
                 if (items.isEmpty()) {
                     idle(run)
                 } else {
@@ -184,13 +229,13 @@ object PageTranslator {
      * declared language as the fallback. The phone translates by itself only when both languages
      * are downloaded; otherwise the online service is used, as before.
      */
-    private fun chooseRoute(lang: String, sample: String, targetTag: String): Route {
+    private fun chooseRoute(lang: String, sample: String, targetTag: String, online: Boolean): Route {
         val target = OfflineTranslation.codeFor(targetTag) ?: targetTag
         val source = OfflineTranslation.identify(sample) ?: OfflineTranslation.codeFor(lang)
-        if (source == null) return Route(null, target, false)
-        if (source == target) return Route(source, target, false)
+        if (source == null) return Route(null, target, targetTag, false, online)
+        if (source == target) return Route(source, target, targetTag, false, online)
         val have = OfflineTranslation.downloaded()
-        return Route(source, target, have.contains(source) && have.contains(target))
+        return Route(source, target, targetTag, have.contains(source) && have.contains(target), online)
     }
 
     /** Runs on a background thread: translates one round, then applies it on the main thread. */
@@ -199,7 +244,8 @@ object PageTranslator {
             run.lang,
             // the longest pieces say the most about the language (menus are short and often English)
             items.sortedByDescending { it.second.length }.take(8).joinToString(" ") { it.second }.take(1200),
-            run.target
+            run.target,
+            run.online
         ).also { run.route = it }
         if (route.source != null && route.source == route.target) {
             // the page is already in the language the reader wants
@@ -210,35 +256,47 @@ object PageTranslator {
             }
             return
         }
-        // 24.0: set before any answer, so a failure is reported as the route that failed
-        run.usedOffline = route.offline
+        // 25.0: the phone's own engine is the first choice only when there is no network and the packs are here
+        run.usedOffline = !route.online && route.offlinePacks
         val batches = buildBatches(items)
         val pool = Executors.newFixedThreadPool(PARALLEL_REQUESTS)
         val done = LinkedHashMap<Int, String>()
-        var failed = 0
+        val failedItems = ArrayList<Pair<Int, String>>()
         try {
             val futures = batches.map { batch ->
                 pool.submit(
-                    Callable<Map<Int, String>?> {
+                    Callable<Outcome?> {
                         if (run.id == runCounter) translateBatch(batch, route) else null
                     }
                 )
             }
             for (i in batches.indices) {
-                val result = try {
+                val outcome = try {
                     futures[i].get()
                 } catch (t: Throwable) {
                     null
                 }
-                if (result == null) failed += batches[i].size else done.putAll(result)
+                if (outcome == null) {
+                    failedItems.addAll(batches[i])
+                } else {
+                    done.putAll(outcome.done)
+                    failedItems.addAll(outcome.failed)
+                }
             }
         } finally {
             pool.shutdownNow()
         }
-        val roundFailed = failed
+        val lost = ArrayList(failedItems)
         main.post {
             if (run.id != runCounter) return@post
-            run.failed += roundFailed
+            // 25.0: a piece that failed is asked again in a later round, up to MAX_ATTEMPTS times in all
+            val again = ArrayList<Pair<Int, String>>()
+            for (item in lost) {
+                val asked = (run.attempts[item.first] ?: 0) + 1
+                run.attempts[item.first] = asked
+                if (asked < MAX_ATTEMPTS) again.add(item) else run.failed++
+            }
+            synchronized(run.retry) { run.retry.addAll(again) }
             if (done.isEmpty()) {
                 main.postDelayed({ poll(run) }, FAST_POLL_MS)
             } else {
@@ -329,54 +387,48 @@ object PageTranslator {
         return batches
     }
 
-    /** Translates one batch. null when the service did not answer at all. */
-    private fun translateBatch(batch: List<Pair<Int, String>>, route: Route): Map<Int, String>? {
-        val out = LinkedHashMap<Int, String>()
-        if (batch.size == 1 || route.offline) {
-            // on the phone each piece goes alone: the engine translates one sentence at a time best
-            var answered = 0
-            for ((index, text) in batch) {
-                val one = translateText(text, route) ?: continue
-                answered++
-                if (one != text) out[index] = one
-            }
-            return if (answered == 0) null else out
-        }
+    /**
+     * Translates one batch. Online, the pieces are sent together as lines; if Google does not
+     * answer, or the lines do not line up, each piece goes alone.
+     */
+    private fun translateBatch(batch: List<Pair<Int, String>>, route: Route): Outcome {
+        if (batch.size == 1 || !route.online) return translateEach(batch, route, route.online, Outcome())
         val joined = batch.joinToString("\n") { it.second }
-        var answer = request(joined, route)
+        val answer = fetchOnline(joined, route.targetTag)
         if (answer == null) {
-            Thread.sleep(600L)
-            answer = request(joined, route)
+            // Google did not answer for the batch: each piece is tried alone, and the phone is tried
+            // for it only when the packs are here
+            val out = Outcome()
+            return if (route.offlinePacks) translateEach(batch, route, false, out) else out.apply { failed.addAll(batch) }
         }
-        if (answer == null) return null
         val lines = answer.split("\n")
-        if (lines.size == batch.size) {
-            batch.forEachIndexed { i, entry ->
-                val line = lines[i].trim()
-                if (line.isNotBlank() && line != entry.second) out[entry.first] = line
-            }
-        } else {
-            // the lines did not line up: each piece goes alone, so each one keeps its own context
-            var answered = 0
-            for ((index, text) in batch) {
-                val one = translateText(text, route) ?: continue
-                answered++
-                if (one != text) out[index] = one
-            }
-            if (answered == 0) return null
+        if (lines.size != batch.size) return translateEach(batch, route, true, Outcome())
+        val out = Outcome()
+        batch.forEachIndexed { i, entry ->
+            val line = lines[i].trim()
+            if (line.isNotBlank() && line != entry.second) out.done[entry.first] = line
+        }
+        return out
+    }
+
+    /** Each piece alone: the engine translates one sentence at a time best. */
+    private fun translateEach(batch: List<Pair<Int, String>>, route: Route, online: Boolean, out: Outcome): Outcome {
+        for ((index, text) in batch) {
+            val one = translateText(text, route, online)
+            if (one == null) out.failed.add(index to text) else if (one != text) out.done[index] = one
         }
         return out
     }
 
     /** One piece of text. A piece longer than one request is cut at sentence ends and joined again. */
-    private fun translateText(text: String, route: Route): String? {
+    private fun translateText(text: String, route: Route, online: Boolean): String? {
         if (text.length <= MAX_CHUNK_CHARS) {
-            val result = request(text, route)?.trim()
+            val result = request(text, route, online)?.trim()
             return if (result.isNullOrBlank()) null else result
         }
         val pieces = ArrayList<String>()
         for (part in splitLong(text)) {
-            val piece = request(part, route)?.trim()
+            val piece = request(part, route, online)?.trim()
             pieces.add(if (piece.isNullOrBlank()) part else piece)
         }
         return pieces.joinToString(" ")
@@ -402,25 +454,39 @@ object PageTranslator {
     }
 
     /**
-     * 23.0: one text. On the phone when the route is offline and the engine answers; otherwise
-     * Google's public endpoint (POST first, then the address itself as a fallback).
+     * 25.0: one text. Google's translate endpoint is the first choice while the phone is online; the
+     * phone's own engine answers when Google does not, or alone when there is no network.
      */
-    private fun request(text: String, route: Route): String? {
+    private fun request(text: String, route: Route, online: Boolean): String? {
+        if (online) {
+            fetchOnline(text, route.targetTag)?.let { return it }
+        }
         val source = route.source
-        if (route.offline && source != null) {
-            // 24.0: the phone's own engine is tried twice before the online service is used
+        if (route.offlinePacks && source != null) {
+            // the phone's engine is asked again once, since a cold model can fail the first time
             OfflineTranslation.translate(source, route.target, text)?.let { return it }
             OfflineTranslation.translate(source, route.target, text)?.let { return it }
         }
-        return fetch(text, route.target, post = true) ?: fetch(text, route.target, post = false)
+        return null
     }
 
-    private fun fetch(text: String, target: String, post: Boolean): String? {
-        if (!post && text.length > MAX_GET_CHARS) return null
+    /** 25.0: Google's translate endpoint. A round that gets no answer waits a little longer, then tries again. */
+    private fun fetchOnline(text: String, targetTag: String): String? {
+        for (round in 0 until ONLINE_ROUNDS) {
+            val base = HOSTS[round % HOSTS.size]
+            fetch(base, text, targetTag, post = true)?.let { return it }
+            if (text.length <= MAX_GET_CHARS) {
+                fetch(base, text, targetTag, post = false)?.let { return it }
+            }
+            if (round < ONLINE_ROUNDS - 1) Thread.sleep(BACKOFF_MS * (round + 1))
+        }
+        return null
+    }
+
+    private fun fetch(base: String, text: String, targetTag: String, post: Boolean): String? {
         var connection: HttpURLConnection? = null
-        return try {
-            val base = "https://translate.googleapis.com/translate_a/single"
-            val form = "client=gtx&sl=auto&tl=" + URLEncoder.encode(target, "UTF-8") +
+        try {
+            val form = "client=gtx&sl=auto&tl=" + URLEncoder.encode(targetTag, "UTF-8") +
                 "&dt=t&q=" + URLEncoder.encode(text, "UTF-8")
             connection = (URL(if (post) base else "$base?$form").openConnection() as HttpURLConnection).apply {
                 connectTimeout = 12_000
@@ -433,11 +499,19 @@ object PageTranslator {
                 setRequestProperty("User-Agent", USER_AGENT)
             }
             if (post) connection.outputStream.use { it.write(form.toByteArray(Charsets.UTF_8)) }
-            if (connection.responseCode !in 200..299) return null
+            val code = connection.responseCode
+            if (code !in 200..299) {
+                lastFailure = "HTTP $code"
+                return null
+            }
             val raw = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            parseTranslation(raw)
+            return parseTranslation(raw) ?: run {
+                lastFailure = "an empty answer"
+                null
+            }
         } catch (t: Throwable) {
-            null
+            lastFailure = t.javaClass.simpleName
+            return null
         } finally {
             try {
                 connection?.disconnect()

@@ -19,9 +19,10 @@ import com.omni.browser.data.SettingsRepository
 object ThemeManager {
 
     // ------------------------------------------------------------ the palette
-    const val INK = 0xFF07070B.toInt()
-    const val CHROME = 0xFF0B0B11.toInt()
-    const val PANEL = 0xFF12121A.toInt()
+    // 25.0: a deeper night city: the black is blacker, so the neon reads harder
+    const val INK = 0xFF040409.toInt()
+    const val CHROME = 0xFF08080E.toInt()
+    const val PANEL = 0xFF0F0F17.toInt()
     const val ELEVATED = 0xFF16161F.toInt()
     const val OUTLINE = 0xFF2C2C3A.toInt()
     const val TEXT = 0xFFF3F3F8.toInt()
@@ -157,7 +158,10 @@ object ThemeManager {
 
     fun headingTypeface(): Typeface = Typeface.MONOSPACE
 
-    /** Applies the monospaced, wide-tracked headline look to a text view. */
+    /**
+     * Applies the monospaced, wide-tracked headline look to a text view. In the cyberpunk theme the
+     * headline also gets a neon glow in the accent colour (25.0).
+     */
     fun brand(view: android.widget.TextView, letterSpacing: Float = 0.08f) {
         view.typeface = Typeface.MONOSPACE
         try {
@@ -166,6 +170,9 @@ object ThemeManager {
             // letter spacing is cosmetic on old platforms
         }
         view.setTextColor(accentColor())
+        if (cyberpunk()) {
+            view.setShadowLayer(12f, 0f, 0f, alpha(accentColor(), 70))
+        }
     }
 
     /** Gradient stop colours for the homepage backgrounds. */

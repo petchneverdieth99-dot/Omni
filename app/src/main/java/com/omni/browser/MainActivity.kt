@@ -2138,7 +2138,7 @@ class MainActivity : BaseActivity() {
         Ui.toast(this, "Translating to " + Translator.labelFor(target) + "…")
         PageTranslator.translate(this, view, target) { count, offline ->
             if (isFinishing || isDestroyed) return@translate
-            val engine = if (offline) "offline" else "online"
+            val engine = if (offline) "on this phone" else "Google Translate"
             when {
                 count == -2 -> Ui.toast(this, "This page is already in " + Translator.labelFor(target))
                 count > 0 -> Ui.toast(this, "Translated $count parts · $engine · this tab stays the same")
@@ -2150,7 +2150,7 @@ class MainActivity : BaseActivity() {
                 count < 0 -> Ui.toast(
                     this,
                     if (Connectivity.online(this)) {
-                        "The translation service did not answer. Try again in a moment"
+                        "Google Translate did not answer (" + PageTranslator.lastFailure.ifBlank { "no reply" } + "). Try again in a minute"
                     } else {
                         "No internet connection. Download the languages in Settings to translate without internet"
                     }
