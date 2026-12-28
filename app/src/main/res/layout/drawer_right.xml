@@ -182,6 +182,11 @@
 
             <TextView
                 style="@style/DrawerRow"
+                android:id="@+id/btnSecureSite"
+                android:text="Open this site with secure DNS" />
+
+            <TextView
+                style="@style/DrawerRow"
                 android:id="@+id/btnNewGroupRight"
                 android:text="＋   New tab group" />
 

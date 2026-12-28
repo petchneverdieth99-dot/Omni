@@ -41,10 +41,15 @@ object OfflineTranslation {
             .sortedBy { it.second }
 
     /** The English name of a language code ("th" becomes "Thai"). */
-    fun nameOf(code: String): String = try {
-        Locale.forLanguageTag(code).getDisplayLanguage(Locale.ENGLISH).ifBlank { code }
-    } catch (t: Throwable) {
-        code
+    fun nameOf(code: String): String = when (code) {
+        // 25.0: the two Chinese scripts have the same English name in the locale tables
+        "zh-Hant" -> "Chinese (traditional)"
+        "zh", "zh-Hans" -> "Chinese (simplified)"
+        else -> try {
+            Locale.forLanguageTag(code).getDisplayLanguage(Locale.ENGLISH).ifBlank { code }
+        } catch (t: Throwable) {
+            code
+        }
     }
 
     /**

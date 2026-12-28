@@ -11,8 +11,8 @@ android {
         applicationId = "com.omni.browser"
         minSdk = 26
         targetSdk = 35
-        versionCode = 40
-        versionName = "25.0"
+        versionCode = 41
+        versionName = "26.0"
         vectorDrawables.useSupportLibrary = true
         // Ship only the two languages the app is written in: every library
         // translation that is dropped is download size saved.

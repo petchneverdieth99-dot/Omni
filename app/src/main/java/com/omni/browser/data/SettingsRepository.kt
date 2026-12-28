@@ -35,6 +35,8 @@ object SettingsRepository {
     var dnsProvider: String = "system"     // 21.0: DNS choice: system, cloudflare, opendns or google
     var autoTranslatePages: Boolean = false
     var translateTarget: String = "th"
+    var translateSource: String = ""      // 25.0: the page language; blank = detect it
+    var secureSites: String = ""          // 25.0: sites opened over secure DNS, comma separated
     var bookmarkBarVisible: Boolean = false
 
     // 5.0
@@ -86,6 +88,8 @@ object SettingsRepository {
             remoteSuggestions = o.optBoolean("remoteSuggestions", remoteSuggestions)
             autoTranslatePages = o.optBoolean("autoTranslatePages", autoTranslatePages)
             translateTarget = o.optString("translateTarget", translateTarget)
+            translateSource = o.optString("translateSource", translateSource)
+            secureSites = o.optString("secureSites", secureSites)
             bookmarkBarVisible = o.optBoolean("bookmarkBarVisible", bookmarkBarVisible)
             backupFolderUri = o.optString("backupFolderUri", backupFolderUri)
             backupFolderLabel = o.optString("backupFolderLabel", backupFolderLabel)
@@ -142,6 +146,8 @@ object SettingsRepository {
                 put("remoteSuggestions", remoteSuggestions)
                 put("autoTranslatePages", autoTranslatePages)
                 put("translateTarget", translateTarget)
+                put("translateSource", translateSource)
+                put("secureSites", secureSites)
                 put("bookmarkBarVisible", bookmarkBarVisible)
                 put("backupFolderUri", backupFolderUri)
                 put("backupFolderLabel", backupFolderLabel)

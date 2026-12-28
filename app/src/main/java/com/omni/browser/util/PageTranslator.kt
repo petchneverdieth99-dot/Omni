@@ -75,6 +75,7 @@ object PageTranslator {
         val source: String?,
         val target: String,
         val targetTag: String,
+        val sourceTag: String,
         val offlinePacks: Boolean,
         val online: Boolean
     )
@@ -91,7 +92,9 @@ object PageTranslator {
         val target: String,
         val onFinished: (Int, Boolean) -> Unit,
         /** 25.0: the network was up when the run started; Google is asked first while it is. */
-        val online: Boolean
+        val online: Boolean,
+        /** 25.0: the page language the reader chose; blank = detect it. */
+        val sourceTag: String
     ) {
         var sid = ""
         var total = 0
@@ -121,13 +124,20 @@ object PageTranslator {
      * translation service did not answer). The page keeps being watched afterwards, so text that
      * appears later is translated too.
      */
-    fun translate(context: Context, view: WebView, target: String, onFinished: (Int, Boolean) -> Unit) {
+    fun translate(
+        context: Context,
+        view: WebView,
+        target: String,
+        /** 25.0: the language the page is in, as the reader chose it; blank = detect it. */
+        source: String = "",
+        onFinished: (Int, Boolean) -> Unit
+    ) {
         if (!runCatching { view.url?.startsWith("http") == true }.getOrDefault(false)) {
             onFinished(0, false)
             return
         }
         lastFailure = ""
-        val run = Run(view, ++runCounter, target, onFinished, Connectivity.online(context))
+        val run = Run(view, ++runCounter, target, onFinished, Connectivity.online(context), source.trim())
         try {
             // a fresh start: any earlier translation of this page goes back to its original first,
             // so a new language (or a second press) translates everything again
@@ -229,13 +239,21 @@ object PageTranslator {
      * declared language as the fallback. The phone translates by itself only when both languages
      * are downloaded; otherwise the online service is used, as before.
      */
-    private fun chooseRoute(lang: String, sample: String, targetTag: String, online: Boolean): Route {
+    private fun chooseRoute(
+        lang: String,
+        sample: String,
+        targetTag: String,
+        sourceTag: String,
+        online: Boolean
+    ): Route {
         val target = OfflineTranslation.codeFor(targetTag) ?: targetTag
-        val source = OfflineTranslation.identify(sample) ?: OfflineTranslation.codeFor(lang)
-        if (source == null) return Route(null, target, targetTag, false, online)
-        if (source == target) return Route(source, target, targetTag, false, online)
+        // 25.0: a language the reader chose is used as it is; otherwise the page's text says what it is
+        val chosen = if (sourceTag.isNotBlank()) (OfflineTranslation.codeFor(sourceTag) ?: sourceTag) else null
+        val source = chosen ?: OfflineTranslation.identify(sample) ?: OfflineTranslation.codeFor(lang)
+        if (source == null) return Route(null, target, targetTag, sourceTag, false, online)
+        if (source == target) return Route(source, target, targetTag, sourceTag, false, online)
         val have = OfflineTranslation.downloaded()
-        return Route(source, target, targetTag, have.contains(source) && have.contains(target), online)
+        return Route(source, target, targetTag, sourceTag, have.contains(source) && have.contains(target), online)
     }
 
     /** Runs on a background thread: translates one round, then applies it on the main thread. */
@@ -245,6 +263,7 @@ object PageTranslator {
             // the longest pieces say the most about the language (menus are short and often English)
             items.sortedByDescending { it.second.length }.take(8).joinToString(" ") { it.second }.take(1200),
             run.target,
+            run.sourceTag,
             run.online
         ).also { run.route = it }
         if (route.source != null && route.source == route.target) {
@@ -394,7 +413,7 @@ object PageTranslator {
     private fun translateBatch(batch: List<Pair<Int, String>>, route: Route): Outcome {
         if (batch.size == 1 || !route.online) return translateEach(batch, route, route.online, Outcome())
         val joined = batch.joinToString("\n") { it.second }
-        val answer = fetchOnline(joined, route.targetTag)
+        val answer = fetchOnline(joined, route.targetTag, route.sourceTag)
         if (answer == null) {
             // Google did not answer for the batch: each piece is tried alone, and the phone is tried
             // for it only when the packs are here
@@ -459,7 +478,7 @@ object PageTranslator {
      */
     private fun request(text: String, route: Route, online: Boolean): String? {
         if (online) {
-            fetchOnline(text, route.targetTag)?.let { return it }
+            fetchOnline(text, route.targetTag, route.sourceTag)?.let { return it }
         }
         val source = route.source
         if (route.offlinePacks && source != null) {
@@ -470,23 +489,29 @@ object PageTranslator {
         return null
     }
 
-    /** 25.0: Google's translate endpoint. A round that gets no answer waits a little longer, then tries again. */
-    private fun fetchOnline(text: String, targetTag: String): String? {
+    /**
+     * 25.0: Google's translate endpoint. A round that gets no answer waits a little longer, then
+     * tries again; the second address is used in the next round.
+     */
+    private fun fetchOnline(text: String, targetTag: String, sourceTag: String): String? {
         for (round in 0 until ONLINE_ROUNDS) {
             val base = HOSTS[round % HOSTS.size]
-            fetch(base, text, targetTag, post = true)?.let { return it }
+            fetch(base, text, targetTag, sourceTag, post = true)?.let { return it }
             if (text.length <= MAX_GET_CHARS) {
-                fetch(base, text, targetTag, post = false)?.let { return it }
+                fetch(base, text, targetTag, sourceTag, post = false)?.let { return it }
             }
             if (round < ONLINE_ROUNDS - 1) Thread.sleep(BACKOFF_MS * (round + 1))
         }
         return null
     }
 
-    private fun fetch(base: String, text: String, targetTag: String, post: Boolean): String? {
+    private fun fetch(base: String, text: String, targetTag: String, sourceTag: String, post: Boolean): String? {
         var connection: HttpURLConnection? = null
         try {
-            val form = "client=gtx&sl=auto&tl=" + URLEncoder.encode(targetTag, "UTF-8") +
+            val sl = if (sourceTag.isBlank()) "auto" else Translator.googleCode(sourceTag)
+            val tl = Translator.googleCode(targetTag)
+            val form = "client=gtx&sl=" + URLEncoder.encode(sl, "UTF-8") +
+                "&tl=" + URLEncoder.encode(tl, "UTF-8") +
                 "&dt=t&q=" + URLEncoder.encode(text, "UTF-8")
             connection = (URL(if (post) base else "$base?$form").openConnection() as HttpURLConnection).apply {
                 connectTimeout = 12_000

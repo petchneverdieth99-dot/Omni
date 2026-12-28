@@ -499,6 +499,7 @@ class MainActivity : BaseActivity() {
             drawerLayout.openDrawer(GravityCompat.START)
         }
         findViewById<TextView>(R.id.btnDrawerRight).setOnClickListener {
+            refreshSecureRow()
             drawerLayout.openDrawer(GravityCompat.END)
         }
         findViewById<TextView>(R.id.btnHome).setOnClickListener {
@@ -704,6 +705,7 @@ class MainActivity : BaseActivity() {
         }
         // 21.0: the DNS choice
         findViewById<TextView>(R.id.btnDns).setOnClickListener { chooseDns() }
+        findViewById<TextView>(R.id.btnSecureSite).setOnClickListener { toggleSecureSite() }
         refreshDnsRow()
         findViewById<TextView>(R.id.btnRightClose).setOnClickListener { drawerLayout.closeDrawers() }
         // 7.6: the scroll jump log — what the page changed just before it moved up.
@@ -823,6 +825,37 @@ class MainActivity : BaseActivity() {
             this,
             if (label == null) "DNS back to the system default" else "DNS set to $label. No VPN is needed"
         )
+    }
+
+    /** 25.0: opens the current site over secure DNS, or takes it back to the phone's own DNS. */
+    private fun toggleSecureSite() {
+        drawerLayout.closeDrawers()
+        val host = Ui.hostOf(activeUrl())
+        if (host.isEmpty()) {
+            Ui.toast(this, "Open a website first")
+            return
+        }
+        if (SecureDns.isSecure()) {
+            Ui.toast(this, "Secure DNS is already on for every site")
+            return
+        }
+        if (SecureDns.isForced(host)) {
+            SecureDns.unforce(host)
+            Ui.toast(this, "$host uses the phone's DNS again")
+        } else {
+            SecureDns.force(host)
+            Ui.toast(this, "$host opens with secure DNS")
+        }
+        currentWebView()?.let { loadInto(it, activeUrl()) }
+    }
+
+    private fun refreshSecureRow() {
+        val host = Ui.hostOf(activeUrl())
+        findViewById<TextView>(R.id.btnSecureSite).text = when {
+            SecureDns.isSecure() -> "Secure DNS: on for every site"
+            host.isNotEmpty() && SecureDns.isForced(host) -> "This site uses secure DNS · tap to turn off"
+            else -> "Open this site with secure DNS"
+        }
     }
 
     private fun refreshDnsRow() {
@@ -2136,7 +2169,7 @@ class MainActivity : BaseActivity() {
             return
         }
         Ui.toast(this, "Translating to " + Translator.labelFor(target) + "…")
-        PageTranslator.translate(this, view, target) { count, offline ->
+        PageTranslator.translate(this, view, target, SettingsRepository.translateSource) { count, offline ->
             if (isFinishing || isDestroyed) return@translate
             val engine = if (offline) "on this phone" else "Google Translate"
             when {
@@ -2721,12 +2754,27 @@ class MainActivity : BaseActivity() {
      */
     private fun showErrorPage(view: WebView, failing: String, code: Int, description: String) {
         val host = escapeHtml(Ui.hostOf(failing).ifBlank { failing })
+        // 25.0: whether the site was already tried over secure DNS (the reasons say so)
+        val overSecure = SecureDns.usesSecureDns(Ui.hostOf(failing))
         val reason = when (code) {
             WebViewClient.ERROR_HOST_LOOKUP ->
-                "The address could not be found. Check the spelling, or the network and DNS setting."
+                if (overSecure) {
+                    "Secure DNS could not find this address either. Check the spelling. The network may be blocking the site."
+                } else {
+                    "The address could not be found. Check the spelling, or the network and DNS setting."
+                }
             WebViewClient.ERROR_CONNECT ->
-                "The site refused the connection, or the phone could not reach it."
-            WebViewClient.ERROR_TIMEOUT -> "The site took too long to answer. Try again."
+                if (overSecure) {
+                    "The site refused the connection, even over secure DNS. It may be down, or blocked by the network."
+                } else {
+                    "The site refused the connection, or the phone could not reach it."
+                }
+            WebViewClient.ERROR_TIMEOUT ->
+                if (overSecure) {
+                    "The site did not answer, even over secure DNS. Try again later."
+                } else {
+                    "The site took too long to answer. Try again."
+                }
             WebViewClient.ERROR_IO -> "The connection dropped while the page was loading."
             WebViewClient.ERROR_FAILED_SSL_HANDSHAKE ->
                 "A secure connection could not be made to this site."
@@ -2738,6 +2786,13 @@ class MainActivity : BaseActivity() {
             else -> "The page could not be loaded." + if (description.isNotBlank()) " (" + escapeHtml(description) + ")" else ""
         }
         val link = escapeHtml(failing)
+        // 25.0: the other way in when the phone's DNS is the problem
+        val secureButton = if (overSecure) {
+            ""
+        } else {
+            "<a class=\"btn\" style=\"margin-left:8px;background:#5f6368\" href=\"omni://secure-dns?u=" +
+                java.net.URLEncoder.encode(failing, "UTF-8") + "\">Open with secure DNS</a>"
+        }
         val html = """<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
@@ -2751,7 +2806,7 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
 <h1>This page can't be opened</h1>
 <p class="host">$host</p>
 <p>$reason</p>
-<a class="btn" href="$link">Try again</a>
+<a class="btn" href="$link">Try again</a>$secureButton
 </body></html>"""
         try {
             view.loadDataWithBaseURL(failing, html, "text/html", "utf-8", failing)
@@ -2777,6 +2832,17 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
 
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val target = request.url.toString()
+
+            // 25.0: the "Open with secure DNS" button of the error page
+            if (target.startsWith("omni://secure-dns")) {
+                val wanted = android.net.Uri.parse(target).getQueryParameter("u").orEmpty()
+                if (wanted.startsWith("http")) {
+                    SecureDns.force(Ui.hostOf(wanted))
+                    Ui.toast(this@MainActivity, "Opening with secure DNS…")
+                    loadInto(view, wanted)
+                }
+                return true
+            }
 
             // 7.0: "an ad trashed my tab". Three separate guards, in order of how
             // certain they are:
@@ -2850,7 +2916,7 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
         /** 24.0: a page or file fetched over the chosen DNS; any failure leaves it to the WebView. */
         private fun secureFetch(view: WebView, request: WebResourceRequest): WebResourceResponse? {
             return try {
-                SecureDns.intercept(request, view.settings.userAgentString)
+                SecureDns.intercept(request, view.settings.userAgentString, view.url)
             } catch (t: Throwable) {
                 null
             }
@@ -3038,6 +3104,17 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
             // a page the reader stopped on purpose is not an error
             val text = error.description?.toString().orEmpty()
             if (text.contains("ERR_ABORTED")) return
+            // 25.0: the phone's own DNS could not reach the site: once, the site is opened over secure DNS
+            val host = Ui.hostOf(failing)
+            val dnsTrouble = error.errorCode == WebViewClient.ERROR_HOST_LOOKUP ||
+                error.errorCode == WebViewClient.ERROR_CONNECT ||
+                error.errorCode == WebViewClient.ERROR_TIMEOUT
+            if (dnsTrouble && host.isNotEmpty() && !SecureDns.usesSecureDns(host)) {
+                SecureDns.force(host, remember = false)
+                Ui.toast(this@MainActivity, "Opening $host with secure DNS…")
+                loadInto(view, failing)
+                return
+            }
             showErrorPage(view, failing, error.errorCode, text)
         }
 
@@ -3312,7 +3389,7 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
         if (lastAutoTranslation == key) return
         lastAutoTranslation = key
         try {
-            PageTranslator.translate(this, view, SettingsRepository.translateTarget) { count, _ ->
+            PageTranslator.translate(this, view, SettingsRepository.translateTarget, SettingsRepository.translateSource) { count, _ ->
                 if (count > 0) Ui.toast(this, "Auto-translated to " + Translator.labelFor(SettingsRepository.translateTarget))
             }
         } catch (t: Throwable) {

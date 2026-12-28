@@ -35,6 +35,7 @@ import com.omni.browser.data.Store
 import com.omni.browser.util.Avatars
 import com.omni.browser.util.QrUtil
 import com.omni.browser.util.ThemeManager
+import com.omni.browser.util.OfflineTranslation
 import com.omni.browser.util.Translator
 import com.omni.browser.util.Ui
 import org.json.JSONArray
@@ -896,6 +897,29 @@ object Panels {
 
     // --------------------------------------------------------- translate
 
+    /**
+     * 25.0: one list of languages for both slots. With [auto] the first entry is "Auto detect"
+     * (the empty code); [onPick] gets the code the reader chose.
+     */
+    private fun pickLanguage(
+        activity: Activity,
+        title: String,
+        auto: Boolean,
+        current: String,
+        onPick: (String) -> Unit
+    ) {
+        val options = (if (auto) listOf("" to "Auto detect") else emptyList()) + OfflineTranslation.languages()
+        val checked = options.indexOfFirst { it.first == current }.coerceAtLeast(0)
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(title)
+            .setSingleChoiceItems(options.map { it.second }.toTypedArray(), checked) { dialog, which ->
+                dialog.dismiss()
+                onPick(options[which].first)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     fun translate(
         activity: Activity,
         pageUrl: String?,
@@ -904,31 +928,60 @@ object Panels {
         onShowOriginal: (() -> Unit)? = null
     ) {
         var target = SettingsRepository.translateTarget
+        var source = SettingsRepository.translateSource
         var render: () -> Unit = {}
-        val sheet = createSheet(activity, "Translate", "Target language · " + Translator.labelFor(target))
+        val sheet = createSheet(activity, "Translate", "Pick the page language and the language to translate into")
         render = {
             sheet.content.removeAllViews()
-            sheet.content.addView(section(activity, "Language"))
+            sheet.content.addView(section(activity, "Languages"))
             sheet.content.addView(
                 item(
                     activity,
-                    Translator.labelFor(target),
-                    "Tap to change the target language",
+                    "From · " + Translator.sourceLabel(source),
+                    "Auto detect finds the language of the page",
                     onClick = {
-                        val codes = Translator.LANGUAGES.map { it.first }.toTypedArray()
-                        val names = Translator.LANGUAGES.map { it.second }.toTypedArray()
-                        MaterialAlertDialogBuilder(activity)
-                            .setTitle("Translate into")
-                            .setItems(names) { _, which ->
-                                target = codes[which]
-                                SettingsRepository.translateTarget = target
-                                SettingsRepository.save()
-                                render()
-                            }
-                            .show()
+                        pickLanguage(activity, "Translate from", true, source) { picked ->
+                            source = picked
+                            SettingsRepository.translateSource = picked
+                            SettingsRepository.save()
+                            render()
+                        }
                     }
                 )
             )
+            sheet.content.addView(
+                item(
+                    activity,
+                    "Into · " + Translator.labelFor(target),
+                    "Tap to change the language to translate into",
+                    onClick = {
+                        pickLanguage(activity, "Translate into", false, target) { picked ->
+                            target = picked
+                            SettingsRepository.translateTarget = picked
+                            SettingsRepository.save()
+                            render()
+                        }
+                    }
+                )
+            )
+            if (source.isNotBlank()) {
+                sheet.content.addView(
+                    item(
+                        activity,
+                        "Swap languages",
+                        "Translate the other way round",
+                        onClick = {
+                            val oldSource = source
+                            source = target
+                            target = oldSource
+                            SettingsRepository.translateSource = source
+                            SettingsRepository.translateTarget = target
+                            SettingsRepository.save()
+                            render()
+                        }
+                    )
+                )
+            }
 
             sheet.content.addView(section(activity, "Page"))
             sheet.content.addView(
@@ -1012,7 +1065,7 @@ object Panels {
                         Ui.input(activity, "Text to translate", "", "Type or paste") { value ->
                             if (value.isNotBlank()) {
                                 sheet.dialog.dismiss()
-                                onOpenUrl(Translator.textUrl(value, target))
+                                onOpenUrl(Translator.textUrl(value, target, source))
                             }
                         }
                     }

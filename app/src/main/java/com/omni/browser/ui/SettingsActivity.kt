@@ -257,6 +257,17 @@ class SettingsActivity : BaseActivity() {
                 }
                 .show()
         })
+        content.addView(row("Translate from", Translator.sourceLabel(SettingsRepository.translateSource)) {
+            val languages = listOf("" to "Auto detect") + OfflineTranslation.languages()
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Translate from")
+                .setItems(languages.map { it.second }.toTypedArray()) { _, which ->
+                    SettingsRepository.translateSource = languages[which].first
+                    SettingsRepository.save()
+                    rebuild()
+                }
+                .show()
+        })
         content.addView(row(
             "Offline languages",
             "Download languages to translate pages without internet"

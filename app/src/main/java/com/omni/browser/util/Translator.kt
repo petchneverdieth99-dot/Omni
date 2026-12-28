@@ -65,9 +65,24 @@ object Translator {
         return "https://translate.google.com/translate?sl=auto&tl=$target&u=$encoded"
     }
 
-    fun textUrl(text: String, target: String): String {
+    /**
+     * 25.0: the code Google's endpoints take for one of the on-device codes (the Chinese variants
+     * are written differently).
+     */
+    fun googleCode(code: String): String = when (code) {
+        "zh-Hant", "zh-TW", "zh-HK" -> "zh-TW"
+        "zh", "zh-Hans", "zh-CN" -> "zh-CN"
+        "fil" -> "tl"
+        else -> code
+    }
+
+    /** 25.0: the name shown for the source language: "Auto detect" when it is left to the page. */
+    fun sourceLabel(code: String): String = if (code.isBlank()) "Auto detect" else labelFor(code)
+
+    fun textUrl(text: String, target: String, source: String = ""): String {
         val encoded = URLEncoder.encode(text, "UTF-8")
-        return "https://translate.google.com/?sl=auto&tl=$target&text=$encoded&op=translate"
+        val from = if (source.isBlank()) "auto" else googleCode(source)
+        return "https://translate.google.com/?sl=$from&tl=${googleCode(target)}&text=$encoded&op=translate"
     }
 
     /** Lens reads the text inside an image; the result opens in the browser. */
