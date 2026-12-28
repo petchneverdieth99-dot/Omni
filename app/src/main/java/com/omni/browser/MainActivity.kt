@@ -57,7 +57,6 @@ import com.omni.browser.browser.CapitalizeScript
 import com.omni.browser.browser.LongPressScript
 import com.omni.browser.browser.SearchSuggest
 import com.omni.browser.browser.SiteIdentity
-import com.omni.browser.browser.AdRules
 import com.omni.browser.browser.Blocker
 import com.omni.browser.browser.DnsProviders
 import com.omni.browser.browser.SecureDns
@@ -171,6 +170,10 @@ class MainActivity : BaseActivity() {
      * were reading).
      */
     private val popupPending = HashSet<String>()
+    // 27.0: the address each tab shows, kept for the network thread (WebView methods are UI only)
+    private val openPageUrl = java.util.concurrent.ConcurrentHashMap<String, String>()
+    // 27.0: popups the reader opened with a tap: they are not judged by the ad-address heuristics
+    private val userPopups = HashSet<String>()
     private var preview: LivePreviewSheet? = null
     private var wordLookup: com.omni.browser.ui.WordLookupSheet? = null
     private lateinit var btnTranslate: TextView
@@ -1419,6 +1422,12 @@ class MainActivity : BaseActivity() {
     private fun paintProgress(tabId: String) {
         val active = tabId == TabsRepository.activeTabId
         val percent = tabProgress[tabId] ?: 100
+        // 27.0: a tab whose WebView has stopped (finished, replaced, or failed) cannot keep its bar
+        val stillLoading = webViews[tabId]?.let { v -> runCatching { v.progress < 100 }.getOrDefault(false) } ?: false
+        if (!stillLoading && tabLoading.contains(tabId)) {
+            tabLoading.remove(tabId)
+            tabProgress.remove(tabId)
+        }
         val loading = active && tabLoading.contains(tabId)
         isLoading = loading
         try {
@@ -2627,7 +2636,8 @@ class MainActivity : BaseActivity() {
             cacheMode = WebSettings.LOAD_DEFAULT
             textZoom = 100
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                safeBrowsingEnabled = true
+                // 27.0: no built-in "deceptive site" wall: any site the reader opens loads
+                safeBrowsingEnabled = false
             }
             userAgentString = if (desktopFor(tab.url)) DESKTOP_UA else CHROME_UA
             setGeolocationEnabled(false)
@@ -2731,13 +2741,24 @@ class MainActivity : BaseActivity() {
      */
     private fun isAdNavigation(view: WebView, target: String, isRedirect: Boolean): Boolean {
         if (!target.startsWith("http")) return false
-        if (Blocker.isHardAdHost(target)) {
-            return !(lastTouchWasAnchor && Blocker.allowsTap(target))
-        }
-        if (!Blocker.isAdDestination(target)) return false
+        if (!Blocker.isHardAdHost(target)) return false
+        return refusesPageNavigation(view, target, isRedirect)
+    }
+
+    /** 27.0: the page a tab shows, read without touching the WebView (the network thread asks too). */
+    private fun pageUrlOf(view: WebView): String? = (view.tag as? String)?.let { openPageUrl[it] }
+
+    /**
+     * 27.0: a navigation a page started by itself (a redirect, or a script with no link tapped behind it)
+     * to an ad network is refused. An address the reader typed, and a link the reader tapped, load.
+     * A tap that is not on a link cannot send the reader to an ad network: that is how overlays hijack taps.
+     */
+    private fun refusesPageNavigation(view: WebView, target: String, isRedirect: Boolean): Boolean {
         if (isUserAsked(view, target)) return false
-        val tapped = !isRedirect && System.currentTimeMillis() - lastTouchAt <= 1500
-        return !tapped
+        if (lastTouchWasAnchor && lastTouchAt > 0L && System.currentTimeMillis() - lastTouchAt <= 1500) return false
+        // with no page open, a navigation from the start page or the address bar is the reader's own
+        val pageOpen = (view.tag as? String)?.let { openPageUrl[it] }?.startsWith("http") == true
+        return pageOpen || isRedirect
     }
 
     private fun loadInto(view: WebView, url: String) {
@@ -2861,10 +2882,6 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
                 blockAdNavigation(view, target)
                 return true
             }
-            if (isClickHijack(view, target, request.isRedirect)) {
-                Ui.toast(this@MainActivity, "Blocked a forced redirect to " + Ui.hostOf(target))
-                return true
-            }
             // 9.0: a new window that goes to another page of the same site ("next page",
             // "My library") is that page in the tab the reader is on, not a new tab.
             if (request.isForMainFrame && isSameSitePopup(view, target)) return true
@@ -2888,11 +2905,11 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
             request: WebResourceRequest
         ): WebResourceResponse? {
             if (request.isForMainFrame) {
-                // 21.0: a main-frame load of a known ad network is never shown; a pop-up that gets
-                // here is closed by the rescue in onPageStarted, the same as any other ad pop-up
+                // 27.0: a page that sends the reader to an ad network by itself is never shown. An
+                // address the reader typed, a link the reader tapped, and any other site always load.
                 val target = request.url.toString()
                 if (SettingsRepository.adBlockEnabled && target.startsWith("http") &&
-                    (Blocker.isKnownAdHost(target) || AdRules.hasAdUrlFragment(target))
+                    Blocker.isHardAdHost(target) && refusesPageNavigation(view, target, request.isRedirect)
                 ) {
                     return WebResourceResponse("text/html", "utf-8", ByteArrayInputStream(ByteArray(0)))
                 }
@@ -2904,7 +2921,7 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
                 MediaSniffer.record(id, request.url.toString(), request.requestHeaders?.get("Accept"))
             }
             return try {
-                if (Blocker.isAdRequest(request.url.toString(), view.url)) {
+                if (Blocker.isAdRequest(request.url.toString(), pageUrlOf(view))) {
                     WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
                 } else {
                     secureFetch(view, request)
@@ -2917,7 +2934,7 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
         /** 24.0: a page or file fetched over the chosen DNS; any failure leaves it to the WebView. */
         private fun secureFetch(view: WebView, request: WebResourceRequest): WebResourceResponse? {
             return try {
-                SecureDns.intercept(request, view.settings.userAgentString, view.url)
+                SecureDns.intercept(request, view.settings.userAgentString, pageUrlOf(view))
             } catch (t: Throwable) {
                 null
             }
@@ -2927,6 +2944,7 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
             super.onPageStarted(view, url, favicon)
             // 7.10: a new page is never locked
             (view.tag as? String)?.let { lockedTabs.remove(it) }
+            (view.tag as? String)?.let { openPageUrl[it] = url }
             // 14.0: a new page is not frozen, whatever the last one was
             (view as? PinchWebView)?.resetForNewPage()
             // 12.0: the video list belongs to this page only
@@ -2943,9 +2961,11 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
             // meta refresh, which never reach shouldOverrideUrlLoading. If the tab
             // is now sitting on an ad destination, put the last good page back.
             val rescueId = view.tag as? String
-            if (rescueId != null && url.startsWith("http") && Blocker.isAdDestination(url) &&
-                (popupPending.contains(rescueId) || popupOwner.containsKey(rescueId))
+            if (rescueId != null && url.startsWith("http") &&
+                (popupPending.contains(rescueId) || popupOwner.containsKey(rescueId)) &&
+                (Blocker.isHardAdHost(url) || (Blocker.isAdDestination(url) && !userPopups.contains(rescueId)))
             ) {
+                userPopups.remove(rescueId)
                 // an ad popup that slipped through: it never becomes a visible tab
                 popupPending.remove(rescueId)
                 popupOwner.remove(rescueId)
@@ -3011,6 +3031,8 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
             // 14.0: the page's opening scale; a pinch above it counts as zoomed in
             (view as? PinchWebView)?.markBaseScale()
             val tabId = view.tag as? String ?: return
+            // 27.0: a finished page is no longer loading, so the progress line cannot stay on screen
+            setTabLoading(tabId, 100)
             val clean = normalizeUrl(url)
             // 6.0: the blank page used by "go home" belongs to the start page
             if (clean == BLANK_PAGE) {
@@ -3027,7 +3049,7 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
                 return
             }
             TabsRepository.updateTab(tabId, url = clean)
-            if (!Blocker.isAdDestination(clean)) lastSafeUrl[tabId] = clean
+            if (!Blocker.isHardAdHost(clean)) lastSafeUrl[tabId] = clean
             applyZoom(view, clean)
             injectForPage(view, clean, "end")
             // 7.10 / 12.0: the reader's place comes back after a reload or an app restart of
@@ -3100,6 +3122,7 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
             error: WebResourceError
         ) {
             if (!request.isForMainFrame) return
+            (view.tag as? String)?.let { setTabLoading(it, 100) }
             val failing = request.url.toString()
             if (!failing.startsWith("http")) return
             // a page the reader stopped on purpose is not an error
@@ -3250,6 +3273,7 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
                 TabsRepository.ensureDefaultGroup().id
             }
             val tab = TabsRepository.insertTab(group, ownerTabId ?: "", "about:blank", "New tab")
+            if (isUserGesture) userPopups.add(tab.id)
             val popupView = createTabWebView(tab, loadNow = false)
             webViews[tab.id] = popupView
             webContainer.addView(popupView)
@@ -3268,13 +3292,14 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
             ChangeBus.tabsChanged()
             tabStrip.refresh()
             mainHandler.postDelayed({
+                val userTap = userPopups.remove(tab.id)
                 if (!popupPending.remove(tab.id)) return@postDelayed
                 // a popup that wrote its own document (a payment window, an OAuth
                 // box) still counts as content; only an empty one is closed again
                 val popupNow = webViews[tab.id]
                 val landed = popupNow?.url.orEmpty()
                 if (popupNow != null && landed.startsWith("http") &&
-                    !Blocker.isAdDestination(landed)
+                    !Blocker.isHardAdHost(landed) && (userTap || !Blocker.isAdDestination(landed))
                 ) {
                     TabsRepository.selectTab(tab.id)
                     showTab(tab.id)
@@ -4196,37 +4221,6 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
         // the active tab must stay on top after the pinned ones were restored
         applyLayerOrder(TabsRepository.activeTabId)
     }
-
-    private fun isClickHijack(view: WebView, target: String, isRedirect: Boolean): Boolean {
-        if (!SettingsRepository.blockHijackRedirects) return false
-        if (!target.startsWith("http")) return false
-        if (isRedirect) return false
-        val currentHost = Ui.hostOf(view.url ?: activeUrl())
-        val targetHost = Ui.hostOf(target)
-        if (currentHost.isBlank() || targetHost.isBlank()) return false
-        if (currentHost == targetHost) return false
-        if (targetHost.endsWith("." + currentHost) || currentHost.endsWith("." + targetHost)) return false
-        if (HistoryRepository.knowsHost(targetHost)) return false
-        if (TRUSTED_REDIRECTS.any { targetHost == it || targetHost.endsWith("." + it) }) return false
-        val sinceTouch = System.currentTimeMillis() - lastTouchAt
-        // no tap for a while = an automatic redirect
-        if (sinceTouch > 1200) return true
-        // a tap that did not land on a link cannot be the reason for the jump
-        return !lastTouchWasAnchor
-    }
-
-    /**
-     * Sign-in and payment hops a page is allowed to start without a tap. Blocking
-     * one of these would look like a broken login, which is worse than an ad.
-     */
-    private val TRUSTED_REDIRECTS = listOf(
-        "accounts.google.com", "accounts.youtube.com", "myaccount.google.com",
-        "login.microsoftonline.com", "login.live.com", "appleid.apple.com",
-        "facebook.com", "twitter.com", "x.com", "discord.com", "steampowered.com",
-        "paypal.com", "stripe.com", "checkout.stripe.com", "line.me", "access.line.me"
-    )
-
-
 
     private fun handleLongPress(view: WebView): Boolean {
         // 9.0: one path builds the menu. A long press on a link, a picture or a video asks

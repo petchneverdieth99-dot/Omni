@@ -227,14 +227,6 @@ class SettingsActivity : BaseActivity() {
             SettingsRepository.save()
         })
         content.addView(switchRow(
-            "Block forced redirects",
-            "Stops a page from jumping to another site when you did not tap a link",
-            SettingsRepository.blockHijackRedirects
-        ) { checked ->
-            SettingsRepository.blockHijackRedirects = checked
-            SettingsRepository.save()
-        })
-        content.addView(switchRow(
             "Block popups",
             "Popups only open when they come from a real tap",
             SettingsRepository.blockPopups
