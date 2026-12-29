@@ -58,6 +58,7 @@ import com.omni.browser.browser.LongPressScript
 import com.omni.browser.browser.SearchSuggest
 import com.omni.browser.browser.SiteIdentity
 import com.omni.browser.browser.Blocker
+import com.omni.browser.data.BlockLevel
 import com.omni.browser.browser.DnsProviders
 import com.omni.browser.browser.SecureDns
 import com.omni.browser.browser.ScrollDiagnostics
@@ -178,6 +179,7 @@ class MainActivity : BaseActivity() {
     private var preview: LivePreviewSheet? = null
     private var wordLookup: com.omni.browser.ui.WordLookupSheet? = null
     private lateinit var btnTranslate: TextView
+    private lateinit var btnShield: TextView
     private lateinit var btnBack: TextView
     private lateinit var btnForward: TextView
     private lateinit var btnReload: TextView
@@ -432,6 +434,8 @@ class MainActivity : BaseActivity() {
         btnTabs = findViewById(R.id.btnTabs)
         btnZoom = findViewById(R.id.btnZoom)
         btnTranslate = findViewById(R.id.btnTranslate)
+        btnShield = findViewById(R.id.btnShield)
+        btnShield.setOnClickListener { openBlockLevel() }
         btnBack = findViewById(R.id.btnBack)
         btnForward = findViewById(R.id.btnForward)
         btnReload = findViewById(R.id.btnReload)
@@ -872,6 +876,7 @@ class MainActivity : BaseActivity() {
     }
 
     private fun updateChrome() {
+        paintShield()
         try {
             applyChrome()
         } catch (t: Throwable) {
@@ -1808,13 +1813,19 @@ class MainActivity : BaseActivity() {
      * 15.0: the ad overlay guard runs before any page script, so a pop-up that loads from an ad
      * network is removed as soon as it appears, without a tap on its X.
      */
+    /** 30.3: wraps a document-start script so it runs only when the site's blocking is not Off. */
+    private fun siteGated(script: String): String =
+        "try{if(localStorage.getItem('omni_block')!=='off'){\n" + script + "\n}}catch(e){}"
+
     private fun injectAdGuard(view: WebView) {
         try {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-                WebViewCompat.addDocumentStartJavaScript(view, AdOverlayGuard.SCRIPT, setOf("*"))
+                // 30.3: each document-start script first checks the site's flag and does nothing when
+                // the reader turned blocking off for that site
+                WebViewCompat.addDocumentStartJavaScript(view, siteGated(AdOverlayGuard.SCRIPT), setOf("*"))
                 // 19.0: skips the video ads (skip buttons, fast-forward of ad video)
                 if (SettingsRepository.adBlockEnabled) {
-                    WebViewCompat.addDocumentStartJavaScript(view, VideoAdSkipper.SCRIPT, setOf("*"))
+                    WebViewCompat.addDocumentStartJavaScript(view, siteGated(VideoAdSkipper.SCRIPT), setOf("*"))
                 }
             }
         } catch (t: Throwable) {
@@ -2947,7 +2958,7 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
                 MediaSniffer.record(id, request.url.toString(), request.requestHeaders?.get("Accept"))
             }
             return try {
-                if (Blocker.isAdRequest(request.url.toString(), pageUrlOf(view))) {
+                if (Blocker.isAdRequest(request.url.toString(), pageUrlOf(view), blockLevelOf(pageUrlOf(view)))) {
                     WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
                 } else {
                     secureFetch(view, request)
@@ -3485,7 +3496,7 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
             if (SettingsRepository.capitalizeWords) {
                 view.evaluateJavascript(CapitalizeScript.enable(), null)
             }
-            if (SettingsRepository.adBlockEnabled) {
+            if (blockLevelOf(url).atLeast(BlockLevel.STRONG)) {
                 view.evaluateJavascript(AdGuardScript.SCRIPT, null)
             }
         }
@@ -3501,8 +3512,48 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
         }
     }
 
+    /** 30.3: the ad-blocking level that applies to the page at [pageUrl]. */
+    private fun blockLevelOf(pageUrl: String?): BlockLevel {
+        if (!SettingsRepository.adBlockEnabled) return BlockLevel.OFF
+        val host = Ui.hostOf(pageUrl.orEmpty())
+        if (host.isBlank()) return BlockLevel.DEFAULT
+        return SettingsRepository.blockLevelFor(SiteIdentity.siteOf(host))
+    }
+
+    /** 30.3: the shield in the address bar: shows the level of the site on screen. */
+    private fun paintShield() {
+        if (!::btnShield.isInitialized) return
+        val level = blockLevelOf(TabsRepository.activeTab()?.url)
+        btnShield.alpha = if (level == BlockLevel.OFF) 0.4f else 1f
+        btnShield.setTextColor(if (level == BlockLevel.OFF) ThemeManager.muted() else ThemeManager.accentColor())
+        btnShield.contentDescription = "Ad blocking: ${level.label}"
+    }
+
+    /** 30.3: the level sheet for the site on screen. A change applies when the page loads again. */
+    private fun openBlockLevel() {
+        val url = TabsRepository.activeTab()?.url.orEmpty()
+        val site = SiteIdentity.siteOf(Ui.hostOf(url))
+        if (site.isBlank() || !url.startsWith("http")) {
+            Ui.toast(this, "Open a site first")
+            return
+        }
+        Panels.blockLevel(this, site, SettingsRepository.blockLevelFor(site)) { level ->
+            SettingsRepository.setBlockLevel(site, level)
+            // the page's own scripts read this flag before they run, so it is kept on the site
+            currentWebView()?.evaluateJavascript(
+                "try{if(${if (level == BlockLevel.OFF) "true" else "false"}){" +
+                    "localStorage.setItem('omni_block','off')}else{localStorage.removeItem('omni_block')}}catch(e){}",
+                null
+            )
+            paintShield()
+            currentWebView()?.reload()
+            Ui.toast(this, "$site: ${level.label}")
+        }
+    }
+
     private fun applyBlockerCss(view: WebView, url: String) {
         try {
+            if (!blockLevelOf(url).atLeast(BlockLevel.STRONG)) return
             val css = Blocker.cosmeticCss(Ui.hostOf(url))
             if (css.isEmpty()) return
             view.evaluateJavascript(cosmeticScript(css), null)

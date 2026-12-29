@@ -403,6 +403,45 @@ object Panels {
         sheet.dialog.show()
     }
 
+    // ------------------------------------------------------------ ad blocking
+
+    /** 30.3: the four ad-blocking levels for one site. */
+    fun blockLevel(
+        activity: Activity,
+        site: String,
+        current: com.omni.browser.data.BlockLevel,
+        onPick: (com.omni.browser.data.BlockLevel) -> Unit
+    ) {
+        val sheet = createSheet(
+            activity,
+            "Ad blocking",
+            "Only for $site. Other sites stay on Light."
+        )
+        com.omni.browser.data.BlockLevel.values().forEach { level ->
+            sheet.content.addView(
+                item(
+                    activity,
+                    level.label + if (level == com.omni.browser.data.BlockLevel.LIGHT) " (default)" else "",
+                    level.blurb,
+                    trailing = if (level == current) "On" else null,
+                    onClick = {
+                        sheet.dialog.dismiss()
+                        onPick(level)
+                    }
+                )
+            )
+        }
+        sheet.content.addView(
+            Ui.label(
+                activity,
+                "If a page misbehaves, choose Off for this site. The page reloads with the new level.",
+                11f,
+                mutedColor()
+            ).apply { setPadding(dp(activity, 4), dp(activity, 8), dp(activity, 4), dp(activity, 8)) }
+        )
+        sheet.dialog.show()
+    }
+
     // --------------------------------------------------------------- history
 
     fun history(activity: Activity, onOpen: (String) -> Unit) {

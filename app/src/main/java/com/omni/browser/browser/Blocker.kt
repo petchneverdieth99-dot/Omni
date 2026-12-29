@@ -1,5 +1,7 @@
 package com.omni.browser.browser
 
+import com.omni.browser.data.BlockLevel
+
 import android.content.Context
 import com.omni.browser.data.Store
 import org.json.JSONArray
@@ -226,17 +228,41 @@ object Blocker {
     }
 
     /**
-     * 15.0: a sub-resource the reader should never load: a host on an imported filter list, or a
-     * known ad or pop-under network. Only applies while ad blocking is on.
+     * 30.3: sign-in, payment, captcha and bot-check hosts. They are never blocked at any level,
+     * so a site that needs them keeps working.
      */
-    fun isAdRequest(url: String, pageUrl: String? = null): Boolean {
-        if (!enabled) return false
-        if (isBlocked(url)) return true
-        if (AdRules.isKnownAdHost(url) || AdRules.hasAdUrlFragment(url)) return true
-        // 22.0: a site's own host (its API, its player, its images) is never refused for
-        // starting with a word ad servers use. The prefix rule only judges other sites.
+    private val safeHosts = listOf(
+        "recaptcha.net", "gstatic.com", "googleapis.com", "hcaptcha.com", "challenges.cloudflare.com",
+        "accounts.google.com", "accounts.youtube.com", "myaccount.google.com",
+        "login.microsoftonline.com", "login.live.com", "appleid.apple.com",
+        "js.stripe.com", "checkout.stripe.com", "paypal.com", "paypalobjects.com",
+        "line.me", "access.line.me", "discord.com", "steampowered.com"
+    )
+
+    fun isSafeHost(url: String): Boolean {
+        val host = hostOf(url) ?: return false
+        return safeHosts.any { host == it || host.endsWith(".$it") }
+    }
+
+    /**
+     * 15.0 / 30.3: a sub-resource the reader should never load at this [level]. Nothing is blocked
+     * when the level is Off or when the blocker is switched off. The page's own site and the
+     * sign-in and captcha hosts are never blocked.
+     *
+     *  - Light: known ad networks, ad-tag addresses, and trackers.
+     *  - Strong: also filter-list domains and ad-like subdomains.
+     *  - Aggressive: also junk domains (throw-away TLDs, bare IPs) and pop-click tags.
+     */
+    fun isAdRequest(url: String, pageUrl: String? = null, level: BlockLevel = BlockLevel.LIGHT): Boolean {
+        if (!enabled || level == BlockLevel.OFF) return false
         if (pageUrl != null && pageUrl.startsWith("http") && SiteIdentity.sameSite(pageUrl, url)) return false
-        return AdRules.isAdSubdomain(url)
+        if (isSafeHost(url)) return false
+        if (AdRules.isKnownAdHost(url) || AdRules.hasAdUrlFragment(url)) return true
+        if (AdRules.isTrackerUrl(url)) return true
+        if (level == BlockLevel.LIGHT) return false
+        if (isBlocked(url) || AdRules.isAdSubdomain(url)) return true
+        if (level == BlockLevel.STRONG) return false
+        return AdRules.isJunkHost(url) || AdRules.isPopClick(url)
     }
 
     /**

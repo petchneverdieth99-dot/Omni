@@ -36,6 +36,9 @@ object SettingsRepository {
     var autoTranslatePages: Boolean = false
     var translateTarget: String = "th"
     var translateSource: String = ""      // 25.0: the page language; blank = detect it
+    /** 30.3: the ad-blocking level of each site the reader changed (site -> level). Others are Light. */
+    private val siteBlockLevelMap = java.util.concurrent.ConcurrentHashMap<String, BlockLevel>()
+
     var secureSites: String = ""          // 25.0: sites opened over secure DNS, comma separated
     var selectionTranslate: Boolean = true // 26.0: select text on a page to see its translation in a card
     var bookmarkBarVisible: Boolean = false
@@ -90,6 +93,14 @@ object SettingsRepository {
             translateTarget = o.optString("translateTarget", translateTarget)
             translateSource = o.optString("translateSource", translateSource)
             secureSites = o.optString("secureSites", secureSites)
+            siteBlockLevelMap.clear()
+            o.optJSONObject("siteBlockLevels")?.let { levels ->
+                val keys = levels.keys()
+                while (keys.hasNext()) {
+                    val site = keys.next()
+                    siteBlockLevelMap[site] = BlockLevel.parse(levels.optString(site))
+                }
+            }
             selectionTranslate = o.optBoolean("selectionTranslate", selectionTranslate)
             bookmarkBarVisible = o.optBoolean("bookmarkBarVisible", bookmarkBarVisible)
             backupFolderUri = o.optString("backupFolderUri", backupFolderUri)
@@ -120,9 +131,23 @@ object SettingsRepository {
         load()
     }
 
+    /** 30.3: the level for [site]; a site that was never changed is Light. */
+    fun blockLevelFor(site: String): BlockLevel =
+        if (site.isBlank()) BlockLevel.DEFAULT else siteBlockLevelMap[site] ?: BlockLevel.DEFAULT
+
+    /** 30.3: sets the level for one site. Light is the default, so it is simply not stored. */
+    fun setBlockLevel(site: String, level: BlockLevel) {
+        if (site.isBlank()) return
+        if (level == BlockLevel.DEFAULT) siteBlockLevelMap.remove(site) else siteBlockLevelMap[site] = level
+        save()
+    }
+
     fun save() {
         synchronized(lock) {
+            val levelsJson = JSONObject()
+            for ((site, level) in siteBlockLevelMap) levelsJson.put(site, level.name)
             val o = JSONObject().apply {
+                put("siteBlockLevels", levelsJson)
                 put("searchEngineId", searchEngineId)
                 put("homepage", homepage)
                 put("adBlockEnabled", adBlockEnabled)
