@@ -2927,6 +2927,16 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
             request: WebResourceRequest
         ): WebResourceResponse? {
             if (request.isForMainFrame) {
+                // 30.2: every main-frame request is a visit, redirect hops included. The request
+                // comes in on the network thread, so the record is made on the UI thread, where
+                // the popup and tab state live.
+                val visitTab = view.tag as? String
+                val visitUrl = request.url.toString()
+                if (visitTab != null && visitUrl.startsWith("http")) {
+                    mainHandler.post {
+                        if (!popupPending.contains(visitTab)) recordHistory(visitTab, visitUrl, "")
+                    }
+                }
                 // 28.2: every main-frame page loads, whatever its host (the reader asked to browse
                 // any site). Popups are still closed by their own checks.
                 // 24.0: the page itself is fetched over the chosen DNS (null = the WebView loads it)
@@ -3103,7 +3113,7 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
                     // ignore
                 }
             }
-            recordHistory(tabId, clean, view.title ?: "")
+            setHistoryTitle(tabId, clean, view.title ?: "")
             setTabLoading(tabId, 100)
             if (TabsRepository.activeTabId == tabId) {
                 paintProgress(tabId)
@@ -3417,6 +3427,14 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
         val group = TabsRepository.group(TabsRepository.tab(tabId)?.groupId ?: "")
         if (group?.incognito == true) return
         HistoryRepository.add(url, title)
+    }
+
+    /** 30.2: the title of a finished page goes onto its visit. Incognito tabs are never recorded. */
+    private fun setHistoryTitle(tabId: String, url: String, title: String) {
+        if (!url.startsWith("http")) return
+        val group = TabsRepository.group(TabsRepository.tab(tabId)?.groupId ?: "")
+        if (group?.incognito == true) return
+        HistoryRepository.setTitle(url, title)
     }
 
     private var lastAutoTranslation: String? = null

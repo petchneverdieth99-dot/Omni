@@ -6,15 +6,22 @@ import android.database.Cursor
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
+import java.util.concurrent.Executors
 
 /** Browsing history. Incognito tabs are never recorded. */
 object HistoryRepository {
 
     private const val FILE = "history.json"
-    private const val MAX_ENTRIES = 3000
+    // 30.2: every visit is kept; the cap only protects the phone from an endless file
+    private const val MAX_ENTRIES = 100_000
 
     val entries = mutableListOf<HistoryEntry>()
     private var loaded = false
+
+    // 30.2: the file is written on one background thread, in the order it was asked for
+    private val writer = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "omni-history-writer").apply { isDaemon = true }
+    }
 
     private fun newId() = UUID.randomUUID().toString().replace("-", "").substring(0, 12)
 
@@ -43,7 +50,8 @@ object HistoryRepository {
     fun save() {
         val array = JSONArray()
         entries.take(MAX_ENTRIES).forEach { array.put(it.toJson()) }
-        Store.write(FILE, array.toString())
+        val text = array.toString()
+        writer.execute { Store.write(FILE, text) }
     }
 
     /** True when the user has visited [host] before - used to allow real redirects. */
@@ -59,19 +67,31 @@ object HistoryRepository {
         return false
     }
 
+    /**
+     * 30.2: every page the reader lands on is a visit, including the hops a redirect passes through.
+     * The same address requested again within 1.5 seconds is the same visit, not a second one.
+     */
     fun add(url: String, title: String) {
         if (!url.startsWith("http")) return
         load()
-        val existing = entries.firstOrNull { it.url == url }
-        if (existing != null && System.currentTimeMillis() - existing.visitedAt < 60_000L) {
-            existing.visitedAt = System.currentTimeMillis()
-            if (title.isNotBlank()) existing.title = title
-            save()
+        val now = System.currentTimeMillis()
+        val latest = entries.firstOrNull()
+        if (latest != null && latest.url == url && now - latest.visitedAt < 1_500L) {
+            if (title.isNotBlank()) latest.title = title
             return
         }
-        entries.removeAll { it.url == url }
-        entries.add(0, HistoryEntry(newId(), url, title, System.currentTimeMillis()))
+        entries.add(0, HistoryEntry(newId(), url, title, now))
         while (entries.size > MAX_ENTRIES) entries.removeAt(entries.size - 1)
+        save()
+    }
+
+    /** Fills in the title of the newest visit to [url] once its page has finished loading. */
+    fun setTitle(url: String, title: String) {
+        if (!url.startsWith("http") || title.isBlank()) return
+        load()
+        val visit = entries.firstOrNull { it.url == url } ?: return
+        if (visit.title == title) return
+        visit.title = title
         save()
     }
 

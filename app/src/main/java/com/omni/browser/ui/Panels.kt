@@ -61,7 +61,8 @@ object Panels {
         title: String,
         subtitle: String,
         searchHint: String? = null,
-        onSearch: ((String) -> Unit)? = null
+        onSearch: ((String) -> Unit)? = null,
+        menuItems: List<Pair<String, () -> Unit>>? = null
     ): Sheet {
         val dialog = BottomSheetDialog(activity)
         val root = LinearLayout(activity)
@@ -88,6 +89,27 @@ object Panels {
             column.addView(Ui.label(activity, subtitle, 11f, mutedColor()))
         }
         header.addView(column, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        // 30.2: the ⋮ menu sits on the header, just left of the ✕
+        menuItems?.let { items ->
+            val more = TextView(activity)
+            more.text = "⋮"
+            more.textSize = 18f
+            more.gravity = Gravity.CENTER
+            more.setPadding(dp(activity, 8), dp(activity, 4), dp(activity, 8), dp(activity, 6))
+            more.setTextColor(mutedColor())
+            more.contentDescription = "More"
+            more.setOnClickListener {
+                val popup = android.widget.PopupMenu(activity, more)
+                items.forEachIndexed { index, item -> popup.menu.add(0, index, index, item.first) }
+                popup.setOnMenuItemClickListener { menuItem ->
+                    items.getOrNull(menuItem.itemId)?.second?.invoke()
+                    true
+                }
+                popup.show()
+            }
+            header.addView(more)
+        }
 
         val close = TextView(activity)
         close.text = "✕"
@@ -399,7 +421,34 @@ object Panels {
             onSearch = { value ->
                 query = value
                 render()
-            }
+            },
+            menuItems = listOf(
+                "Select all" to {
+                    selecting = true
+                    HistoryRepository.search(query).take(200).forEach { selected.add(it.id) }
+                    ClosedTabsRepository.entries.filter {
+                        query.isBlank() || it.title.lowercase().contains(query.lowercase()) ||
+                            it.url.lowercase().contains(query.lowercase())
+                    }.take(30).forEach { selectedClosed.add(it.id) }
+                    render()
+                },
+                "Clear history" to {
+                    Ui.confirm(
+                        activity,
+                        "Clear history?",
+                        "All ${HistoryRepository.entries.size} visits will be deleted.",
+                        "Clear"
+                    ) {
+                        HistoryRepository.clear()
+                        com.omni.browser.data.SearchHistoryRepository.clear()
+                        render()
+                    }
+                },
+                "Clear closed tabs" to {
+                    ClosedTabsRepository.clear()
+                    render()
+                }
+            )
         )
 
         fun selectionBar(): View {
@@ -508,36 +557,6 @@ object Panels {
 
             if (selecting) {
                 sheet.content.addView(selectionBar())
-            } else {
-                sheet.content.addView(
-                    buttonRow(
-                        activity,
-                        listOf(
-                            "Select all" to {
-                                selecting = true
-                                visits.forEach { entry -> selected.add(entry.id) }
-                                closed.forEach { entry -> selectedClosed.add(entry.id) }
-                                render()
-                            },
-                            "Clear history" to {
-                                Ui.confirm(
-                                    activity,
-                                    "Clear history?",
-                                    "All ${HistoryRepository.entries.size} visits will be deleted.",
-                                    "Clear"
-                                ) {
-                                    HistoryRepository.clear()
-                                    com.omni.browser.data.SearchHistoryRepository.clear()
-                                    render()
-                                }
-                            },
-                            "Clear closed tabs" to {
-                                ClosedTabsRepository.clear()
-                                render()
-                            }
-                        )
-                    )
-                )
             }
         }
         render()
