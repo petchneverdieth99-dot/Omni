@@ -33,6 +33,7 @@ import com.omni.browser.data.UiPrefs
 import com.omni.browser.util.Avatars
 import com.omni.browser.util.Favicons
 import com.omni.browser.util.ThemeManager
+import com.omni.browser.util.Thumbnails
 import com.omni.browser.util.Ui
 import java.text.DateFormat
 import java.util.Date
@@ -93,7 +94,8 @@ class BookmarksActivity : BaseActivity() {
         val sub: TextView,
         val meta: TextView,
         val check: TextView,
-        val menu: TextView
+        val menu: TextView,
+        val preview: ImageView? = null
     ) : RecyclerView.ViewHolder(root)
 
     private lateinit var toolbar: MaterialToolbar
@@ -603,7 +605,7 @@ class BookmarksActivity : BaseActivity() {
     }
 
     private fun applyLayoutManager() {
-        list.layoutManager = if (grid) GridLayoutManager(this, 4) else LinearLayoutManager(this)
+        list.layoutManager = if (grid) GridLayoutManager(this, 2) else LinearLayoutManager(this)
         adapter.notifyDataSetChanged()
     }
 
@@ -869,26 +871,55 @@ class BookmarksActivity : BaseActivity() {
             holder.glyph.visibility = View.VISIBLE
             holder.glyph.text = "📁"
             holder.icon.visibility = View.GONE
+            holder.preview?.visibility = View.GONE
             holder.title.text = BookmarksRepository.labelOf(folder)
             val kids = BookmarksRepository.childFolders(folder).size
             val items = BookmarksRepository.countIn(folder)
             holder.sub.text = when {
                 query.isNotEmpty() -> folder
-                isGrid -> "$items · $kids"
+                isGrid -> "$items items · $kids folders"
                 else -> "$items items · $kids folders"
             }
             holder.meta.text = ""
         } else {
+            // 30.3: the title and the URL are always shown; the site logo sits beside them and
+            // the grid card shows a saved picture of the page when there is one
+            val shot = if (isGrid) Thumbnails.forUrl(this, bookmark.url) else null
             holder.glyph.visibility = View.GONE
             holder.icon.visibility = View.VISIBLE
-            holder.icon.setImageDrawable(Favicons.drawable(this, bookmark.url, 26))
             holder.title.text = bookmark.title.ifBlank { Avatars.hostLabel(bookmark.url) }
             holder.sub.text = when {
                 query.isNotEmpty() -> bookmark.folder
-                bookmark.nickname.isNotBlank() -> bookmark.nickname
                 else -> Ui.shortUrl(bookmark.url)
             }
             holder.meta.text = if (isGrid || bookmark.createdAt <= 0L) "" else dateFormat.format(Date(bookmark.createdAt))
+            if (isGrid) {
+                val preview = holder.preview
+                if (shot != null && preview != null) {
+                    preview.setImageBitmap(shot)
+                    preview.visibility = View.VISIBLE
+                    // a small logo in the corner of the picture
+                    holder.icon.setImageDrawable(Favicons.drawable(this, bookmark.url, 22))
+                    holder.icon.background = Ui.rounded(ThemeManager.panel(), dp(8).toFloat())
+                    holder.icon.setPadding(dp(4), dp(4), dp(4), dp(4))
+                    holder.icon.layoutParams = FrameLayout.LayoutParams(dp(34), dp(34), Gravity.START or Gravity.BOTTOM)
+                        .apply { setMargins(dp(8), 0, 0, dp(8)) }
+                } else {
+                    // no picture yet: the logo is shown large on a tinted tile
+                    preview?.setImageDrawable(null)
+                    preview?.visibility = View.GONE
+                    holder.icon.setImageDrawable(Favicons.drawable(this, bookmark.url, 40))
+                    holder.icon.background = null
+                    holder.icon.setPadding(0, 0, 0, 0)
+                    holder.icon.layoutParams = FrameLayout.LayoutParams(dp(56), dp(56), Gravity.CENTER)
+                }
+            } else {
+                holder.preview?.visibility = View.GONE
+                holder.icon.background = null
+                holder.icon.setPadding(0, 0, 0, 0)
+                holder.icon.setImageDrawable(Favicons.drawable(this, bookmark.url, 26))
+                holder.icon.layoutParams = FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER)
+            }
         }
 
         val accent = ThemeManager.accentColor()
@@ -984,62 +1015,78 @@ class BookmarksActivity : BaseActivity() {
         return Holder(row, glyph, icon, title, sub, meta, check, menu)
     }
 
+    /**
+     * 30.3: a bookmark or folder card for the 2-column grid. The top is a picture of the page
+     * (or a tinted tile with the site logo when none is saved yet), then the title, then the URL.
+     */
     private fun gridHolder(): Holder {
         val card = LinearLayout(this)
         card.orientation = LinearLayout.VERTICAL
-        card.gravity = Gravity.CENTER_HORIZONTAL
-        card.setPadding(dp(4), dp(8), dp(4), dp(8))
+        card.clipToOutline = true
         card.layoutParams = RecyclerView.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
-            dp(112)
+            ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) }
 
         val media = FrameLayout(this)
+        media.setBackgroundColor(Ui.withAlpha(ThemeManager.accentColor(), 26))
+        val preview = ImageView(this)
+        preview.scaleType = ImageView.ScaleType.CENTER_CROP
+        preview.visibility = View.GONE
+        media.addView(preview, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         val glyph = TextView(this)
         glyph.text = "📁"
-        glyph.textSize = 26f
+        glyph.textSize = 34f
         glyph.gravity = Gravity.CENTER
         media.addView(glyph, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         val icon = ImageView(this)
         icon.visibility = View.GONE
-        media.addView(icon, FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER))
-        card.addView(media, LinearLayout.LayoutParams(dp(40), dp(40)).apply { bottomMargin = dp(4) })
-
-        val title = TextView(this)
-        title.textSize = 10.5f
-        title.maxLines = 2
-        title.gravity = Gravity.CENTER_HORIZONTAL
-        title.ellipsize = android.text.TextUtils.TruncateAt.END
-        title.setTextColor(ThemeManager.text())
-        card.addView(title)
-
-        val sub = TextView(this)
-        sub.textSize = 9.5f
-        sub.maxLines = 1
-        sub.gravity = Gravity.CENTER_HORIZONTAL
-        sub.ellipsize = android.text.TextUtils.TruncateAt.END
-        sub.setTextColor(ThemeManager.muted())
-        card.addView(sub)
-
-        val meta = TextView(this)
-        meta.visibility = View.GONE
+        media.addView(icon, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.CENTER))
 
         val check = TextView(this)
         check.textSize = 11f
         check.gravity = Gravity.CENTER
         check.setTextColor(android.graphics.Color.WHITE)
-        check.background = Ui.rounded(ThemeManager.accentColor(), dp(9).toFloat())
+        check.background = Ui.rounded(ThemeManager.accentColor(), dp(10).toFloat())
         check.visibility = View.GONE
-        card.addView(check, LinearLayout.LayoutParams(dp(18), dp(18)).apply { topMargin = dp(2) })
+        media.addView(check, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.END or Gravity.TOP).apply {
+            setMargins(0, dp(6), dp(6), 0)
+        })
+        card.addView(media, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(104)))
+
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.setPadding(dp(10), dp(8), dp(4), dp(10))
+
+        val texts = LinearLayout(this)
+        texts.orientation = LinearLayout.VERTICAL
+        val title = TextView(this)
+        title.textSize = 13f
+        title.maxLines = 2
+        title.ellipsize = android.text.TextUtils.TruncateAt.END
+        title.setTextColor(ThemeManager.text())
+        texts.addView(title)
+        val sub = TextView(this)
+        sub.textSize = 11f
+        sub.maxLines = 1
+        sub.ellipsize = android.text.TextUtils.TruncateAt.END
+        sub.setTextColor(ThemeManager.muted())
+        texts.addView(sub)
+        row.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        val meta = TextView(this)
+        meta.visibility = View.GONE
 
         val menu = TextView(this)
         menu.text = "⋮"
-        menu.textSize = 13f
-        menu.gravity = Gravity.END
+        menu.textSize = 16f
+        menu.gravity = Gravity.CENTER
         menu.setTextColor(ThemeManager.muted())
-        menu.setPadding(dp(4), 0, dp(4), 0)
-        card.addView(menu, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(14)))
-        return Holder(card, glyph, icon, title, sub, meta, check, menu)
+        menu.setPadding(dp(6), 0, dp(6), 0)
+        row.addView(menu, LinearLayout.LayoutParams(dp(28), ViewGroup.LayoutParams.WRAP_CONTENT))
+        card.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        return Holder(card, glyph, icon, title, sub, meta, check, menu, preview)
     }
 
     private fun dp(value: Int): Int = Ui.dp(this, value.toFloat())

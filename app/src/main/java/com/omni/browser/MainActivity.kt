@@ -2278,12 +2278,27 @@ class MainActivity : BaseActivity() {
         )
     }
 
+    /**
+     * 30.3: opens a downloaded file in the app that fits its type. When no app claims the stored
+     * MIME type, the file is offered to every app that can view any file, like a file manager.
+     */
     private fun openDownload(download: Panels.DownloadOpen) {
+        val typed = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(download.uri, download.mimeType.ifBlank { "*/*" })
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
         try {
-            val intent = Intent(Intent.ACTION_VIEW)
-            intent.setDataAndType(download.uri, download.mimeType.ifBlank { "*/*" })
-            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            startActivity(intent)
+            startActivity(typed)
+            return
+        } catch (t: Throwable) {
+            // no app claims this type: fall through to the chooser
+        }
+        try {
+            val any = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(download.uri, "*/*")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(any, download.fileName))
         } catch (t: Throwable) {
             Ui.toast(this, "No app can open ${download.fileName}")
         }
@@ -3071,6 +3086,15 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
             // 27.0: a finished page is no longer loading, so the progress line cannot stay on screen
             setTabLoading(tabId, 100)
             val clean = normalizeUrl(url)
+            // 30.3: a bookmarked page keeps a picture for the bookmark manager, taken once it has settled
+            if (url.startsWith("http") && BookmarksRepository.isBookmarked(url)) {
+                mainHandler.postDelayed({
+                    val live = webViews[tabId]
+                    if (live != null && TabsRepository.tab(tabId) != null) {
+                        Thumbnails.saveForUrl(this@MainActivity, url, live)
+                    }
+                }, 900L)
+            }
             // 6.0: the blank page used by "go home" belongs to the start page
             if (clean == BLANK_PAGE) {
                 // 6.2: a popup tab also starts at about:blank. Only a tab that really

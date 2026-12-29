@@ -604,10 +604,102 @@ object Panels {
 
     // ------------------------------------------------------------- downloads
 
+    /**
+     * 30.3: downloads grouped by kind (images, video, audio, documents, archives, apps, other),
+     * with filter chips. A tap opens the file; a long press offers Open, Share, Remove from
+     * the list, or Delete file.
+     */
     fun downloads(activity: Activity, onOpen: (DownloadOpen) -> Unit) {
         DownloadsRepository.load()
+        var filter: com.omni.browser.data.DownloadCategory? = null
         var render: () -> Unit = {}
         val sheet = createSheet(activity, "Downloads", "${DownloadsRepository.entries.size} files")
+
+        fun chip(text: String, selected: Boolean, onTap: () -> Unit): TextView =
+            TextView(activity).apply {
+                this.text = text
+                textSize = 12f
+                setTextColor(if (selected) Color.WHITE else ThemeManager.text())
+                gravity = Gravity.CENTER
+                setPadding(dp(activity, 12), dp(activity, 6), dp(activity, 12), dp(activity, 6))
+                background = if (selected) {
+                    Ui.rounded(ThemeManager.accentColor(), dp(activity, 16).toFloat())
+                } else {
+                    Ui.roundedStroke(ThemeManager.panel(), ThemeManager.outline(), dp(activity, 1).toFloat(), dp(activity, 16).toFloat())
+                }
+                setOnClickListener { onTap() }
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, 0, dp(activity, 6), 0) }
+            }
+
+        fun removeFile(entry: com.omni.browser.data.DownloadEntry) {
+            try {
+                val uri = DownloadsRepository.contentUri(activity, entry)
+                val deleted = if (uri != null) activity.contentResolver.delete(uri, null, null) > 0 else false
+                if (!deleted && entry.downloadId > 0) {
+                    val manager = activity.getSystemService(Context.DOWNLOAD_SERVICE) as? android.app.DownloadManager
+                    manager?.remove(entry.downloadId)
+                }
+                DownloadsRepository.remove(entry.id)
+                Ui.toast(activity, "File deleted")
+            } catch (t: Throwable) {
+                DownloadsRepository.remove(entry.id)
+                Ui.toast(activity, "The file could not be deleted; it was removed from the list")
+            }
+        }
+
+        fun actions(entry: com.omni.browser.data.DownloadEntry) {
+            val labels = arrayOf("Open", "Share", "Remove from list", "Delete file")
+            MaterialAlertDialogBuilder(activity)
+                .setTitle(entry.fileName)
+                .setItems(labels) { _, which ->
+                    when (which) {
+                        0 -> {
+                            val uri = DownloadsRepository.contentUri(activity, entry)
+                            if (uri == null) {
+                                Ui.toast(activity, "This download is no longer available")
+                            } else {
+                                sheet.dialog.dismiss()
+                                onOpen(DownloadOpen(entry.fileName, entry.mimeType, uri))
+                            }
+                        }
+                        1 -> {
+                            val uri = DownloadsRepository.contentUri(activity, entry)
+                            if (uri == null) {
+                                Ui.toast(activity, "This download is no longer available")
+                            } else {
+                                val send = Intent(Intent.ACTION_SEND).apply {
+                                    type = entry.mimeType.ifBlank { "*/*" }
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                try {
+                                    activity.startActivity(Intent.createChooser(send, entry.fileName))
+                                } catch (t: Throwable) {
+                                    Ui.toast(activity, "No app can share ${entry.fileName}")
+                                }
+                            }
+                        }
+                        2 -> {
+                            DownloadsRepository.remove(entry.id)
+                            render()
+                        }
+                        else -> MaterialAlertDialogBuilder(activity)
+                            .setTitle("Delete ${entry.fileName}?")
+                            .setMessage("The file is removed from this phone. This cannot be undone.")
+                            .setPositiveButton("Delete") { _, _ ->
+                                removeFile(entry)
+                                render()
+                            }
+                            .setNegativeButton("Cancel", null)
+                            .show()
+                    }
+                }
+                .show()
+        }
+
         render = {
             sheet.content.removeAllViews()
             try {
@@ -615,10 +707,48 @@ object Panels {
             } catch (t: Throwable) {
                 // ignore - status refresh is best effort
             }
-            if (DownloadsRepository.entries.isEmpty()) {
-                sheet.content.addView(empty(activity, "Nothing downloaded yet"))
+            val all = DownloadsRepository.entries.toList()
+            val chips = android.widget.HorizontalScrollView(activity)
+            val chipRow = LinearLayout(activity)
+            chipRow.orientation = LinearLayout.HORIZONTAL
+            chipRow.setPadding(0, dp(activity, 4), 0, dp(activity, 8))
+            chipRow.addView(chip("All ${all.size}", filter == null) {
+                filter = null
+                render()
+            })
+            com.omni.browser.data.DownloadCategory.values().forEach { category ->
+                val count = all.count { com.omni.browser.data.DownloadCategory.of(it) == category }
+                if (count == 0) return@forEach
+                chipRow.addView(chip("${category.icon} ${category.label} $count", filter == category) {
+                    filter = category
+                    render()
+                })
             }
-            DownloadsRepository.entries.forEach { entry ->
+            chips.isHorizontalScrollBarEnabled = false
+            chips.addView(chipRow)
+            sheet.content.addView(chips)
+
+            val shown = all.filter { filter == null || com.omni.browser.data.DownloadCategory.of(it) == filter }
+            if (all.isEmpty()) {
+                sheet.content.addView(empty(activity, "Nothing downloaded yet"))
+            } else if (shown.isEmpty()) {
+                sheet.content.addView(empty(activity, "No files in this category"))
+            }
+            var shownGroup: com.omni.browser.data.DownloadCategory? = null
+            shown.forEach { entry ->
+                val category = com.omni.browser.data.DownloadCategory.of(entry)
+                if (filter == null && category != shownGroup) {
+                    shownGroup = category
+                    sheet.content.addView(
+                        Ui.label(
+                            activity,
+                            "${category.icon}  ${category.label}",
+                            12f,
+                            ThemeManager.accentColor(),
+                            bold = true
+                        ).apply { setPadding(dp(activity, 6), dp(activity, 10), 0, dp(activity, 2)) }
+                    )
+                }
                 val size = if (entry.sizeBytes > 0) " · ${entry.sizeBytes / 1024} KB" else ""
                 sheet.content.addView(
                     item(
@@ -634,10 +764,7 @@ object Panels {
                                 onOpen(DownloadOpen(entry.fileName, entry.mimeType, uri))
                             }
                         },
-                        onLongClick = {
-                            DownloadsRepository.remove(entry.id)
-                            render()
-                        }
+                        onLongClick = { actions(entry) }
                     )
                 )
             }
