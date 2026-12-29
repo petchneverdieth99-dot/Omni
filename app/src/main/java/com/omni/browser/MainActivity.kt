@@ -57,6 +57,7 @@ import com.omni.browser.browser.CapitalizeScript
 import com.omni.browser.browser.LongPressScript
 import com.omni.browser.browser.SearchSuggest
 import com.omni.browser.browser.SiteIdentity
+import com.omni.browser.browser.AbuseList
 import com.omni.browser.browser.Blocker
 import com.omni.browser.data.BlockLevel
 import com.omni.browser.browser.DnsProviders
@@ -275,6 +276,8 @@ class MainActivity : BaseActivity() {
         SiteAppsRepository.load()
         DesktopSitesRepository.load()
         Blocker.load(this)
+        // 30.3: the encrypted abusive-ads list loads and refreshes in the background
+        AbuseList.startInBackground(this)
         // 7.0: one-time cleanup of the rules the deleted element editor wrote —
         // they were still painting a coloured frame over pages (and could take a
         // page's scrolling with them).
@@ -2793,6 +2796,12 @@ class MainActivity : BaseActivity() {
         return false
     }
 
+    /** 30.3: true when the page that opened popup [popupId] has ad blocking on (not Off). */
+    private fun popupBlockingOn(popupId: String): Boolean {
+        val owner = popupOwner[popupId] ?: return true
+        return blockLevelOf(openPageUrl[owner]) != BlockLevel.OFF
+    }
+
     /** 27.0: the page a tab shows, read without touching the WebView (the network thread asks too). */
     private fun pageUrlOf(view: WebView): String? = (view.tag as? String)?.let { openPageUrl[it] }
 
@@ -3015,7 +3024,8 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
             val rescueId = view.tag as? String
             if (rescueId != null && url.startsWith("http") &&
                 (popupPending.contains(rescueId) || popupOwner.containsKey(rescueId)) &&
-                (Blocker.isHardAdHost(url) || (Blocker.isAdDestination(url) && !userPopups.contains(rescueId)))
+                (Blocker.isHardAdHost(url) || (Blocker.isAdDestination(url) && !userPopups.contains(rescueId)) ||
+                    (AbuseList.matches(url) && popupBlockingOn(rescueId)))
             ) {
                 userPopups.remove(rescueId)
                 // an ad popup that slipped through: it never becomes a visible tab
@@ -3792,7 +3802,7 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
                                     type = "text/plain"
                                     putExtra(Intent.EXTRA_TEXT, link)
                                 }
-                                startActivity(Intent.createChooser(send, "Share link"))
+                                Ui.startSafely(this, Intent.createChooser(send, "Share link"))
                             } catch (t: Throwable) {
                                 Ui.toast(this, "Nothing to share with")
                             }

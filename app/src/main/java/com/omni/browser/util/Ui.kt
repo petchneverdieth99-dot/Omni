@@ -37,6 +37,18 @@ object Ui {
     fun dp(context: Context, value: Float): Int =
         (value * context.resources.displayMetrics.density + 0.5f).toInt()
 
+    /**
+     * 30.3: starts an activity for a link or a share; when no app can take it, says so instead of
+     * crashing. Returns true when the activity was started.
+     */
+    fun startSafely(context: Context, intent: android.content.Intent): Boolean = try {
+        context.startActivity(intent)
+        true
+    } catch (t: Throwable) {
+        toast(context, "No app can open this")
+        false
+    }
+
     fun toast(context: Context, message: String) {
         try {
             Toast.makeText(context, message, Toast.LENGTH_SHORT).show()

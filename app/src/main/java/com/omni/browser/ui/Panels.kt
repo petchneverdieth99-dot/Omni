@@ -310,7 +310,7 @@ object Panels {
             intent.type = "text/plain"
             intent.putExtra(Intent.EXTRA_SUBJECT, title)
             intent.putExtra(Intent.EXTRA_TEXT, url)
-            activity.startActivity(Intent.createChooser(intent, "Share link"))
+            Ui.startSafely(activity, Intent.createChooser(intent, "Share link"))
         } catch (t: Throwable) {
             Ui.toast(activity, "No app can share links")
         }
@@ -1315,7 +1315,7 @@ object Panels {
                     "Open outside" to {
                         try {
                             sheet.dialog.dismiss()
-                            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            Ui.startSafely(activity, Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                         } catch (t: Throwable) {
                             Ui.toast(activity, "No app can open this link")
                         }

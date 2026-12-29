@@ -257,6 +257,8 @@ object Blocker {
         if (!enabled || level == BlockLevel.OFF) return false
         if (pageUrl != null && pageUrl.startsWith("http") && SiteIdentity.sameSite(pageUrl, url)) return false
         if (isSafeHost(url)) return false
+        // 30.3: the abusive-ads list applies at every level above Off
+        if (AbuseList.matches(url)) return true
         if (AdRules.isKnownAdHost(url) || AdRules.hasAdUrlFragment(url)) return true
         if (AdRules.isTrackerUrl(url)) return true
         if (level == BlockLevel.LIGHT) return false

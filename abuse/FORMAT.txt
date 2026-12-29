@@ -1,0 +1,17 @@
+Omni abusive-ads list: file format
+
+abuse-list.bin is the published list the app downloads once a day.
+
+  bytes 0..11   a random 12-byte IV (nonce)
+  bytes 12..    AES-256-GCM ciphertext followed by its 16-byte tag
+
+The key is SHA-256 of the ASCII text "omni-abuse-list-v1".
+The plain text is UTF-8: one domain per line, lower case, no scheme and no path.
+Lines that start with # are comments. A domain also covers its subdomains.
+
+Build it with:
+
+  node tools/abuse-list/build.js abuse/domains.txt abuse/abuse-list.bin
+
+Commit only abuse/abuse-list.bin (and abuse/domains.txt if you keep the source).
+The app keeps the previous list when a new file does not decrypt.
