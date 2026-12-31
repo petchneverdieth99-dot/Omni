@@ -411,7 +411,6 @@ object Panels {
      * forget it: its cookies are removed and the next visit asks for the sign-in again.
      */
     fun signIns(activity: Activity) {
-        SignInRepository.load()
         var render: () -> Unit = {}
         val sheet = createSheet(
             activity,

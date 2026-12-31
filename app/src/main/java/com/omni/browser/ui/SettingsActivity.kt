@@ -239,7 +239,7 @@ class SettingsActivity : BaseActivity() {
 
         content.addView(row(
             "Saved sign-ins",
-            "${SignInRepository.count()} site(s) stay signed in when history is cleared"
+            "${SignInRepository.count()} site(s) stay signed in when cookies are cleared"
         ) { Panels.signIns(this) })
 
         content.addView(header("Translate"))
@@ -382,8 +382,8 @@ class SettingsActivity : BaseActivity() {
             "Last crash log",
             if (CrashLog.has()) "Tap to view or copy the report" else "No crashes recorded"
         ) { showCrashLog() })
-        content.addView(row("Clear cookies and cache", "Signs you out of websites") {
-            Ui.confirm(this, "Clear cookies and cache?", "You will be signed out of most websites.", "Clear") {
+        content.addView(row("Clear cookies and cache", "Saved sign-ins are kept") {
+            Ui.confirm(this, "Clear cookies and cache?", "You will be signed out of websites, except the sites in Saved sign-ins.", "Clear") {
                 clearBrowsingData()
             }
         })
@@ -488,7 +488,12 @@ class SettingsActivity : BaseActivity() {
 
     private fun clearBrowsingData() {
         try {
-            CookieManager.getInstance().removeAllCookies(null)
+            // 30.6: saved sign-ins keep their cookies: the latest are copied into the sign-in store,
+            // the browser's cookies are cleared, and the saved ones are put back once that is done
+            SignInRepository.snapshot()
+            CookieManager.getInstance().removeAllCookies { _ ->
+                SignInRepository.restoreMissing()
+            }
             CookieManager.getInstance().flush()
             WebStorage.getInstance().deleteAllData()
             WebViewDatabase.getInstance(this).clearFormData()

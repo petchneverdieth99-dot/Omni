@@ -257,6 +257,12 @@ class MainActivity : BaseActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 30.6: saved sign-ins whose cookies the browser lost are put back
+        try {
+            SignInRepository.restoreMissing()
+        } catch (t: Throwable) {
+            // the sign-in list stays; nothing else depends on it
+        }
         try {
             window.setSoftInputMode(
                 android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
@@ -3102,7 +3108,7 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
                 if (TabsRepository.group(TabsRepository.tab(tabId)?.groupId ?: "")?.incognito == true) {
                     Ui.hostOf(url).takeIf { it.isNotBlank() }?.let { incognitoHosts.add(it) }
                 } else {
-                    SignInRepository.noteFrom(url, CookieManager.getInstance().getCookie(url))
+                    SignInRepository.noteFrom(url)
                 }
             }
             // 30.3: a bookmarked page keeps a picture for the bookmark manager, taken once it has settled
