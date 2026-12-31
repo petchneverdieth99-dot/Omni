@@ -3,7 +3,7 @@ package com.omni.browser.browser
 import android.content.Context
 
 /**
- * 7.10: keeps the reader's place, and can lock it.
+ * 7.10: keeps the reader's place. (30.6: the manual lock is gone; see ScreenLock.)
  *
  * Memory: the page reports its scroll position over the bridge (throttled). The app keeps the
  * last position per address in its own preferences, so a reload or an app restart comes back to

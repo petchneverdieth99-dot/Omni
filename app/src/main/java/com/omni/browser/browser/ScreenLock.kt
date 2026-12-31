@@ -103,7 +103,10 @@ object ScreenLock {
     if (cur === pos) { return; }
     if (!on()) { pos = cur; return; }
     var h = document.documentElement ? document.documentElement.scrollHeight : 0;
-    if (h !== lastHeight) { lastHeight = h; heightChangedAt = t; }
+    if (h !== lastHeight) {
+      if (lastHeight !== -1) { heightChangedAt = t; }
+      lastHeight = h;
+    }
     var allowed = t < allowUntil ||
       t - heightChangedAt < 150 ||
       fingers === 1 ||

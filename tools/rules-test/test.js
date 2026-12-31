@@ -717,30 +717,101 @@ new Promise((resolve) => {
       await wait(300);
       check('and the page is left where the reader put it', y === 50, y);
 
-      // 4. the lock undoes a jump nobody made
-      y = 2000; fire();
-      w.__omniScrollLock(true);
-      y = 1200; fire();                                 // an upward jump of 800 px
-      check('a locked page undoes an upward jump of 300 px or more', y === 2000, y);
-      y = 1900; fire();                                 // a small move is the reader's own
-      check('a locked page keeps a small move', y === 1900, y);
-      y = 1850; fire();
-      check('a locked page keeps the reader\'s own scrolling', y === 1850, y);
-
-      // 5. unlocking lets the page move again
-      w.__omniScrollLock(false);
-      y = 300; fire();
-      check('an unlocked page moves as before', y === 300, y);
-
-      // 6. a page change ends the lock
-      w.__omniScrollLock(true);
-      y = 2000; fire();
-      w.history.pushState({}, '', '/g/2/');
-      y = 100; fire();
-      check('a lock does not hold a new address', y === 100, y);
       resolve();
     })();
   });
+}).then(() => {
+  // 7.11: Screen Lock Focus (30.6) keeps the page still unless the reader moved it
+  return (async () => {
+    console.log('7.11: Screen Lock Focus keeps the page still unless the reader moved it');
+    const LOCK_KT = path.join(ROOT, 'app/src/main/java/com/omni/browser/browser/ScreenLock.kt');
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const make = (url) => {
+      const dom = new JSDOM('<!doctype html><html><body><p>reader</p></body></html>', {
+        url, runScripts: 'outside-only', pretendToBeVisual: true
+      });
+      const w = dom.window;
+      const st = { y: 2000, calls: [] };
+      Object.defineProperty(w, 'pageYOffset', { configurable: true, get: () => st.y });
+      Object.defineProperty(w, 'scrollY', { configurable: true, get: () => st.y });
+      w.scrollTo = (opts) => {
+        const top = typeof opts === 'number' ? opts : opts.top;
+        st.calls.push(top);
+        st.y = Math.max(0, top);
+      };
+      w.eval(rawString(LOCK_KT, 'val SCRIPT: String ='));
+      w.fire = () => w.dispatchEvent(new w.Event('scroll'));
+      w.touch = (type, count) => {
+        const ev = new w.Event(type, { bubbles: true });
+        Object.defineProperty(ev, 'touches', { value: { length: count, 0: { clientY: 0 } } });
+        w.dispatchEvent(ev);
+      };
+      return { w, st };
+    };
+
+    {
+      const { w, st } = make('https://site.example/read');
+      w.fire();                                          // the first scroll event sets the height
+      st.y = 1200; w.fire();                             // an upward jump nobody made
+      check('a page moved by nobody is put back where the reader left it', st.y === 2000, st.y);
+      st.y = 2100; w.fire();
+      check('a move nobody made in the other direction is put back too', st.y === 2000, st.y);
+    }
+    {
+      const { w, st } = make('https://site.example/finger');
+      w.fire();
+      w.touch('touchstart', 1);
+      st.y = 1500; w.fire();
+      check('a finger on the page can scroll it', st.y === 1500, st.y);
+      w.touch('touchend', 0);
+      await wait(400);
+      st.y = 1400; w.fire();
+      check('after the finger lifts, a move with no input is put back', st.y === 1500, st.y);
+    }
+    {
+      const { w, st } = make('https://site.example/pinch');
+      w.fire();
+      w.touch('touchstart', 2);
+      st.y = 1200; w.fire();
+      check('a two-finger pinch does not move the page', st.y === 2000, st.y);
+      w.touch('touchend', 0);
+    }
+    {
+      const { w, st } = make('https://site.example/key');
+      w.fire();
+      w.dispatchEvent(new w.Event('keydown'));
+      st.y = 1800; w.fire();
+      check('a key press may scroll the page', st.y === 1800, st.y);
+      await wait(800);
+      st.y = 1600; w.fire();
+      check('a move long after the key press is put back', st.y === 1800, st.y);
+    }
+    {
+      const { w, st } = make('https://site.example/allowed');
+      w.fire();
+      w.__omniAllowScroll(500);
+      st.y = 700; w.fire();
+      check('a page move the app asked for is allowed', st.y === 700, st.y);
+      await wait(700);
+      st.y = 1500; w.fire();
+      check('the allowance ends with its time', st.y === 700, st.y);
+    }
+    {
+      const { w, st } = make('https://site.example/off');
+      w.__omniScreenLockOn = false;
+      w.fire();
+      st.y = 1100; w.fire();
+      check('with Screen Lock Focus turned off the page moves as before', st.y === 1100, st.y);
+    }
+    {
+      const { w, st } = make('https://site.example/tapped');
+      w.fire();
+      w.document.body.addEventListener('click', () => {});
+      w.document.body.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+      st.y = 300; w.fire();
+      check('a tap on the page may move it to where the link goes', st.y === 300, st.y);
+    }
+  })();
 }).then(() => {
   // 8.0: a page that rewrites its viewport while zoomed is zoomed again
   return (async () => {

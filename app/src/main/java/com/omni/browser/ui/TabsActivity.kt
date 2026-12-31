@@ -583,7 +583,8 @@ class TabsActivity : BaseActivity() {
             if (group.locked) "Unlock folder" else "Lock folder",
             "Rename folder",
             "Change folder color",
-            "Close every tab in this folder"
+            "Close every tab in this folder",
+            "Close folder"
         )
         MaterialAlertDialogBuilder(this)
             .setTitle(TabsRepository.labelOf(group))
@@ -607,6 +608,7 @@ class TabsActivity : BaseActivity() {
                         val error = TabsRepository.setGroupColor(group.id, color)
                         if (error != null) Ui.toast(this, error) else reload()
                     }
+                    7 -> closeFolder(group)
                     else -> Ui.confirm(
                         this,
                         "Close “" + group.name + "”?",
