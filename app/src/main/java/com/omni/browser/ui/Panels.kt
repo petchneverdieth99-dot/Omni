@@ -30,6 +30,7 @@ import com.omni.browser.data.DownloadsRepository
 import com.omni.browser.data.HistoryRepository
 import com.omni.browser.data.SearchEngine
 import com.omni.browser.data.SettingsRepository
+import com.omni.browser.data.SignInRepository
 import com.omni.browser.data.SiteAppsRepository
 import com.omni.browser.data.Store
 import com.omni.browser.util.Avatars
@@ -398,6 +399,55 @@ object Panels {
                     )
                 )
             )
+        }
+        render()
+        sheet.dialog.show()
+    }
+
+    // ------------------------------------------------------------- sign-ins
+
+    /**
+     * 30.6: the sites the reader stays signed in to. Clearing history keeps them. Tap a site to
+     * forget it: its cookies are removed and the next visit asks for the sign-in again.
+     */
+    fun signIns(activity: Activity) {
+        SignInRepository.load()
+        var render: () -> Unit = {}
+        val sheet = createSheet(
+            activity,
+            "Saved sign-ins",
+            "Clearing history does not sign you out of these sites"
+        )
+        render = {
+            sheet.content.removeAllViews()
+            val sites = SignInRepository.all()
+            if (sites.isEmpty()) {
+                sheet.content.addView(
+                    empty(activity, "No saved sign-ins yet. A site appears here after you sign in to it.")
+                )
+            }
+            sites.forEach { entry ->
+                val used = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
+                    .format(java.util.Date(entry.lastSeenAt))
+                sheet.content.addView(
+                    item(
+                        activity,
+                        entry.site,
+                        "Last used $used",
+                        onClick = {
+                            Ui.confirm(
+                                activity,
+                                "Forget ${entry.site}?",
+                                "You will need to sign in to ${entry.site} again.",
+                                "Forget"
+                            ) {
+                                SignInRepository.forget(entry.site)
+                                render()
+                            }
+                        }
+                    )
+                )
+            }
         }
         render()
         sheet.dialog.show()

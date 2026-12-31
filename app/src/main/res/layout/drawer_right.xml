@@ -77,11 +77,6 @@
 
             <TextView
                 style="@style/DrawerRow"
-                android:id="@+id/btnScrollLock"
-                android:text="🔒   Lock scroll position" />
-
-            <TextView
-                style="@style/DrawerRow"
                 android:id="@+id/btnVideo"
                 android:text="🎬   Video downloader" />
 

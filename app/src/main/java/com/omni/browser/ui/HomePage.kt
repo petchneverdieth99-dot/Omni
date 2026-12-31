@@ -23,6 +23,8 @@ import com.omni.browser.data.Bookmark
 import com.omni.browser.data.BookmarksRepository
 import com.omni.browser.data.SettingsRepository
 import com.omni.browser.util.Avatars
+import com.omni.browser.util.Favicons
+import com.omni.browser.util.Thumbnails
 import com.omni.browser.util.ThemeManager
 import com.omni.browser.util.Ui
 import java.io.File
@@ -224,7 +226,11 @@ class HomePageView @JvmOverloads constructor(
         content.removeAllViews()
         val foreground = ThemeManager.text()
 
-        content.addView(clockRow(foreground))
+        // 30.6: the clock and the date sit in the middle of the page
+        content.addView(
+            clockRow(foreground),
+            LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+        )
 
         val searchCard = buildSearchCard(foreground)
         content.addView(
@@ -244,7 +250,6 @@ class HomePageView @JvmOverloads constructor(
         activeFolder = folders
         content.addView(grid(foreground))
 
-        content.addView(footer(foreground))
     }
 
     private fun clockRow(foreground: Int): View {
@@ -533,9 +538,9 @@ class HomePageView @JvmOverloads constructor(
             for (slot in 0 until perRow) {
                 if (index + slot < items.size) {
                     val bookmark = items[index + slot]
-                    row.addView(tile(bookmark, foreground), LinearLayout.LayoutParams(0, dp(96f), 1f))
+                    row.addView(tile(bookmark, foreground), LinearLayout.LayoutParams(0, dp(108f), 1f))
                 } else {
-                    row.addView(View(context), LinearLayout.LayoutParams(0, dp(96f), 1f))
+                    row.addView(View(context), LinearLayout.LayoutParams(0, dp(108f), 1f))
                 }
             }
             grid.addView(row, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -545,8 +550,8 @@ class HomePageView @JvmOverloads constructor(
         val addRow = LinearLayout(context)
         addRow.orientation = LinearLayout.HORIZONTAL
         addRow.setPadding(0, dp(2f), 0, 0)
-        addRow.addView(addTile(foreground), LinearLayout.LayoutParams(0, dp(96f), 1f))
-        addRow.addView(View(context), LinearLayout.LayoutParams(0, dp(96f), 3f))
+        addRow.addView(addTile(foreground), LinearLayout.LayoutParams(0, dp(108f), 1f))
+        addRow.addView(View(context), LinearLayout.LayoutParams(0, dp(108f), 3f))
         grid.addView(addRow)
         return grid
     }
@@ -560,11 +565,37 @@ class HomePageView @JvmOverloads constructor(
         holder.contentDescription = bookmark.title.ifBlank { Avatars.hostLabel(bookmark.url) }
         pressable(holder)
 
+        // 30.6: the tile shows the page's picture when one is saved, with the site's logo on it
         val frame = FrameLayout(context)
-        val icon = ImageView(context)
-        icon.setImageDrawable(Avatars.of(context, bookmark.title.ifBlank { bookmark.url }, 52))
-        icon.scaleType = ImageView.ScaleType.CENTER_INSIDE
-        frame.addView(icon, FrameLayout.LayoutParams(dp(52f), dp(52f), Gravity.CENTER))
+        frame.clipToOutline = true
+        frame.background = Ui.roundedStroke(
+            ThemeManager.panel(),
+            ThemeManager.alpha(ThemeManager.accentColor(), 40),
+            dp(1f).toFloat(),
+            dp(12f).toFloat()
+        )
+        val shot = Thumbnails.forUrl(context, bookmark.url)
+        if (shot != null) {
+            val preview = ImageView(context)
+            preview.setImageBitmap(shot)
+            preview.scaleType = ImageView.ScaleType.CENTER_CROP
+            frame.addView(preview, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        }
+        val logo = ImageView(context)
+        logo.setImageDrawable(Favicons.drawable(context, bookmark.url, if (shot != null) 26 else 36))
+        logo.scaleType = ImageView.ScaleType.CENTER_INSIDE
+        if (shot != null) {
+            logo.background = Ui.rounded(ThemeManager.panel(), dp(8f).toFloat())
+            logo.setPadding(dp(3f), dp(3f), dp(3f), dp(3f))
+            frame.addView(
+                logo,
+                FrameLayout.LayoutParams(dp(30f), dp(30f), Gravity.START or Gravity.BOTTOM).apply {
+                    setMargins(dp(5f), 0, 0, dp(5f))
+                }
+            )
+        } else {
+            frame.addView(logo, FrameLayout.LayoutParams(dp(44f), dp(44f), Gravity.CENTER))
+        }
 
         if (editMode) {
             val remove = TextView(context)
@@ -585,7 +616,7 @@ class HomePageView @JvmOverloads constructor(
                 onRemove?.invoke(bookmark)
             }
         }
-        holder.addView(frame, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(56f)))
+        holder.addView(frame, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(64f)))
 
         val title = TextView(context)
         title.text = bookmark.title.ifBlank { Avatars.hostLabel(bookmark.url) }
@@ -630,49 +661,4 @@ class HomePageView @JvmOverloads constructor(
         return holder
     }
 
-    private fun footer(foreground: Int): View {
-        val row = LinearLayout(context)
-        row.orientation = LinearLayout.HORIZONTAL
-        row.gravity = Gravity.CENTER
-        row.setPadding(0, dp(18f), 0, 0)
-
-        val customize = TextView(context)
-        customize.text = "🎨  Customize"
-        customize.textSize = 12.5f
-        customize.setTypeface(ThemeManager.headingTypeface())
-        customize.setTextColor(ThemeManager.accentColor())
-        customize.alpha = 0.95f
-        customize.setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
-        customize.background = Ui.roundedStroke(
-            ThemeManager.alpha(ThemeManager.accentColor(), 12),
-            ThemeManager.alpha(ThemeManager.accentColor(), 60),
-            dp(1f).toFloat(), dp(16f).toFloat()
-        )
-        customize.minHeight = dp(44f)
-        customize.gravity = Gravity.CENTER
-        pressable(customize)
-        customize.setOnClickListener { onCustomize?.invoke() }
-        row.addView(customize)
-
-        val manager = TextView(context)
-        manager.text = "Bookmarks"
-        manager.textSize = 12.5f
-        manager.setTypeface(ThemeManager.headingTypeface())
-        manager.setTextColor(ThemeManager.accentAlt())
-        manager.alpha = 0.95f
-        manager.setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
-        manager.background = Ui.roundedStroke(
-            ThemeManager.alpha(ThemeManager.accentAlt(), 12),
-            ThemeManager.alpha(ThemeManager.accentAlt(), 55),
-            dp(1f).toFloat(), dp(16f).toFloat()
-        )
-        manager.minHeight = dp(44f)
-        manager.gravity = Gravity.CENTER
-        pressable(manager)
-        manager.setOnClickListener { onManager?.invoke() }
-        row.addView(manager, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-            marginStart = dp(8f)
-        })
-        return row
-    }
 }

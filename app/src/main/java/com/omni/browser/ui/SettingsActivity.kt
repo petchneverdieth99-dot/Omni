@@ -25,6 +25,7 @@ import com.omni.browser.data.ChangeBus
 import com.omni.browser.data.RulesRepository
 import com.omni.browser.data.SearchEngine
 import com.omni.browser.data.SettingsRepository
+import com.omni.browser.data.SignInRepository
 import com.omni.browser.data.Store
 import com.omni.browser.data.TabsRepository
 import com.omni.browser.databinding.ActivitySettingsBinding
@@ -217,6 +218,15 @@ class SettingsActivity : BaseActivity() {
             SettingsRepository.save()
         })
 
+        content.addView(switchRow(
+            "Screen Lock Focus",
+            "The page does not move on its own while you read, scroll or zoom. Your own scrolling, taps and zoom still work.",
+            SettingsRepository.screenLockFocus
+        ) { checked ->
+            SettingsRepository.screenLockFocus = checked
+            SettingsRepository.save()
+        })
+
         content.addView(header("Safety"))
         content.addView(switchRow(
             "Block popups",
@@ -226,6 +236,11 @@ class SettingsActivity : BaseActivity() {
             SettingsRepository.blockPopups = checked
             SettingsRepository.save()
         })
+
+        content.addView(row(
+            "Saved sign-ins",
+            "${SignInRepository.count()} site(s) stay signed in when history is cleared"
+        ) { Panels.signIns(this) })
 
         content.addView(header("Translate"))
         content.addView(row("Target language", Translator.labelFor(SettingsRepository.translateTarget)) {

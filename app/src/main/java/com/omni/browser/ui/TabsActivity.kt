@@ -524,7 +524,8 @@ class TabsActivity : BaseActivity() {
             "＋   Add new tab",
             "🎨   Change folder color",
             "✎   Change folder name",
-            if (group.locked) "🔓   Unlock folder" else "🔒   Lock folder"
+            if (group.locked) "🔓   Unlock folder" else "🔒   Lock folder",
+            "✕   Close folder"
         )
         MaterialAlertDialogBuilder(this)
             .setTitle("📁  " + TabsRepository.labelOf(group))
@@ -552,7 +553,7 @@ class TabsActivity : BaseActivity() {
                             }
                         }
                     }
-                    else -> {
+                    3 -> {
                         val error = TabsRepository.setGroupLocked(group.id, !group.locked)
                         if (error != null) {
                             Ui.toast(this, error)
@@ -566,6 +567,7 @@ class TabsActivity : BaseActivity() {
                             )
                         }
                     }
+                    else -> closeFolder(group)
                 }
             }
             .setNeutralButton("More…") { _, _ -> showGroupMenuFull(group) }
@@ -619,6 +621,34 @@ class TabsActivity : BaseActivity() {
                 }
             }
             .show()
+    }
+
+    /** 30.6: closes the whole tab group. Its tabs leave the switcher and go to Recently closed. */
+    private fun closeFolder(group: TabGroup) {
+        if (group.locked) {
+            Ui.toast(this, "Unlock “${TabsRepository.labelOf(group)}” first")
+            return
+        }
+        val name = TabsRepository.labelOf(group)
+        val count = TabsRepository.tabsIn(group.id).size
+        Ui.confirm(
+            this,
+            "Close folder “$name”?",
+            "Its $count tab(s) will be closed. Pinned tabs in it close too.",
+            "Close folder"
+        ) {
+            val tabs = TabsRepository.tabsIn(group.id)
+            val error = TabsRepository.deleteGroup(group.id)
+            if (error != null) {
+                Ui.toast(this, error)
+            } else {
+                tabs.forEach { ClosedTabsRepository.add(it.url, it.title, group.id) }
+                if (insideGroupId == group.id) insideGroupId = ""
+                ChangeBus.tabsChanged()
+                reload()
+                Ui.toast(this, "Folder “$name” closed")
+            }
+        }
     }
 
     private fun showTabMenu(tab: BrowserTab) {
@@ -944,8 +974,7 @@ class TabsActivity : BaseActivity() {
             }
         )
 
-        // 7.4: the folder's ⋮ sits in the card's own top bar, at the top-right of
-        // the card — nothing floats over the picture any more.
+        // 30.6: the folder's ⋮ sits at the left of the card's own top bar
         val more = TextView(this)
         more.id = R.id.btnGroupMore
         more.text = "⋮"
@@ -957,8 +986,9 @@ class TabsActivity : BaseActivity() {
         more.visibility = View.GONE
         topBar.addView(
             more,
+            0,
             LinearLayout.LayoutParams(Ui.dp(this, 34f), Ui.dp(this, 34f)).apply {
-                marginStart = Ui.dp(this@TabsActivity, 2f)
+                marginEnd = Ui.dp(this@TabsActivity, 2f)
             }
         )
 

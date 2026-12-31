@@ -12,6 +12,7 @@ object SettingsRepository {
     var homepage: String = ""
     var adBlockEnabled: Boolean = true
     var cosmeticFilterEnabled: Boolean = true
+    var screenLockFocus: Boolean = true     // 30.6: the page does not move on its own
     var desktopMode: Boolean = false
     var capitalizeWords: Boolean = false   // 9.0: capitalise the first letter of every word
     var javascriptEnabled: Boolean = true
@@ -65,6 +66,7 @@ object SettingsRepository {
             homepage = o.optString("homepage", homepage)
             adBlockEnabled = o.optBoolean("adBlockEnabled", adBlockEnabled)
             cosmeticFilterEnabled = o.optBoolean("cosmeticFilterEnabled", cosmeticFilterEnabled)
+            screenLockFocus = o.optBoolean("screenLockFocus", screenLockFocus)
             desktopMode = o.optBoolean("desktopMode", desktopMode)
             capitalizeWords = o.optBoolean("capitalizeWords", capitalizeWords)
             o.optJSONArray("feedPagingSites")?.let { list ->
@@ -152,6 +154,7 @@ object SettingsRepository {
                 put("homepage", homepage)
                 put("adBlockEnabled", adBlockEnabled)
                 put("cosmeticFilterEnabled", cosmeticFilterEnabled)
+                put("screenLockFocus", screenLockFocus)
                 put("desktopMode", desktopMode)
                 put("capitalizeWords", capitalizeWords)
                 put("feedPagingSites", org.json.JSONArray(feedPagingSites.toList()))

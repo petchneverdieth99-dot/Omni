@@ -58,6 +58,7 @@ import com.omni.browser.browser.LongPressScript
 import com.omni.browser.browser.SearchSuggest
 import com.omni.browser.browser.SiteIdentity
 import com.omni.browser.browser.AbuseList
+import com.omni.browser.browser.ScreenLock
 import com.omni.browser.browser.Blocker
 import com.omni.browser.data.BlockLevel
 import com.omni.browser.browser.DnsProviders
@@ -78,6 +79,7 @@ import com.omni.browser.browser.StealthScript
 import com.omni.browser.data.BackupManager
 import com.omni.browser.data.Bookmark
 import com.omni.browser.data.BookmarksRepository
+import com.omni.browser.data.SignInRepository
 import com.omni.browser.data.ChangeBus
 import com.omni.browser.data.ClosedTabsRepository
 import com.omni.browser.data.DesktopSitesRepository
@@ -186,7 +188,6 @@ class MainActivity : BaseActivity() {
     private lateinit var btnReload: TextView
     private lateinit var findBar: LinearLayout
     private lateinit var findInput: EditText
-    private lateinit var btnScrollLock: TextView
     private lateinit var findCount: TextView
     private lateinit var switchAdBlock: Switch
     private lateinit var switchDesktop: Switch
@@ -194,8 +195,8 @@ class MainActivity : BaseActivity() {
     private lateinit var switchFeedPages: Switch
 
     private val webViews = HashMap<String, WebView>()
-    // 7.10: the tabs whose reader position is locked (cleared when the tab starts a new page)
-    private val lockedTabs = HashSet<String>()
+    // 30.6: hosts a private tab visited; their cookies are cleared when the private group closes
+    private val incognitoHosts = HashSet<String>()
     // 14.0: a blank page is loaded again once from a clean start; this remembers which
     private val blankRetried = HashSet<String>()
     // 11.0: the tabs whose next finished load may put the reader back where they were: the
@@ -614,9 +615,11 @@ class MainActivity : BaseActivity() {
             override fun afterTextChanged(s: android.text.Editable?) {}
         })
         findViewById<TextView>(R.id.btnFindPrev).setOnClickListener {
+            allowPageMove()
             currentWebView()?.findNext(false)
         }
         findViewById<TextView>(R.id.btnFindNext).setOnClickListener {
+            allowPageMove()
             currentWebView()?.findNext(true)
         }
         findViewById<TextView>(R.id.btnFindClose).setOnClickListener { closeFindBar() }
@@ -716,12 +719,6 @@ class MainActivity : BaseActivity() {
         findViewById<TextView>(R.id.btnScrollLog).setOnClickListener {
             drawerLayout.closeDrawers()
             showScrollLog()
-        }
-        // 7.10: lock the reader's place where it is, so a jump nobody made is undone.
-        btnScrollLock = findViewById(R.id.btnScrollLock)
-        btnScrollLock.setOnClickListener {
-            drawerLayout.closeDrawers()
-            toggleScrollLock()
         }
         findViewById<TextView>(R.id.btnVideo).setOnClickListener {
             drawerLayout.closeDrawers()
@@ -892,13 +889,6 @@ class MainActivity : BaseActivity() {
     private fun applyChrome() {
         val tab = TabsRepository.activeTab()
         val url = tab?.url ?: ""
-        if (::btnScrollLock.isInitialized) {
-            btnScrollLock.text = if (lockedTabs.contains(TabsRepository.activeTabId)) {
-                "🔓   Unlock scroll position"
-            } else {
-                "🔒   Lock scroll position"
-            }
-        }
         if (!urlInput.hasFocus()) {
             urlInput.setText(if (SearchEngine.isHomeUrl(url)) "" else url)
         }
@@ -932,25 +922,6 @@ class MainActivity : BaseActivity() {
     }
 
     /** 7.6: shows the recorded upward jumps, with copy and clear. Memory only. */
-    private fun toggleScrollLock() {
-        val tabId = TabsRepository.activeTabId
-        val webView = currentWebView() ?: return
-        val nowLocked = if (lockedTabs.contains(tabId)) {
-            lockedTabs.remove(tabId)
-            false
-        } else {
-            lockedTabs.add(tabId)
-            true
-        }
-        webView.evaluateJavascript(ScrollMemory.lockCall(nowLocked), null)
-        updateChrome()
-        android.widget.Toast.makeText(
-            this,
-            if (nowLocked) "Scroll locked: jumps are undone" else "Scroll unlocked",
-            android.widget.Toast.LENGTH_SHORT
-        ).show()
-    }
-
     private fun showScrollLog() {
         val count = ScrollDiagnostics.count()
         val body = if (count == 0) {
@@ -1665,13 +1636,29 @@ class MainActivity : BaseActivity() {
         }
     }
 
+    /**
+     * 30.6: a private group with no tabs left is cleared. Only the cookies of sites visited in
+     * private are removed, and never those of a signed-in site or of a site with an open normal
+     * tab, so closing a private group does not sign the reader out of anything else.
+     */
     private fun cleanupIncognito() {
         val groups = TabsRepository.groups.filter { it.incognito }
         if (groups.isEmpty()) return
         groups.forEach { group ->
             if (TabsRepository.tabsIn(group.id).isEmpty()) {
                 try {
-                    CookieManager.getInstance().removeAllCookies(null)
+                    val keep = HashSet<String>()
+                    keep.addAll(SignInRepository.sites())
+                    TabsRepository.tabs
+                        .filter { TabsRepository.group(it.groupId)?.incognito != true }
+                        .mapNotNull { Ui.hostOf(it.url).takeIf { host -> host.isNotBlank() } }
+                        .forEach { keep.add(SiteIdentity.siteOf(it)) }
+                    incognitoHosts
+                        .map { SiteIdentity.siteOf(it) }
+                        .filter { it !in keep }
+                        .distinct()
+                        .forEach { SignInRepository.expireCookies(it) }
+                    incognitoHosts.clear()
                     CookieManager.getInstance().flush()
                     webViews.values.forEach { view -> view.clearCache(true) }
                 } catch (t: Throwable) {
@@ -1825,6 +1812,8 @@ class MainActivity : BaseActivity() {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                 // 30.3: each document-start script first checks the site's flag and does nothing when
                 // the reader turned blocking off for that site
+                // 30.6: Screen Lock Focus runs before any page script (top frame only, see ScreenLock)
+                WebViewCompat.addDocumentStartJavaScript(view, ScreenLock.SCRIPT, setOf("*"))
                 WebViewCompat.addDocumentStartJavaScript(view, siteGated(AdOverlayGuard.SCRIPT), setOf("*"))
                 // 19.0: skips the video ads (skip buttons, fast-forward of ad video)
                 if (SettingsRepository.adBlockEnabled) {
@@ -2636,6 +2625,7 @@ class MainActivity : BaseActivity() {
             findCount.text = ""
             return
         }
+        allowPageMove()
         view.findAllAsync(query)
     }
 
@@ -2657,6 +2647,12 @@ class MainActivity : BaseActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     private fun createTabWebView(tab: com.omni.browser.data.BrowserTab, loadNow: Boolean): WebView {
         val view = PinchWebView(this)
+        // 30.6: the page's renderer keeps its priority in the background, so Android is less likely to end it
+        try {
+            view.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+        } catch (t: Throwable) {
+            // older WebView: the default policy applies
+        }
         view.tag = tab.id
         injectAdGuard(view)
         // 14.0: a pinch that leaves the page zoomed in freezes the page until it is zoomed back
@@ -2800,6 +2796,11 @@ class MainActivity : BaseActivity() {
     private fun popupBlockingOn(popupId: String): Boolean {
         val owner = popupOwner[popupId] ?: return true
         return blockLevelOf(openPageUrl[owner]) != BlockLevel.OFF
+    }
+
+    /** 30.6: a find or a similar action moves the page on purpose, so the screen lock lets it through. */
+    private fun allowPageMove() {
+        currentWebView()?.evaluateJavascript("window.__omniAllowScroll && window.__omniAllowScroll(1500)", null)
     }
 
     /** 27.0: the page a tab shows, read without touching the WebView (the network thread asks too). */
@@ -3003,8 +3004,8 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
 
         override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
             super.onPageStarted(view, url, favicon)
-            // 7.10: a new page is never locked
-            (view.tag as? String)?.let { lockedTabs.remove(it) }
+            // 30.6: Screen Lock Focus is on or off for this page, as set in Settings
+            view.evaluateJavascript("window.__omniScreenLockOn = ${SettingsRepository.screenLockFocus};", null)
             (view.tag as? String)?.let { openPageUrl[it] = url }
             // 14.0: a new page is not frozen, whatever the last one was
             (view as? PinchWebView)?.resetForNewPage()
@@ -3096,6 +3097,14 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
             // 27.0: a finished page is no longer loading, so the progress line cannot stay on screen
             setTabLoading(tabId, 100)
             val clean = normalizeUrl(url)
+            // 30.6: a normal tab that is signed in to a site remembers it; a private tab's host is tracked
+            if (url.startsWith("http")) {
+                if (TabsRepository.group(TabsRepository.tab(tabId)?.groupId ?: "")?.incognito == true) {
+                    Ui.hostOf(url).takeIf { it.isNotBlank() }?.let { incognitoHosts.add(it) }
+                } else {
+                    SignInRepository.noteFrom(url, CookieManager.getInstance().getCookie(url))
+                }
+            }
             // 30.3: a bookmarked page keeps a picture for the bookmark manager, taken once it has settled
             if (url.startsWith("http") && BookmarksRepository.isBookmarked(url)) {
                 mainHandler.postDelayed({
@@ -3139,7 +3148,6 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
                     view.evaluateJavascript(ScrollMemory.restoreCall(saved), null)
                 } else {
                     ScrollMemory.save(applicationContext, url, 0)
-                    view.evaluateJavascript(ScrollMemory.lockCall(false), null)
                     view.evaluateJavascript(ScrollMemory.startAtTopCall(), null)
                 }
             } else {

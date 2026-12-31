@@ -10,10 +10,7 @@ import android.content.Context
  * the same place instead of the top. The page is not allowed to overwrite a saved place while the
  * page is still being put back (the content is still loading, so an early position is short).
  *
- * Lock: from the right sidebar, the reader can lock the current position. While locked, any
- * single upward move of 300 px or more (a jump nobody's finger made, such as a focus that drags the
- * page up) is undone. Normal scrolling, with a finger or a fling, is not affected. The lock ends
- * when the page changes address, or when it is unlocked.
+ * 30.6: the manual lock is gone. ScreenLock (Screen Lock Focus) keeps the page still, by default.
  */
 object ScrollMemory {
 
@@ -74,9 +71,6 @@ object ScrollMemory {
 
     fun restoreCall(y: Int): String =
         "window.__omniScrollRestore && window.__omniScrollRestore($y)"
-
-    fun lockCall(on: Boolean): String =
-        "window.__omniScrollLock && window.__omniScrollLock($on)"
 
     /** 12.0: a page that was not restored starts at its top, and is held there for a moment. */
     fun startAtTopCall(): String = "window.__omniScrollTop && window.__omniScrollTop()"
@@ -157,8 +151,8 @@ object ScrollMemory {
   // to an old place while it loads does not carry the reader down. A #fragment (a jump to a
   // section) is not held, and any touch by the reader releases the hold at once.
   function startAtTop() {
-    locked = false;
     readerTouched = false;
+    if (window.__omniAllowScroll) { window.__omniAllowScroll(2600); }
     holdUntil = location.hash ? 0 : Date.now() + 2500;
     lastSent = -1;
     try { window.scrollTo({ top: 0, left: 0, behavior: 'instant' }); } catch (e) { window.scrollTo(0, 0); }
@@ -187,6 +181,7 @@ object ScrollMemory {
     target = Math.round(Number(target) || 0);
     if (target <= 0 || restoring) { return; }
     restoring = true;
+    if (window.__omniAllowScroll) { window.__omniAllowScroll(31000); }
     var started = Date.now();
     var userMoved = false;
     var myGeneration = generation;
@@ -197,6 +192,7 @@ object ScrollMemory {
     }
     function finish(ok) {
       restoring = false;
+      if (window.__omniAllowScroll) { window.__omniAllowScroll(0); }
       for (var j = 0; j < events.length; j++) {
         window.removeEventListener(events[j], userTouched, true);
       }
@@ -213,30 +209,17 @@ object ScrollMemory {
     tick();
   };
 
-  // ------------------------------------------------------------------ lock
-  var locked = false;
-  var lockHref = '';
+  // ------------------------------------------------------- hold at the top
+  // A page held at its top (see startAtTop) is pulled back to 0 until the reader touches it.
+  // The screen lock itself is ScreenLock; this only keeps the hold.
   var lastY = window.pageYOffset || 0;
   var lastGoodY = lastY;
-
-  window.__omniScrollLock = function (on) {
-    locked = !!on;
-    lockHref = location.href;
-    lastY = lastGoodY = window.pageYOffset || 0;
-    return locked;
-  };
 
   window.addEventListener('scroll', function () {
     var now = window.pageYOffset || 0;
     if (Date.now() < holdUntil && !readerTouched && now > 0 && !restoring) {
       try { window.scrollTo({ top: 0, left: 0, behavior: 'instant' }); } catch (e) { window.scrollTo(0, 0); }
       lastY = lastGoodY = 0;
-      return;
-    }
-    if (locked && location.href !== lockHref) { locked = false; }   // a new page is not held
-    if (locked && !restoring && lastY - now >= 300) {
-      window.scrollTo({ top: lastGoodY, left: 0, behavior: 'instant' });
-      lastY = lastGoodY;
       return;
     }
     lastY = now;

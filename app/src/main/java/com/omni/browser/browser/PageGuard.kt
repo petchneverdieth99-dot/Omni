@@ -229,17 +229,37 @@ object PageGuard {
       var SUGGEST_SEL = '[role="listbox"],[role="option"],[role="menu"],[role="menuitem"],' +
         '[role="combobox"] ~ *,[class*="suggest" i],[class*="autocomplete" i],' +
         '[class*="typeahead" i],[class*="listbox" i],[class*="dropdown-menu" i],' +
-        '[class*="select-menu" i],[id*="suggest" i],[id*="autocomplete" i]';
+        '[class*="select-menu" i],[id*="suggest" i],[id*="autocomplete" i],' +
+        '[class*="select2" i],[class*="choices" i],[class*="chosen" i],[class*="multiselect" i],' +
+        '[class*="taglist" i],[class*="tag-list" i],[class*="genre" i],[class*="gender" i]';
+      // 30.6: any item of a list that opens over the page (a combobox panel, a dropdown, a tag
+      // picker) counts too, however the site names its classes
+      var LIST_SEL = 'li,[role="listitem"],[role="presentation"],label,[data-value],' +
+        '[class*="option" i],[class*="item" i],[class*="chip" i],[class*="tag" i],[class*="choice" i],' +
+        '[class*="pick" i],[class*="select" i],[class*="dropdown" i],[class*="combo" i]';
       var isFieldEl = function (el) {
         if (!el) { return false; }
         var tag = (el.tagName || '').toLowerCase();
         return tag === 'input' || tag === 'textarea' || !!el.isContentEditable;
       };
+      // an element that is laid over the page (absolute or fixed), or inside one
+      var overPage = function (el) {
+        for (var n = el, depth = 0; n && n !== doc.body && n !== doc.documentElement && depth < 12; n = n.parentElement, depth++) {
+          var position = window.getComputedStyle(n).position;
+          if (position === 'absolute' || position === 'fixed') { return true; }
+        }
+        return false;
+      };
       var keepField = function (event) {
         try {
           var target = event.target;
           if (!isFieldEl(doc.activeElement) || isFieldEl(target)) { return; }
-          if (!target || !target.closest || !target.closest(SUGGEST_SEL)) { return; }
+          if (!target || !target.closest) { return; }
+          if (!target.closest(SUGGEST_SEL)) {
+            var item = target.closest(LIST_SEL);
+            if (!item || !overPage(item)) { return; }
+          }
+          // the press is taken here: the field keeps the cursor, and the item still gets its tap
           if (event.cancelable) { event.preventDefault(); }
         } catch (e) { }
       };
