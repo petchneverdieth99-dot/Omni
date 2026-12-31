@@ -18,8 +18,8 @@ import android.webkit.WebView
  */
 object FeedPager {
 
-    /** Items per page. */
-    const val PAGE_SIZE = 20
+    /** Items per page (31.0: 10, was 20). */
+    const val PAGE_SIZE = 10
 
     fun enableScript(): String = SCRIPT + ";window.__omniFeedPager && window.__omniFeedPager.set(true);"
 
@@ -39,7 +39,7 @@ object FeedPager {
 (function () {
   if (window.__omniFeedPager) { return; }
 
-  var PAGE = 20;
+  var PAGE = 10;
   var MIN_ITEMS = 6;
   var MIN_TEXT = 20;
   var HIDDEN = 'omni-feed-hidden';
@@ -182,8 +182,65 @@ object FeedPager {
       '#' + BAR_ID + ' button[aria-current="page"]{background:rgba(127,127,127,.32);font-weight:700}' +
       '#' + BAR_ID + ' button:disabled{opacity:.4;cursor:default}' +
       '#' + BAR_ID + ' .omni-feed-gap{padding:0 4px;opacity:.6}' +
-      '#' + BAR_ID + ' .omni-feed-info{flex-basis:100%;text-align:center;font-size:12px;opacity:.7;margin-top:4px}';
+      '#' + BAR_ID + ' .omni-feed-info{flex-basis:100%;text-align:center;font-size:12px;opacity:.7;margin-top:4px}' +
+      '#' + BAR_ID + ' .omni-feed-jump{display:flex;align-items:center;gap:6px;margin:0}' +
+      '#' + BAR_ID + ' .omni-feed-jump input{width:76px;height:36px;box-sizing:border-box;padding:0 8px;' +
+      'border:1px solid rgba(127,127,127,.4);border-radius:9px;background:transparent;color:inherit;font:inherit}';
     (document.head || document.documentElement).appendChild(style);
+  }
+
+  // 31.0: the page the reader is on is kept per address for this tab. A reload or a back
+  // step brings the reader back to it; a fresh visit starts at the first page.
+  function pageKey() {
+    return 'omni-feed-page|' + location.origin + location.pathname + location.search;
+  }
+
+  function rememberPage(n) {
+    try { sessionStorage.setItem(pageKey(), String(n)); } catch (e) { }
+  }
+
+  function recalledPage() {
+    try { return parseInt(sessionStorage.getItem(pageKey()), 10) || 1; } catch (e) { return 1; }
+  }
+
+  function cameBack() {
+    try {
+      var nav = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
+      return !!nav && (nav.type === 'reload' || nav.type === 'back_forward');
+    } catch (e) { return false; }
+  }
+
+  // the number box: type a page number and press Go (or the keyboard's Go / Done)
+  var jumpForm = null;
+  function getJumpForm() {
+    if (jumpForm) { return jumpForm; }
+    var form = document.createElement('form');
+    form.className = 'omni-feed-jump';
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+      jumpTo();
+    });
+    var input = document.createElement('input');
+    input.type = 'number';
+    input.min = '1';
+    input.inputMode = 'numeric';
+    input.placeholder = 'Page';
+    input.setAttribute('aria-label', 'Go to page');
+    form.appendChild(input);
+    var go = document.createElement('button');
+    go.type = 'submit';
+    go.textContent = 'Go';
+    form.appendChild(go);
+    jumpForm = form;
+    return form;
+  }
+
+  function jumpTo() {
+    var input = jumpForm ? jumpForm.querySelector('input') : null;
+    var n = input ? parseInt(input.value, 10) : NaN;
+    if (input) { input.value = ''; }
+    if (n >= 1) { goTo(n); }
   }
 
   function pageNumbers(current, last) {
@@ -216,7 +273,7 @@ object FeedPager {
     event.stopPropagation();
     var target = event.target;
     var button = target && target.closest ? target.closest('button') : null;
-    if (!button || button.disabled) { return; }
+    if (!button || button.disabled || !button.hasAttribute('data-page')) { return; }
     event.preventDefault();
     var action = button.getAttribute('data-page');
     if (action === 'prev') {
@@ -260,9 +317,10 @@ object FeedPager {
         }
       }
       bar.appendChild(makeButton('\u203A', 'next', busy, false));
+      bar.appendChild(getJumpForm());
       var info = document.createElement('div');
       info.className = 'omni-feed-info';
-      info.textContent = 'Items ' + (start + 1) + '\u2013' + end + ' of ' + total +
+      info.textContent = 'Page ' + page + ' \u00B7 items ' + (start + 1) + '\u2013' + end +
         (busy ? ' \u00B7 loading more\u2026' : (endReached ? ' \u00B7 end of feed' : ''));
       bar.appendChild(info);
     }
@@ -342,6 +400,7 @@ object FeedPager {
     busy = false;
     page = target;
     endReached = false;
+    rememberPage(page);
     sync();
     var first = items[(page - 1) * PAGE];
     if (first) {
@@ -397,6 +456,7 @@ object FeedPager {
 
   function enable() {
     enabled = true;
+    var restore = cameBack() ? recalledPage() : 1;
     page = 1;
     endReached = false;
     busy = false;
@@ -406,6 +466,8 @@ object FeedPager {
     if (observer) { observer.observe(document.documentElement, { childList: true, subtree: true }); }
     ensureStyle();
     sync();
+    // a reload or a back step: the reader goes back to the page they were on
+    if (restore > 1) { goTo(restore); }
   }
 
   function disable() {

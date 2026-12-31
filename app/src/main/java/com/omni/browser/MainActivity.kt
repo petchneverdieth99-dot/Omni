@@ -59,6 +59,7 @@ import com.omni.browser.browser.SearchSuggest
 import com.omni.browser.browser.SiteIdentity
 import com.omni.browser.browser.AbuseList
 import com.omni.browser.browser.ScreenLock
+import com.omni.browser.browser.SearchPage
 import com.omni.browser.browser.Blocker
 import com.omni.browser.data.BlockLevel
 import com.omni.browser.browser.DnsProviders
@@ -155,6 +156,10 @@ class MainActivity : BaseActivity() {
     private var lastTouchAt = 0L
     private var lastTouchWasAnchor = false
     private var touchDownX = 0f
+    /** 31.0: the address box had the focus when the current touch went down. */
+    private var typingAtDown = false
+    /** 31.0: typing was ended on purpose (Done, Back, a suggestion) during the current touch. */
+    private var typingEnded = false
     private var addressSwipe = false
     private var touchDownY = 0f
     // 10.0: one touch makes at most one long-press menu. The touch timer and the WebView's
@@ -195,6 +200,9 @@ class MainActivity : BaseActivity() {
     private lateinit var switchFeedPages: Switch
 
     private val webViews = HashMap<String, WebView>()
+    // 31.0: the page state of tabs that are asleep (their WebView is released)
+    private val sleepingStates = HashMap<String, Bundle>()
+
     // 30.6: hosts a private tab visited; their cookies are cleared when the private group closes
     private val incognitoHosts = HashSet<String>()
     // 14.0: a blank page is loaded again once from a clean start; this remembers which
@@ -361,6 +369,8 @@ class MainActivity : BaseActivity() {
 
     override fun onPause() {
         super.onPause()
+        // 31.0: leaving the app ends typing, so the keyboard is never left on screen
+        hideKeyboard()
         TabsRepository.save()
         try {
             CookieManager.getInstance().flush()
@@ -604,6 +614,7 @@ class MainActivity : BaseActivity() {
         // 12.0: focus never opens the keyboard; only a tap on the address bar does
         Keyboard.quiet(urlInput)
         urlInput.setOnEditorActionListener { _, _, _ ->
+            // Done / Go: an empty box ends typing too, so the keyboard never stays behind
             navigateToInput()
             true
         }
@@ -694,7 +705,7 @@ class MainActivity : BaseActivity() {
                 Ui.toast(this, if (checked) "Every word starts with a capital" else "Capitals off")
             }
         }
-        // 11.0 / 21.0: infinite feeds in pages of 20, switched on per site (only that site's pages change)
+        // 11.0 / 21.0 / 31.0: infinite feeds in pages of 10 (Have A Page), switched on per site
         switchFeedPages.isChecked = SettingsRepository.feedPagingFor(Ui.hostOf(activeUrl()))
         switchFeedPages.setOnCheckedChangeListener { _, checked ->
             val site = SettingsRepository.siteKey(Ui.hostOf(activeUrl()))
@@ -713,7 +724,7 @@ class MainActivity : BaseActivity() {
                         FeedPager.apply(page, checked)
                     }
                 }
-                Ui.toast(this, if (checked) "Feeds on $site open 20 at a time" else "Feeds on $site show every item")
+                Ui.toast(this, if (checked) "Have A Page is on for $site: 10 items a page" else "Feeds on $site show every item")
             }
         }
         // 21.0: the DNS choice
@@ -1051,28 +1062,34 @@ class MainActivity : BaseActivity() {
     }
 
     private fun hideKeyboard() {
-        Keyboard.close(urlInput)
+        // every explicit end of typing (Done, Back, a screen change) goes through finish
+        typingEnded = true
+        if (::urlInput.isInitialized) Keyboard.finish(urlInput)
     }
 
     /**
-     * 12.0: a tap that is not a drag and lands outside the text box being typed in closes the
-     * keyboard. Nothing else closes it: focus changes, tabs and pages leave it alone.
+     * 31.0: typing is not ended by a tap outside the address box. A touch that lands on the page
+     * or the home screen while the box is being typed in hands the focus back to the box, so the
+     * keyboard stays. Typing ends only by Done, Back, or a screen change.
      */
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 touchDownX = ev.rawX
                 touchDownY = ev.rawY
+                typingAtDown = urlInput.hasFocus()
+                typingEnded = false
                 // 29.1: a swipe that starts on the address bar switches tabs
                 addressSwipe = insideView(findViewById<View>(R.id.addressPill), ev.rawX, ev.rawY)
             }
             MotionEvent.ACTION_UP -> {
-                val slop = android.view.ViewConfiguration.get(this).scaledTouchSlop
-                val moved = Math.hypot(
-                    (ev.rawX - touchDownX).toDouble(),
-                    (ev.rawY - touchDownY).toDouble()
-                ) > slop
-                if (!moved) Keyboard.dismissIfOutside(currentFocus, ev.rawX, ev.rawY)
+                if (typingAtDown && !urlInput.hasFocus() &&
+                    (insideView(webContainer, ev.rawX, ev.rawY) || insideView(homePage, ev.rawX, ev.rawY))
+                ) {
+                    // the page or the home screen took the focus: the address box gets it back
+                    mainHandler.post { if (!typingEnded && !urlInput.hasFocus()) Keyboard.reclaim(urlInput) }
+                }
+                typingAtDown = false
                 if (addressSwipe) {
                     addressSwipe = false
                     val dx = ev.rawX - touchDownX
@@ -1505,8 +1522,8 @@ class MainActivity : BaseActivity() {
         }
         TabsRepository.selectTab(tabId)
         // 12.0: the screen changes tab, so the address bar lets go of focus and the keyboard
-        // with it. Nothing reopens the keyboard afterwards; only a tap does.
-        Keyboard.close(urlInput)
+        // with it. Nothing reopens the keyboard afterwards; only a tap does. (31.0: always hidden.)
+        hideKeyboard()
         homePage.closeKeyboard()
         if (SearchEngine.isStartPage(tab.url)) {
             // pinned tabs keep running, parked behind the start page
@@ -1517,6 +1534,7 @@ class MainActivity : BaseActivity() {
             displayedTabId = tabId
             paintProgress(tabId)
             updateChrome()
+            sleepOtherGroups()
             return
         }
         homePage.visibility = View.GONE
@@ -1524,9 +1542,19 @@ class MainActivity : BaseActivity() {
         dropStaleBlankView(tabId)
         var view = webViews[tabId]
         if (view == null) {
-            view = createTabWebView(tab, loadNow = true)
+            // 31.0: a sleeping tab comes back with its saved page state; a tab with no state loads its address
+            val saved = sleepingStates.remove(tabId)
+            view = createTabWebView(tab, loadNow = saved == null)
             webViews[tabId] = view
             webContainer.addView(view)
+            if (saved != null) {
+                val restored = try {
+                    view.restoreState(saved)
+                } catch (t: Throwable) {
+                    null
+                }
+                if (restored == null) view.loadUrl(tab.url)
+            }
         }
         // 7.0: pinned tabs are never hidden — hiding a WebView is what stops its
         // page from running. They stay attached and visible, drawn behind the
@@ -1551,6 +1579,50 @@ class MainActivity : BaseActivity() {
         // the bar now belongs to the tab that just came on screen
         paintProgress(tabId)
         updateChrome()
+        sleepOtherGroups()
+    }
+
+    /**
+     * 31.0: the tabs of the other groups go to sleep: each one keeps its page state and its
+     * WebView is released, so the memory of the groups the reader is not in goes back to Android.
+     * The tab is restored in showTab when the reader comes back to it. Pinned tabs stay awake.
+     */
+    private fun sleepOtherGroups() {
+        val activeGroup = TabsRepository.tab(displayedTabId ?: return)?.groupId ?: return
+        TabsRepository.tabs
+            .filter { it.groupId != activeGroup && !it.pinned && it.id != displayedTabId }
+            .forEach { sleepTab(it.id) }
+    }
+
+    private fun sleepTab(tabId: String) {
+        if (tabId == displayedTabId) return
+        val view = webViews[tabId] ?: return
+        if (TabsRepository.tab(tabId)?.pinned == true) return
+        val state = Bundle()
+        try {
+            if (view.saveState(state) == null) return
+        } catch (t: Throwable) {
+            return
+        }
+        sleepingStates[tabId] = state
+        webViews.remove(tabId)
+        try {
+            (view.parent as? ViewGroup)?.removeView(view)
+            view.stopLoading()
+            view.destroy()
+        } catch (t: Throwable) {
+            // already gone
+        }
+    }
+
+    /** 31.0: when Android is short of memory, every tab that is not on screen goes to sleep. */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE) {
+            TabsRepository.tabs
+                .filter { !it.pinned && it.id != displayedTabId }
+                .forEach { sleepTab(it.id) }
+        }
     }
 
     private fun closeTab(tabId: String) {
@@ -1570,6 +1642,7 @@ class MainActivity : BaseActivity() {
             ClosedTabsRepository.add(url, tab.title, tab.groupId)
         }
         Thumbnails.drop(tabId)
+        sleepingStates.remove(tabId)
         webViews.remove(tabId)?.let { view ->
             try {
                 webContainer.removeView(view)
@@ -1906,7 +1979,11 @@ class MainActivity : BaseActivity() {
 
     private fun navigateToInput() {
         val input = urlInput.text.toString().trim()
-        if (input.isEmpty()) return
+        if (input.isEmpty()) {
+            hideKeyboard()
+            hideSuggestions()
+            return
+        }
         urlInput.clearFocus()
         hideKeyboard()
         hideSuggestions()
@@ -2661,8 +2738,10 @@ class MainActivity : BaseActivity() {
         }
         view.tag = tab.id
         injectAdGuard(view)
-        // 14.0: a pinch that leaves the page zoomed in freezes the page until it is zoomed back
-        view.onZoomedInChanged = { on -> view.evaluateJavascript(PinchFreeze.callScript(on), null) }
+        // 31.0: the page is held still from the first finger of a pinch until the zoom is back at its
+        // opening scale (zoomed in = held; zoomed out to the opening scale = free again)
+        view.onPinchStarted = { view.evaluateJavascript(PinchFreeze.callScript(true), null) }
+        view.onPinchEnded = { on -> view.evaluateJavascript(PinchFreeze.callScript(on), null) }
         view.layoutParams = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
@@ -2982,7 +3061,19 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
                 // 28.2: every main-frame page loads, whatever its host (the reader asked to browse
                 // any site). Popups are still closed by their own checks.
                 // 24.0: the page itself is fetched over the chosen DNS (null = the WebView loads it)
+                // 31.0: the search address is answered here: SearXNG results, built by SearchPage
+                if (request.url.host == SearchPage.HOST) {
+                    val html = try {
+                        SearchPage.render(request.url.toString())
+                    } catch (t: Throwable) {
+                        ""
+                    }
+                    return WebResourceResponse("text/html", "UTF-8", ByteArrayInputStream(html.toByteArray(Charsets.UTF_8)))
+                }
                 return secureFetch(view, request)
+            }
+            if (request.url.host == SearchPage.HOST) {
+                return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
             }
             // 12.0: remember the video files this page asks for, from the network itself
             (view.tag as? String)?.let { id ->
@@ -3159,7 +3250,7 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
             } else {
                 restoreOnNextLoad.remove(tabId)
             }
-            // 11.0: infinite feeds are read in pages of 20 (a page without a feed is left alone)
+            // 11.0 / 31.0: infinite feeds are read in pages of 10 (a page without a feed is left alone)
             if (clean.startsWith("http") && SettingsRepository.feedPagingFor(Ui.hostOf(clean))) {
                 view.evaluateJavascript(FeedPager.enableScript(), null)
             }

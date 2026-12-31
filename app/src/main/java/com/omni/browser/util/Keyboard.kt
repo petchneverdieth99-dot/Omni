@@ -14,8 +14,11 @@ import android.widget.EditText
  *   changes or the focus moving to the first field on screen leaves the keyboard closed. Text
  *   boxes are set up with [quiet], which tells Android not to open the keyboard on focus.
  * - A real tap on a text box opens it ([open], called from that box's click listener).
- * - While the user types, only two things close it: the Done/Go key, and a tap on the screen
- *   outside the box being typed in ([dismissIfOutside]).
+ * - While the user types, the keyboard stays open. Typing ends only by an explicit action: the
+ *   Done/Go key, the Back button, or a tab / screen change. Each of those calls [finish], which
+ *   always hides the keyboard and gives the focus up, so it can never be left on screen.
+ * - A tap outside the box does NOT end typing. A touch that moves the focus to the page is
+ *   handed back with [reclaim].
  */
 object Keyboard {
 
@@ -66,17 +69,30 @@ object Keyboard {
     }
 
     /**
-     * Called for a tap that was not a drag. When a text box has focus and the tap landed
-     * outside it, the keyboard closes. Taps inside the box, and taps on a web page's own
-     * fields (the page handles those), are left alone.
+     * Ends typing for good: hides the keyboard and gives up the focus of [view], whether or not it
+     * has it. Every explicit way of finishing (Done, Back, leaving the screen) goes through here.
      */
-    fun dismissIfOutside(focus: View?, rawX: Float, rawY: Float) {
-        if (focus !is EditText || !focus.isAttachedToWindow || !focus.isShown) return
-        val location = IntArray(2)
-        focus.getLocationOnScreen(location)
-        val inside = rawX >= location[0] && rawX <= location[0] + focus.width &&
-            rawY >= location[1] && rawY <= location[1] + focus.height
-        if (!inside) close(focus)
+    fun finish(view: View) {
+        try {
+            manager(view.context)?.hideSoftInputFromWindow(view.windowToken, 0)
+            view.clearFocus()
+        } catch (t: Throwable) {
+            // ignore
+        }
+    }
+
+    /**
+     * A touch on the page moved the focus away from a text box that was being typed in. The box
+     * takes the focus back and the keyboard comes up again, so typing carries on.
+     */
+    fun reclaim(view: View) {
+        try {
+            if (!view.isAttachedToWindow || !view.isShown) return
+            if (!view.hasFocus()) view.requestFocus()
+            manager(view.context)?.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT)
+        } catch (t: Throwable) {
+            // ignore
+        }
     }
 
     private fun manager(context: Context): InputMethodManager? =

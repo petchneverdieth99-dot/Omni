@@ -8,7 +8,7 @@ object SettingsRepository {
     private const val FILE = "settings.json"
 
     // Search & browsing
-    var searchEngineId: String = "duckduckgo"
+    var searchEngineId: String = "searxng"
     var homepage: String = ""
     var adBlockEnabled: Boolean = true
     var cosmeticFilterEnabled: Boolean = true
@@ -227,13 +227,13 @@ data class SearchEngine(
         fun isStartPage(url: String): Boolean =
             url.isBlank() || url == START_PAGE || url == LEGACY_START_PAGE
 
+        /**
+         * 31.0: SearXNG is the default and the widest: one search, many search services. Google is the
+         * only other engine. An engine id saved by an older version falls back to SearXNG.
+         */
         val ALL = listOf(
-            SearchEngine("duckduckgo", "DuckDuckGo", "https://duckduckgo.com/", "q"),
-            SearchEngine("google", "Google", "https://www.google.com/search", "q"),
-            SearchEngine("bing", "Bing", "https://www.bing.com/search", "q"),
-            SearchEngine("brave", "Brave Search", "https://search.brave.com/search", "q"),
-            SearchEngine("startpage", "Startpage", "https://www.startpage.com/sp/search", "query"),
-            SearchEngine("ecosia", "Ecosia", "https://www.ecosia.org/search", "q")
+            SearchEngine("searxng", "SearXNG (default)", com.omni.browser.browser.SearchPage.BASE, "q"),
+            SearchEngine("google", "Google", "https://www.google.com/search", "q")
         )
     }
 }

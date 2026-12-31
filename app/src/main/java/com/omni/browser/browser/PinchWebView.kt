@@ -28,6 +28,19 @@ class PinchWebView @JvmOverloads constructor(
     /** Called with true when a pinch takes the page past its opening scale, false when it returns. */
     var onZoomedInChanged: ((Boolean) -> Unit)? = null
 
+    /**
+     * 31.0: a second finger has just gone down. The page is held still from this moment, so the
+     * page does not move while the zoom is made (the zoom itself stays on the touched spot).
+     */
+    var onPinchStarted: (() -> Unit)? = null
+
+    /**
+     * 31.0: a pinch has ended (or the page is still being pinched). Called every time with
+     * whether the page is zoomed in now, so the hold is released whenever the zoom is back at
+     * its opening scale, not only when the state changes.
+     */
+    var onPinchEnded: ((Boolean) -> Unit)? = null
+
     /** 16.0: true while a word is selected and its menu is open; the drag is then the reader's. */
     var selectionActive = false
 
@@ -89,6 +102,7 @@ class PinchWebView @JvmOverloads constructor(
                 axis = AXIS_UNDECIDED
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
+                if (!multiTouch) onPinchStarted?.invoke()
                 multiTouch = true
                 axis = AXIS_NONE
             }
@@ -154,7 +168,9 @@ class PinchWebView @JvmOverloads constructor(
     }
 
     private fun evaluate() {
-        setZoomedIn(baseScale > 0f && scale > baseScale * ZOOM_IN_MARGIN)
+        val zoomed = baseScale > 0f && scale > baseScale * ZOOM_IN_MARGIN
+        setZoomedIn(zoomed)
+        onPinchEnded?.invoke(zoomed)
     }
 
     private fun setZoomedIn(on: Boolean) {

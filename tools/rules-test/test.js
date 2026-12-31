@@ -836,7 +836,7 @@ new Promise((resolve) => {
       meta.getAttribute('data-omni-orig'));
   })();
 }).then(() => {
-  // 11.0: infinite feeds are read in pages of 20, and a new page starts at the top
+  // 11.0: infinite feeds are read in pages of 10, and a new page starts at the top
   return (async () => {
     const FEED_KT = path.join(ROOT, 'app/src/main/java/com/omni/browser/browser/FeedPager.kt');
     const feedScript = rawString(FEED_KT, 'val SCRIPT: String =') + ';window.__omniFeedPager.set(true);';
@@ -853,39 +853,72 @@ new Promise((resolve) => {
       button.click();
     };
 
-    console.log('11.0: an infinite feed shows 20 items a page, with page numbers');
+    console.log('11.0: an infinite feed shows 10 items a page (Have A Page), with page numbers');
     {
       const dom = pageWith(articleHtml(range(0, 54)));
       const w = dom.window;
       w.scrollTo = () => {};
       w.eval(feedScript);
-      check('the first page shows 20 of 55 items', visibleIds(w).length === 20, visibleIds(w).length);
-      check('the first page shows items 0 to 19', visibleIds(w)[0] === 'p0' && visibleIds(w)[19] === 'p19');
+      check('the first page shows 10 of 55 items', visibleIds(w).length === 10, visibleIds(w).length);
+      check('the first page shows items 0 to 9', visibleIds(w)[0] === 'p0' && visibleIds(w)[9] === 'p9');
       check('the page bar is drawn after the last shown item',
-        !!bar(w) && bar(w).previousElementSibling && bar(w).previousElementSibling.id === 'p19');
+        !!bar(w) && bar(w).previousElementSibling && bar(w).previousElementSibling.id === 'p9');
       check('the bar counts the pages (1, 2, 3)',
         !!bar(w).querySelector('button[data-page="3"]') && !!bar(w).querySelector('button[data-page="2"]'));
-      check('the bar says which items are shown', bar(w).textContent.indexOf('Items 1\u201320 of 55') >= 0,
+      check('the bar says which page and items are shown', bar(w).textContent.indexOf('Page 1 \u00B7 items 1\u201310') >= 0,
         bar(w).textContent);
       press(w, '2');
-      check('page 2 shows items 20 to 39', visibleIds(w).length === 20 && visibleIds(w)[0] === 'p20' &&
-        visibleIds(w)[19] === 'p39', visibleIds(w).join(','));
+      check('page 2 shows items 10 to 19', visibleIds(w).length === 10 && visibleIds(w)[0] === 'p10' &&
+        visibleIds(w)[9] === 'p19', visibleIds(w).join(','));
       check('page 2 is marked as the current page', bar(w).querySelector('button[aria-current="page"]').textContent === '2');
       press(w, 'next');
-      check('next goes to page 3, with the last 15 items', visibleIds(w).length === 15 && visibleIds(w)[0] === 'p40',
-        visibleIds(w).length);
+      check('next goes to page 3 (items 20 to 29)', visibleIds(w).length === 10 && visibleIds(w)[0] === 'p20',
+        visibleIds(w).join(','));
       press(w, 'prev');
-      check('previous goes back to page 2', visibleIds(w)[0] === 'p20');
+      check('previous goes back to page 2', visibleIds(w)[0] === 'p10');
       check('items outside the page are hidden, not removed',
         w.document.querySelectorAll('#feed > article').length === 55);
     }
 
-    console.log('11.0: a feed of 20 or fewer items has no page bar');
+    console.log('11.0: the number box jumps to a page typed in it');
     {
-      const dom = pageWith(articleHtml(range(0, 19)));
+      const dom = pageWith(articleHtml(range(0, 54)));
+      const w = dom.window;
+      w.scrollTo = () => {};
+      w.eval(feedScript);
+      const form = bar(w).querySelector('form.omni-feed-jump');
+      const input = form.querySelector('input');
+      input.value = '4';
+      form.dispatchEvent(new w.Event('submit', { cancelable: true, bubbles: true }));
+      check('typing 4 and pressing Go shows page 4 (items 30 to 39)', visibleIds(w)[0] === 'p30' && visibleIds(w).length === 10,
+        visibleIds(w).join(','));
+      check('the number box is emptied after a jump', input.value === '');
+    }
+
+    console.log('11.0: a reload or a back step brings the reader back to the same page');
+    {
+      const dom = pageWith(articleHtml(range(0, 54)), 'https://feed.example/reload');
+      const w = dom.window;
+      w.scrollTo = () => {};
+      w.eval(feedScript);
+      press(w, '3');
+      check('page 3 is shown before the reload', visibleIds(w)[0] === 'p20');
+      w.performance.getEntriesByType = () => [{ type: 'reload' }];
+      w.__omniFeedPager.set(false);
+      w.__omniFeedPager.set(true);
+      check('after a reload the reader is on page 3 again', visibleIds(w)[0] === 'p20', visibleIds(w).join(','));
+      w.performance.getEntriesByType = () => [{ type: 'navigate' }];
+      w.__omniFeedPager.set(false);
+      w.__omniFeedPager.set(true);
+      check('a fresh visit starts at the first page', visibleIds(w)[0] === 'p0', visibleIds(w).join(','));
+    }
+
+    console.log('11.0: a feed of 10 or fewer items has no page bar');
+    {
+      const dom = pageWith(articleHtml(range(0, 9)));
       const w = dom.window;
       w.eval(feedScript);
-      check('20 items: no bar, all shown', !bar(w) && visibleIds(w).length === 20);
+      check('10 items: no bar, all shown', !bar(w) && visibleIds(w).length === 10);
     }
 
     console.log('11.0: a Reddit-style feed (known post elements) is paged too');
@@ -899,8 +932,8 @@ new Promise((resolve) => {
       w.eval(feedScript);
       const shown = Array.from(w.document.querySelectorAll('shreddit-post'))
         .filter((p) => !p.classList.contains('omni-feed-hidden'));
-      check('a Reddit feed shows 20 of 25 posts', shown.length === 20, shown.length);
-      check('the bar is there for the 2 pages', !!bar(w) && !!bar(w).querySelector('button[data-page="2"]'));
+      check('a Reddit feed shows 10 of 25 posts', shown.length === 10, shown.length);
+      check('the bar is there for the 3 pages', !!bar(w) && !!bar(w).querySelector('button[data-page="3"]'));
     }
 
     console.log('11.0: a novel or article (paragraphs of prose) is never paged');
@@ -923,7 +956,7 @@ new Promise((resolve) => {
       const w = dom.window;
       w.scrollTo = () => {};
       w.eval(feedScript);
-      check('25 link cards: 5 hidden, bar shown', w.document.querySelectorAll('.omni-feed-hidden').length === 5 && !!bar(w));
+      check('25 link cards: 15 hidden, bar shown', w.document.querySelectorAll('.omni-feed-hidden').length === 15 && !!bar(w));
     }
 
     console.log('11.0: a page of links and short text is not a feed');
@@ -946,12 +979,12 @@ new Promise((resolve) => {
       check('every item is shown again', w.document.querySelectorAll('.omni-feed-hidden').length === 0);
       check('the bar is gone', !bar(w));
       w.__omniFeedPager.set(true);
-      check('turning it back on pages the feed again', visibleIds(w).length === 20);
+      check('turning it back on pages the feed again', visibleIds(w).length === 10);
     }
 
     console.log('11.0: asking for a page that is not loaded yet loads it through the site');
     {
-      const dom = pageWith(articleHtml(range(0, 24)));
+      const dom = pageWith(articleHtml(range(0, 19)));
       const w = dom.window;
       let scrolls = 0;
       w.scrollTo = () => {
@@ -959,19 +992,19 @@ new Promise((resolve) => {
         if (scrolls === 1) {
           // the site's own loader answers the scroll with the next batch, after a moment
           setTimeout(() => {
-            w.document.getElementById('feed').insertAdjacentHTML('beforeend', articleHtml(range(25, 44)));
+            w.document.getElementById('feed').insertAdjacentHTML('beforeend', articleHtml(range(20, 44)));
           }, 40);
         }
       };
       w.eval(feedScript);
-      check('25 items: the bar shows two pages', !!bar(w) && !!bar(w).querySelector('button[data-page="2"]'));
+      check('20 items: the bar shows two pages', !!bar(w) && !!bar(w).querySelector('button[data-page="2"]'));
       press(w, '2');
-      check('page 2 shows the last 5 loaded items', visibleIds(w).length === 5 && visibleIds(w)[0] === 'p20',
+      check('page 2 shows items 10 to 19', visibleIds(w).length === 10 && visibleIds(w)[0] === 'p10',
         visibleIds(w).join(','));
       press(w, 'next');
       await new Promise((resolve) => setTimeout(resolve, 700));
-      check('next asks the site for more and then shows page 3 (items 41 to 45)',
-        scrolls >= 1 && visibleIds(w).length === 5 && visibleIds(w)[0] === 'p40', visibleIds(w).join(','));
+      check('next asks the site for more and then shows page 3 (items 20 to 29)',
+        scrolls >= 1 && visibleIds(w).length === 10 && visibleIds(w)[0] === 'p20', visibleIds(w).join(','));
       check('the bar counts the new pages', !!bar(w).querySelector('button[data-page="3"]'));
     }
 

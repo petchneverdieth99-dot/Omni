@@ -254,7 +254,12 @@ class TabStripView @JvmOverloads constructor(
 
         val name = TextView(context)
         // 14.0: an unnamed group shows its tab count instead of a name
-        name.text = TabsRepository.labelOf(group)
+        // 31.0: a named group shows its count in brackets: "Anime (7)"
+        name.text = if (group.name.isNotBlank()) {
+            group.name + " (" + TabsRepository.tabsIn(group.id).size + ")"
+        } else {
+            TabsRepository.labelOf(group)
+        }
         name.textSize = 11f
         name.maxLines = 1
         name.setTextColor(if (active) group.color else mutedText())
@@ -265,14 +270,6 @@ class TabStripView @JvmOverloads constructor(
             // cosmetic only
         }
         chip.addView(name)
-
-        if (group.name.isNotBlank()) {
-            val count = TextView(context)
-            count.text = " " + TabsRepository.tabsIn(group.id).size
-            count.textSize = 10.5f
-            count.setTextColor(if (active) group.color else mutedText())
-            chip.addView(count)
-        }
 
         if (group.locked) {
             val lock = TextView(context)

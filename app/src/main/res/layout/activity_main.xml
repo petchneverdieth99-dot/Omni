@@ -103,7 +103,7 @@
                 android:id="@+id/btnTranslate"
                 style="@style/ToolbarIcon"
                 android:contentDescription="Translate this page"
-                android:text="文A" />
+                android:text="🌐" />
 
             <!-- 30.3: the ad-blocking level of this site -->
             <TextView
