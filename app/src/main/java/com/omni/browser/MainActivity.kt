@@ -59,7 +59,6 @@ import com.omni.browser.browser.SearchSuggest
 import com.omni.browser.browser.SiteIdentity
 import com.omni.browser.browser.AbuseList
 import com.omni.browser.browser.ScreenLock
-import com.omni.browser.browser.SearchPage
 import com.omni.browser.browser.Blocker
 import com.omni.browser.data.BlockLevel
 import com.omni.browser.browser.DnsProviders
@@ -1061,9 +1060,10 @@ class MainActivity : BaseActivity() {
     }
 
     /**
-     * 31.0: typing is not ended by a tap outside the address box. A touch that lands on the page
-     * or the home screen while the box is being typed in hands the focus back to the box, so the
-     * keyboard stays. Typing ends only by Done, Back, or a screen change.
+     * 33.0: typing is not ended by a tap outside the address box. While the box is being typed in,
+     * the text cursor stays in it: a tap on the page or the home screen does not move the focus
+     * (see the WebView touch listener). Typing ends only by Done/Go, Back, leaving the app, or a
+     * tab or screen change (all call [hideKeyboard]).
      */
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         when (ev.actionMasked) {
@@ -1076,13 +1076,6 @@ class MainActivity : BaseActivity() {
                 addressSwipe = insideView(findViewById<View>(R.id.addressPill), ev.rawX, ev.rawY)
             }
             MotionEvent.ACTION_UP -> {
-                // 31.2: typing is not ended by a press on the page or the home screen. The page or the
-                // home screen takes the focus, so the address box gets it back and the keyboard stays.
-                if (typingAtDown && !urlInput.hasFocus() &&
-                    (insideView(webContainer, ev.rawX, ev.rawY) || insideView(homePage, ev.rawX, ev.rawY))
-                ) {
-                    mainHandler.post { if (!typingEnded && !urlInput.hasFocus()) Keyboard.reclaim(urlInput) }
-                }
                 typingAtDown = false
                 if (addressSwipe) {
                     addressSwipe = false
@@ -2731,8 +2724,13 @@ class MainActivity : BaseActivity() {
         injectAdGuard(view)
         // 31.0: the page is held still from the first finger of a pinch until the zoom is back at its
         // opening scale (zoomed in = held; zoomed out to the opening scale = free again)
+        // 33.0: a zoomed-in page stays locked after the fingers lift. It is released only when the
+        // reader zooms back to the opening scale (PinchWebView reports that as zoomed out).
         view.onPinchStarted = { view.evaluateJavascript(PinchFreeze.callScript(true), null) }
-        view.onPinchEnded = { on -> view.evaluateJavascript(PinchFreeze.callScript(on), null) }
+        view.onPinchEnded = { on ->
+            view.evaluateJavascript(PinchFreeze.callScript(on), null)
+            view.evaluateJavascript("window.__omniScreenLockZoom && window.__omniScreenLockZoom($on);", null)
+        }
         view.layoutParams = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
@@ -2787,10 +2785,13 @@ class MainActivity : BaseActivity() {
                     touchDownY = event.y
                     webView.removeCallbacks(longPressRunnable)
                     webView.postDelayed(longPressRunnable, longPressDelayMs())
-                    try {
-                        webView.requestFocusFromTouch()
-                    } catch (t: Throwable) {
-                        // ignore
+                    // 33.0: while the address box is being typed in, the page does not take the focus
+                    if (!(urlInput.hasFocus() && !typingEnded)) {
+                        try {
+                            webView.requestFocusFromTouch()
+                        } catch (t: Throwable) {
+                            // ignore
+                        }
                     }
                 }
 
@@ -3052,19 +3053,7 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
                 // 28.2: every main-frame page loads, whatever its host (the reader asked to browse
                 // any site). Popups are still closed by their own checks.
                 // 24.0: the page itself is fetched over the chosen DNS (null = the WebView loads it)
-                // 31.0: the search address is answered here: SearXNG results, built by SearchPage
-                if (request.url.host == SearchPage.HOST) {
-                    val html = try {
-                        SearchPage.render(request.url.toString())
-                    } catch (t: Throwable) {
-                        ""
-                    }
-                    return WebResourceResponse("text/html", "UTF-8", ByteArrayInputStream(html.toByteArray(Charsets.UTF_8)))
-                }
                 return secureFetch(view, request)
-            }
-            if (request.url.host == SearchPage.HOST) {
-                return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
             }
             // 12.0: remember the video files this page asks for, from the network itself
             (view.tag as? String)?.let { id ->

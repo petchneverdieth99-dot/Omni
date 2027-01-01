@@ -777,6 +777,24 @@ new Promise((resolve) => {
       w.touch('touchend', 0);
     }
     {
+      // 33.0: a page zoomed in by a pinch stays put after the fingers lift
+      const { w, st } = make('https://site.example/zoomed');
+      w.fire();
+      w.__omniScreenLockZoom(true);
+      w.touch('touchstart', 1);
+      st.y = 1500; w.fire();
+      check('while zoomed in, a finger can still pan the view', st.y === 1500, st.y);
+      w.touch('touchend', 0);
+      await wait(400);
+      st.y = 1400; w.fire();
+      check('after the fingers lift, a zoomed-in page stays put', st.y === 1500, st.y);
+      w.__omniScreenLockZoom(false);
+      w.touch('touchstart', 1);
+      st.y = 1300; w.fire();
+      check('a page zoomed back to its opening scale scrolls as before', st.y === 1300, st.y);
+      w.touch('touchend', 0);
+    }
+    {
       const { w, st } = make('https://site.example/key');
       w.fire();
       w.dispatchEvent(new w.Event('keydown'));

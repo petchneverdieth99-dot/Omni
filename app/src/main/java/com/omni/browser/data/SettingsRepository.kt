@@ -8,8 +8,7 @@ object SettingsRepository {
     private const val FILE = "settings.json"
 
     // Search & browsing
-    var searchEngineId: String = "searxng"
-    var searxngServer: String = ""        // 31.3: the reader's own SearXNG server (https); blank = automatic
+    var searchEngineId: String = "google"
     var homepage: String = ""
     var adBlockEnabled: Boolean = true
     var cosmeticFilterEnabled: Boolean = true
@@ -62,7 +61,6 @@ object SettingsRepository {
         try {
             val o = JSONObject(raw)
             searchEngineId = o.optString("searchEngineId", searchEngineId)
-            searxngServer = o.optString("searxngServer", searxngServer)
             homepage = o.optString("homepage", homepage)
             adBlockEnabled = o.optBoolean("adBlockEnabled", adBlockEnabled)
             cosmeticFilterEnabled = o.optBoolean("cosmeticFilterEnabled", cosmeticFilterEnabled)
@@ -149,7 +147,6 @@ object SettingsRepository {
             val o = JSONObject().apply {
                 put("siteBlockLevels", levelsJson)
                 put("searchEngineId", searchEngineId)
-                put("searxngServer", searxngServer)
                 put("homepage", homepage)
                 put("adBlockEnabled", adBlockEnabled)
                 put("cosmeticFilterEnabled", cosmeticFilterEnabled)
@@ -224,12 +221,8 @@ data class SearchEngine(
         fun isStartPage(url: String): Boolean =
             url.isBlank() || url == START_PAGE || url == LEGACY_START_PAGE
 
-        /**
-         * 31.0: SearXNG is the default and the widest: one search, many search services. Google is the
-         * only other engine. An engine id saved by an older version falls back to SearXNG.
-         */
+        /** Google is the only search engine. */
         val ALL = listOf(
-            SearchEngine("searxng", "SearXNG (default)", com.omni.browser.browser.SearchPage.BASE, "q"),
             SearchEngine("google", "Google", "https://www.google.com/search", "q")
         )
     }

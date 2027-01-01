@@ -34,6 +34,10 @@ object ScreenLock {
   var lastHeight = -1;
   var heightChangedAt = 0;
 
+  // 33.0: set by the app while the reader has pinch-zoomed in. A zoomed page must not drift back.
+  var zoomedIn = false;
+  window.__omniScreenLockZoom = function (on) { zoomedIn = !!on; };
+
   function now() { return Date.now(); }
   function on() { return window.__omniScreenLockOn !== false; }
 
@@ -110,9 +114,9 @@ object ScreenLock {
     var allowed = t < allowUntil ||
       t - heightChangedAt < 150 ||
       fingers === 1 ||
-      (fingers === 0 && t - lastInputAt < 60) ||
+      (fingers === 0 && !zoomedIn && t - lastInputAt < 60) ||
       t < userUntil ||
-      (t < flingUntil && (cur - pos) * flingDir >= 0);
+      (t < flingUntil && !zoomedIn && (cur - pos) * flingDir >= 0);
     if (allowed) {
       if (t < flingUntil) { flingUntil = Math.min(t + 350, flingCap); }
       pos = cur;
