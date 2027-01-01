@@ -158,8 +158,6 @@ class MainActivity : BaseActivity() {
     private var touchDownX = 0f
     /** 31.0: the address box had the focus when the current touch went down. */
     private var typingAtDown = false
-    /** 31.0: typing was ended on purpose (Done, Back, a suggestion) during the current touch. */
-    private var typingEnded = false
     private var addressSwipe = false
     private var touchDownY = 0f
     // 10.0: one touch makes at most one long-press menu. The touch timer and the WebView's
@@ -1063,7 +1061,6 @@ class MainActivity : BaseActivity() {
 
     private fun hideKeyboard() {
         // every explicit end of typing (Done, Back, a screen change) goes through finish
-        typingEnded = true
         if (::urlInput.isInitialized) Keyboard.finish(urlInput)
     }
 
@@ -1078,16 +1075,19 @@ class MainActivity : BaseActivity() {
                 touchDownX = ev.rawX
                 touchDownY = ev.rawY
                 typingAtDown = urlInput.hasFocus()
-                typingEnded = false
                 // 29.1: a swipe that starts on the address bar switches tabs
                 addressSwipe = insideView(findViewById<View>(R.id.addressPill), ev.rawX, ev.rawY)
             }
             MotionEvent.ACTION_UP -> {
-                if (typingAtDown && !urlInput.hasFocus() &&
-                    (insideView(webContainer, ev.rawX, ev.rawY) || insideView(homePage, ev.rawX, ev.rawY))
+                // A tap (not a scroll) outside the address box closes the keyboard. Taps on the
+                // suggestion list never reach this screen: that list is its own popup window, so
+                // picking an option keeps the cursor and keyboard in the box.
+                val tapped = Math.abs(ev.rawX - touchDownX) < Ui.dp(this, 16f) &&
+                    Math.abs(ev.rawY - touchDownY) < Ui.dp(this, 16f)
+                if (typingAtDown && tapped && urlInput.hasFocus() &&
+                    !insideView(findViewById<View>(R.id.addressPill), ev.rawX, ev.rawY)
                 ) {
-                    // the page or the home screen took the focus: the address box gets it back
-                    mainHandler.post { if (!typingEnded && !urlInput.hasFocus()) Keyboard.reclaim(urlInput) }
+                    hideKeyboard()
                 }
                 typingAtDown = false
                 if (addressSwipe) {
