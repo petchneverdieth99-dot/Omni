@@ -795,6 +795,49 @@ new Promise((resolve) => {
       w.touch('touchend', 0);
     }
     {
+      // 34.0: a fast drag down keeps going down after the lift; a move back up is put back
+      const { w, st } = make('https://site.example/fling');
+      const moveFinger = (win, y) => {
+        const ev = new win.Event('touchmove', { bubbles: true });
+        Object.defineProperty(ev, 'touches', { value: { length: 1, 0: { clientY: y } } });
+        win.dispatchEvent(ev);
+      };
+      w.fire();
+      w.touch('touchstart', 1);
+      let fy = 900;
+      moveFinger(w, fy);
+      for (let i = 0; i < 6; i++) {
+        await wait(16);
+        fy -= 100; moveFinger(w, fy);
+        st.y += 100; w.fire();
+      }
+      const dragged = st.y;
+      // the finger rests for a frame before it lifts: the last sample has no speed
+      await wait(16);
+      moveFinger(w, fy);
+      w.touch('touchend', 0);
+      for (let i = 0; i < 40; i++) {
+        await wait(16);
+        st.y += 8; w.fire();
+      }
+      check('momentum after a fast drag down keeps going down', st.y === dragged + 320, st.y - dragged);
+      st.y -= 60; w.fire();
+      check('a move back up during momentum is put back', st.y === dragged + 320, st.y - dragged);
+    }
+    {
+      // 34.0: a zoomed-in page gets no momentum after the lift
+      const { w, st } = make('https://site.example/zoomed-lift');
+      w.fire();
+      w.__omniScreenLockZoom(true);
+      w.touch('touchstart', 1);
+      st.y = 2200; w.fire();
+      w.touch('touchend', 0);
+      await wait(16);
+      st.y = 2300; w.fire();
+      check('a zoomed page gets no momentum after the lift', st.y === 2200, st.y);
+      w.__omniScreenLockZoom(false);
+    }
+    {
       const { w, st } = make('https://site.example/key');
       w.fire();
       w.dispatchEvent(new w.Event('keydown'));
