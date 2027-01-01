@@ -107,7 +107,6 @@ import com.omni.browser.util.MediaSaver
 import com.omni.browser.browser.MediaSniffer
 import com.omni.browser.util.Connectivity
 import com.omni.browser.util.PageTranslator
-import com.omni.browser.util.SelectionTranslate
 import com.omni.browser.util.ThemeManager
 import com.omni.browser.util.Thumbnails
 import com.omni.browser.util.Translator
@@ -158,6 +157,8 @@ class MainActivity : BaseActivity() {
     private var touchDownX = 0f
     /** 31.0: the address box had the focus when the current touch went down. */
     private var typingAtDown = false
+    /** 31.2: typing was ended on purpose (Done/Go, closing the app) during the current touch. */
+    private var typingEnded = false
     private var addressSwipe = false
     private var touchDownY = 0f
     // 10.0: one touch makes at most one long-press menu. The touch timer and the WebView's
@@ -576,7 +577,6 @@ class MainActivity : BaseActivity() {
             Panels.translate(
                 this,
                 activeUrl(),
-                { url -> loadInActive(url) },
                 { target -> translatePage(target) },
                 { showOriginalPage() }
             )
@@ -793,11 +793,6 @@ class MainActivity : BaseActivity() {
                 }
                 if (findActive) {
                     closeFindBar()
-                    return
-                }
-                if (urlInput.hasFocus()) {
-                    urlInput.clearFocus()
-                    hideKeyboard()
                     return
                 }
                 val view = currentWebView()
@@ -1060,7 +1055,8 @@ class MainActivity : BaseActivity() {
     }
 
     private fun hideKeyboard() {
-        // every explicit end of typing (Done, Back, a screen change) goes through finish
+        // every explicit end of typing (Done/Go, closing the app) goes through finish
+        typingEnded = true
         if (::urlInput.isInitialized) Keyboard.finish(urlInput)
     }
 
@@ -1075,19 +1071,17 @@ class MainActivity : BaseActivity() {
                 touchDownX = ev.rawX
                 touchDownY = ev.rawY
                 typingAtDown = urlInput.hasFocus()
+                typingEnded = false
                 // 29.1: a swipe that starts on the address bar switches tabs
                 addressSwipe = insideView(findViewById<View>(R.id.addressPill), ev.rawX, ev.rawY)
             }
             MotionEvent.ACTION_UP -> {
-                // A tap (not a scroll) outside the address box closes the keyboard. Taps on the
-                // suggestion list never reach this screen: that list is its own popup window, so
-                // picking an option keeps the cursor and keyboard in the box.
-                val tapped = Math.abs(ev.rawX - touchDownX) < Ui.dp(this, 16f) &&
-                    Math.abs(ev.rawY - touchDownY) < Ui.dp(this, 16f)
-                if (typingAtDown && tapped && urlInput.hasFocus() &&
-                    !insideView(findViewById<View>(R.id.addressPill), ev.rawX, ev.rawY)
+                // 31.2: typing is not ended by a press on the page or the home screen. The page or the
+                // home screen takes the focus, so the address box gets it back and the keyboard stays.
+                if (typingAtDown && !urlInput.hasFocus() &&
+                    (insideView(webContainer, ev.rawX, ev.rawY) || insideView(homePage, ev.rawX, ev.rawY))
                 ) {
-                    hideKeyboard()
+                    mainHandler.post { if (!typingEnded && !urlInput.hasFocus()) Keyboard.reclaim(urlInput) }
                 }
                 typingAtDown = false
                 if (addressSwipe) {
@@ -1521,10 +1515,7 @@ class MainActivity : BaseActivity() {
             }
         }
         TabsRepository.selectTab(tabId)
-        // 12.0: the screen changes tab, so the address bar lets go of focus and the keyboard
-        // with it. Nothing reopens the keyboard afterwards; only a tap does. (31.0: always hidden.)
-        hideKeyboard()
-        homePage.closeKeyboard()
+        // 31.2: a tab change does not end typing. Only Done/Go or closing the app hides the keyboard.
         if (SearchEngine.isStartPage(tab.url)) {
             // pinned tabs keep running, parked behind the start page
             applyLayerOrder(null)
@@ -2293,14 +2284,14 @@ class MainActivity : BaseActivity() {
                 // 24.0: the phone's own translation failed; the network is not to blame
                 count < 0 && offline -> Ui.toast(
                     this,
-                    "This phone could not translate the page. Try again, or download the languages again in Settings"
+                    "This phone could not translate the page. Try again, or download the languages again from the translate button (hold it)"
                 )
                 count < 0 -> Ui.toast(
                     this,
                     if (Connectivity.online(this)) {
                         "Google Translate did not answer (" + PageTranslator.lastFailure.ifBlank { "no reply" } + "). Try again in a minute"
                     } else {
-                        "No internet connection. Download the languages in Settings to translate without internet"
+                        "No internet connection. Download the languages from the translate button (hold it) to translate without internet"
                     }
                 )
                 else -> Ui.toast(this, "Nothing to translate here — try again after the page loads")
@@ -3270,7 +3261,6 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
                 updateChrome()
                 maybeHighlight(view)
             }
-            maybeAutoTranslate(view, tabId, clean)
             scheduleBlankCheck(view, tabId, clean)
         }
 
@@ -3323,6 +3313,15 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
             detail: android.webkit.RenderProcessGoneDetail
         ): Boolean {
             val tabId = view.tag as? String
+            // 31.2: the reloaded page goes back to the place the reader had reached
+            if (tabId != null) {
+                val lastUrl = try {
+                    view.url
+                } catch (t: Throwable) {
+                    null
+                }
+                restoreOnNextLoad[tabId] = lastUrl ?: TabsRepository.tab(tabId)?.url.orEmpty()
+            }
             webViews.remove(tabId)
             try {
                 (view.parent as? ViewGroup)?.removeView(view)
@@ -3331,7 +3330,7 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
                 // ignore
             }
             if (tabId != null) {
-                Ui.toast(this@MainActivity, "This page ran out of memory — reloading it")
+                Ui.toast(this@MainActivity, "This page ran out of memory — reloading it at the same place")
                 mainHandler.post { if (TabsRepository.tab(tabId) != null) showTab(tabId) }
             }
             return true
@@ -3587,26 +3586,6 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
         HistoryRepository.setTitle(url, title)
     }
 
-    private var lastAutoTranslation: String? = null
-
-    private fun maybeAutoTranslate(view: WebView, tabId: String, url: String) {
-        if (!SettingsRepository.autoTranslatePages) return
-        if (!url.startsWith("http")) return
-        if (url.contains("translate.goog")) return
-        val group = TabsRepository.group(TabsRepository.tab(tabId)?.groupId ?: "")
-        if (group?.incognito == true) return
-        val key = tabId + "|" + url
-        if (lastAutoTranslation == key) return
-        lastAutoTranslation = key
-        try {
-            PageTranslator.translate(this, view, SettingsRepository.translateTarget, SettingsRepository.translateSource) { count, _ ->
-                if (count > 0) Ui.toast(this, "Auto-translated to " + Translator.labelFor(SettingsRepository.translateTarget))
-            }
-        } catch (t: Throwable) {
-            // ignore
-        }
-    }
-
     /**
      * 7.1: the page scrubber is [PageGuard] now — one script that hides the
      * site's skip-navigation links (the blue "Skip to content" square in the
@@ -3629,9 +3608,6 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
             applyBlockerCss(view, url)
             view.evaluateJavascript(pageHygieneScript, null)
             view.evaluateJavascript(ContextScript.SCRIPT, null)
-            if (SettingsRepository.selectionTranslate) {
-                view.evaluateJavascript(SelectionTranslate.SCRIPT, null)
-            }
             if (SettingsRepository.capitalizeWords) {
                 view.evaluateJavascript(CapitalizeScript.enable(), null)
             }
@@ -3755,8 +3731,6 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
             return
         }
         when (json.optString("type")) {
-            // 26.0: a selection on the page asks for its translation
-            "translate" -> handleSelectionTranslate(view, json)
             // 7.6: the page-side recorder reports an upward jump nobody caused
             "scroll-jump" -> ScrollDiagnostics.record(json, Ui.hostOf(currentUrl))
             // 7.10: the page's reader position, kept so a reload or restart returns to it
@@ -3764,39 +3738,6 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
                 ScrollMemory.save(applicationContext, currentUrl, json.optInt("y"))
             }
         }
-    }
-
-    /**
-     * 26.0: the selected text is translated on a background thread; the card on the page gets the
-     * result by its id, so an answer that comes late cannot land in a newer card.
-     */
-    private fun handleSelectionTranslate(view: WebView, json: JSONObject) {
-        if (!SettingsRepository.selectionTranslate) return
-        val id = json.optString("id").take(64)
-        val text = json.optString("text").trim().take(SelectionTranslate.MAX_CHARS)
-        val sentence = json.optString("context").trim().take(400)
-        if (id.isEmpty() || text.isEmpty()) return
-        val source = SettingsRepository.translateSource
-        val target = SettingsRepository.translateTarget
-        Thread {
-            val result = try {
-                SelectionTranslate.translate(applicationContext, text, sentence, source, target)
-            } catch (t: Throwable) {
-                JSONObject().put("ok", false).put("error", "Something went wrong. Try again.")
-            }
-            result.put("id", id)
-            runOnUiThread {
-                try {
-                    view.evaluateJavascript(
-                        "window.omniShowTranslation && window.omniShowTranslation(" +
-                            JSONObject.quote(result.toString()) + ")",
-                        null
-                    )
-                } catch (t: Throwable) {
-                    // the tab went away while the text was being translated
-                }
-            }
-        }.start()
     }
 
     private fun sameOrigin(currentUrl: String, origin: Uri): Boolean {
@@ -3930,9 +3871,6 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
                         },
                         com.omni.browser.ui.ChromeMenuSheet.Row("⎘", "Copy image address") {
                             copyText("image", image)
-                        },
-                        com.omni.browser.ui.ChromeMenuSheet.Row("文", "Translate text in image") {
-                            openUrlInNewTab(Translator.imageUrl(image))
                         }
                     )
                 )

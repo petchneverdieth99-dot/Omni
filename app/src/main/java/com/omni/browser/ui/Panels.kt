@@ -1154,12 +1154,15 @@ object Panels {
             .show()
     }
 
+    /**
+     * The translate button's long-press sheet: the only translate entry point. It picks the two
+     * languages, translates this page, puts the original back, and keeps the offline languages.
+     */
     fun translate(
         activity: Activity,
         pageUrl: String?,
-        onOpenUrl: (String) -> Unit,
-        onTranslatePage: ((String) -> Unit)? = null,
-        onShowOriginal: (() -> Unit)? = null
+        onTranslatePage: (String) -> Unit,
+        onShowOriginal: () -> Unit
     ) {
         var target = SettingsRepository.translateTarget
         var source = SettingsRepository.translateSource
@@ -1218,111 +1221,91 @@ object Panels {
             }
 
             sheet.content.addView(section(activity, "Page"))
+            val canTranslate = pageUrl != null && pageUrl.startsWith("http")
             sheet.content.addView(
                 item(
                     activity,
                     "Translate this page",
-                    if (pageUrl != null && pageUrl.startsWith("http")) {
-                        "Stays in this tab · no copy, no captcha wall"
-                    } else {
-                        "Open a website first"
-                    },
+                    if (canTranslate) "Stays in this tab · no copy, no captcha wall" else "Open a website first",
                     onClick = {
-                        if (pageUrl == null || !pageUrl.startsWith("http")) {
+                        if (!canTranslate) {
                             Ui.toast(activity, "Open a website first")
                         } else {
                             sheet.dialog.dismiss()
-                            if (onTranslatePage != null) {
-                                onTranslatePage(target)
-                            } else {
-                                onOpenUrl(Translator.pageUrl(pageUrl, target))
-                            }
+                            onTranslatePage(target)
                         }
-                    }
-                )
-            )
-            if (onShowOriginal != null) {
-                sheet.content.addView(
-                    item(
-                        activity,
-                        "Show the original page",
-                        "Puts the original text back",
-                        onClick = {
-                            sheet.dialog.dismiss()
-                            onShowOriginal.invoke()
-                        }
-                    )
-                )
-            }
-            sheet.content.addView(
-                item(
-                    activity,
-                    "Auto-translate pages",
-                    if (SettingsRepository.autoTranslatePages) {
-                        "On · foreign pages open translated"
-                    } else {
-                        "Off · tap to translate page by page"
-                    },
-                    trailing = if (SettingsRepository.autoTranslatePages) "On" else "Off",
-                    onClick = {
-                        SettingsRepository.autoTranslatePages = !SettingsRepository.autoTranslatePages
-                        SettingsRepository.save()
-                        render()
                     }
                 )
             )
             sheet.content.addView(
                 item(
                     activity,
-                    "Translate text in an image",
-                    "Lens reads the text inside the picture",
+                    "Show the original page",
+                    "Puts the original text back",
                     onClick = {
-                        Ui.input(activity, "Image URL", "", "https://…/image.jpg") { value ->
-                            if (value.startsWith("http")) {
-                                sheet.dialog.dismiss()
-                                onOpenUrl(Translator.imageUrl(value))
-                            } else {
-                                Ui.toast(activity, "Enter an http(s) image address")
-                            }
-                        }
+                        sheet.dialog.dismiss()
+                        onShowOriginal()
                     }
                 )
             )
 
-            sheet.content.addView(section(activity, "Text"))
+            sheet.content.addView(section(activity, "Offline"))
             sheet.content.addView(
                 item(
                     activity,
-                    "Translate typed text",
-                    "Opens the translated result",
-                    onClick = {
-                        Ui.input(activity, "Text to translate", "", "Type or paste") { value ->
-                            if (value.isNotBlank()) {
-                                sheet.dialog.dismiss()
-                                onOpenUrl(Translator.textUrl(value, target, source))
-                            }
-                        }
-                    }
-                )
-            )
-            sheet.content.addView(
-                item(
-                    activity,
-                    "Dictionary",
-                    "Definition and meaning of a word",
-                    onClick = {
-                        Ui.input(activity, "Word", "", "Type a word") { value ->
-                            if (value.isNotBlank()) {
-                                sheet.dialog.dismiss()
-                                onOpenUrl(Translator.dictionaryUrl(value, target))
-                            }
-                        }
-                    }
+                    "Offline languages",
+                    "Download languages to translate pages without internet",
+                    onClick = { offlineLanguages(activity) }
                 )
             )
         }
         render()
         sheet.dialog.show()
+    }
+
+    /**
+     * 23.0: the languages kept on the phone for translating without internet. A ticked language is
+     * downloaded, an unticked one is removed. A page needs its own language and the target ticked.
+     */
+    fun offlineLanguages(activity: Activity) {
+        Ui.toast(activity, "Loading languages…")
+        Thread {
+            val have = OfflineTranslation.downloaded()
+            val all = OfflineTranslation.languages()
+            activity.runOnUiThread {
+                if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                val state = BooleanArray(all.size) { have.contains(all[it].first) }
+                val names = all.map { it.second }.toTypedArray()
+                MaterialAlertDialogBuilder(activity)
+                    .setTitle("Offline languages")
+                    .setMessage(
+                        "Ticked languages stay on this phone. A page translates on the phone when its language " +
+                            "and the target language are both ticked. Each download can be large, so use Wi-Fi."
+                    )
+                    .setMultiChoiceItems(names, state) { _, which, checked -> state[which] = checked }
+                    .setPositiveButton("Apply") { _, _ ->
+                        val add = all.indices.filter { state[it] && !have.contains(all[it].first) }.map { all[it].first }
+                        val remove = all.indices.filter { !state[it] && have.contains(all[it].first) }.map { all[it].first }
+                        if (add.isEmpty() && remove.isEmpty()) return@setPositiveButton
+                        Ui.toast(activity, "Updating offline languages…")
+                        Thread {
+                            var failed = 0
+                            remove.forEach { code -> if (!OfflineTranslation.delete(code)) failed++ }
+                            add.forEach { code -> if (!OfflineTranslation.download(code)) failed++ }
+                            activity.runOnUiThread {
+                                if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                                Ui.toast(
+                                    activity,
+                                    if (failed == 0) "Offline languages updated"
+                                    else "$failed language(s) could not be updated. Check the connection and try again"
+                                )
+                            }
+                        }.start()
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            }
+        }.start()
     }
 
     // ----------------------------------------------------------------- share

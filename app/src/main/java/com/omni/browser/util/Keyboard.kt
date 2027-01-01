@@ -14,12 +14,11 @@ import android.widget.EditText
  *   changes or the focus moving to the first field on screen leaves the keyboard closed. Text
  *   boxes are set up with [quiet], which tells Android not to open the keyboard on focus.
  * - A real tap on a text box opens it ([open], called from that box's click listener).
- * - While the user types, the keyboard stays open. Typing ends by an explicit action: the
- *   Done/Go key, the Back button, a tap outside the box on the page or home screen, or a tab /
- *   screen change. Each of those calls [finish], which always hides the keyboard and gives the
- *   focus up, so it can never be left on screen.
- * - Picking an option from the suggestion list keeps the keyboard and the cursor in the box.
- *   That list is its own popup window, so its taps never reach the screen's touch handling.
+ * - While the user types, the keyboard stays open. Typing ends only by an explicit action: the
+ *   Done/Go key, the Back button, or a tab / screen change. Each of those calls [finish], which
+ *   always hides the keyboard and gives the focus up, so it can never be left on screen.
+ * - A tap outside the box does NOT end typing. A touch that moves the focus to the page is
+ *   handed back with [reclaim].
  */
 object Keyboard {
 
@@ -77,6 +76,20 @@ object Keyboard {
         try {
             manager(view.context)?.hideSoftInputFromWindow(view.windowToken, 0)
             view.clearFocus()
+        } catch (t: Throwable) {
+            // ignore
+        }
+    }
+
+    /**
+     * A touch on the page moved the focus away from a text box that was being typed in. The box
+     * takes the focus back and the keyboard comes up again, so typing carries on.
+     */
+    fun reclaim(view: View) {
+        try {
+            if (!view.isAttachedToWindow || !view.isShown) return
+            if (!view.hasFocus()) view.requestFocus()
+            manager(view.context)?.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT)
         } catch (t: Throwable) {
             // ignore
         }

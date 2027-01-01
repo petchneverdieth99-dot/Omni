@@ -1,5 +1,6 @@
 package com.omni.browser.browser
 
+import com.omni.browser.data.Store
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -7,6 +8,10 @@ import java.net.URI
 import java.net.URL
 import java.net.URLDecoder
 import java.net.URLEncoder
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutorCompletionService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -30,7 +35,16 @@ object SearchPage {
     const val HOST = "omni-search.local"
     const val BASE = "https://omni-search.local/"
 
-    /** Public SearXNG servers, tried in order. */
+    /** 31.2: the live list of public SearXNG servers (searx.space), kept for a few hours on the phone. */
+    private const val LIST_URL = "https://searx.space/data/instances.json"
+    private const val LIST_FILE = "searx-servers.json"
+    private const val LIST_MAX_AGE_MS = 6L * 60 * 60 * 1000
+    private const val LIST_MAX_CHARS = 8 * 1024 * 1024
+    private const val LIVE_SERVERS = 12
+    private const val PARALLEL = 4
+    private const val OVERALL_WAIT_MS = 20000L
+
+    /** Public SearXNG servers, the fallback when the live list cannot be read. */
     val SERVERS: List<String> = listOf(
         "https://searx.be",
         "https://search.inetol.net",
@@ -77,12 +91,129 @@ object SearchPage {
 
     // ------------------------------------------------------------------ the network
 
+    /**
+     * 31.2: the servers are asked in parallel, a few at a time, and the first one that answers with
+     * results wins. A slow or blocked server no longer holds the page back.
+     */
     private fun fetchFirst(query: String, category: String, page: Int): Pair<String, JSONObject>? {
-        for (server in SERVERS) {
-            val json = fetch(server, query, category, page)
-            if (json != null) return server to json
+        val servers = servers()
+        if (servers.isEmpty()) return null
+        val pool = Executors.newFixedThreadPool(PARALLEL)
+        try {
+            val done = ExecutorCompletionService<Pair<String, JSONObject>?>(pool)
+            servers.forEach { server ->
+                done.submit(Callable<Pair<String, JSONObject>?> {
+                    fetch(server, query, category, page)?.let { server to it }
+                })
+            }
+            val deadline = System.currentTimeMillis() + OVERALL_WAIT_MS
+            repeat(servers.size) {
+                val wait = deadline - System.currentTimeMillis()
+                if (wait <= 0L) return null
+                val future = done.poll(wait, TimeUnit.MILLISECONDS) ?: return null
+                val hit = try {
+                    future.get()
+                } catch (t: Throwable) {
+                    null
+                }
+                if (hit != null) return hit
+            }
+        } finally {
+            pool.shutdownNow()
         }
         return null
+    }
+
+    /** 31.2: the servers to ask, best first: the live list, then the fixed ones. */
+    fun servers(): List<String> = (liveServers() + SERVERS).distinct()
+
+    /** The live list from searx.space, cached for [LIST_MAX_AGE_MS]. Empty when it cannot be read. */
+    private fun liveServers(): List<String> {
+        val cached = readCache()
+        if (cached != null && cached.second.isNotEmpty() &&
+            System.currentTimeMillis() - cached.first < LIST_MAX_AGE_MS
+        ) {
+            return cached.second
+        }
+        val fresh = downloadList()
+        if (fresh.isNotEmpty()) {
+            writeCache(fresh)
+            return fresh
+        }
+        return cached?.second.orEmpty()
+    }
+
+    /**
+     * Keeps the instances that answer over HTTPS with status 200, run on the normal network and
+     * find results in at most half of the searches. The fastest median search time goes first.
+     */
+    private fun downloadList(): List<String> = try {
+        val text = readText(LIST_URL, 8000, 20000)
+        val instances = JSONObject(text).optJSONObject("instances")
+        if (instances == null) {
+            emptyList()
+        } else {
+            val ranked = ArrayList<Pair<String, Double>>()
+            val keys = instances.keys()
+            while (keys.hasNext()) {
+                val url = keys.next()
+                val entry = instances.optJSONObject(url) ?: continue
+                val status = entry.optJSONObject("http")?.optInt("status_code", 0) ?: 0
+                val search = entry.optJSONObject("timing")?.optJSONObject("search")
+                val success = search?.optDouble("success_percentage", 0.0) ?: 0.0
+                val median = search?.optJSONObject("all")?.optDouble("median", Double.NaN) ?: Double.NaN
+                if (status == 200 && entry.optString("network_type") == "normal" &&
+                    url.startsWith("https://") && success >= 50.0 && !median.isNaN()
+                ) {
+                    ranked.add(url.trimEnd('/') to median)
+                }
+            }
+            ranked.sortedBy { it.second }.take(LIVE_SERVERS).map { it.first }
+        }
+    } catch (t: Throwable) {
+        emptyList()
+    }
+
+    private fun readCache(): Pair<Long, List<String>>? = try {
+        val json = JSONObject(Store.read(LIST_FILE))
+        val array = json.optJSONArray("servers") ?: JSONArray()
+        val list = (0 until array.length()).map { array.optString(it) }.filter { it.startsWith("https://") }
+        json.optLong("at", 0L) to list
+    } catch (t: Throwable) {
+        null
+    }
+
+    private fun writeCache(list: List<String>) {
+        try {
+            val json = JSONObject().put("at", System.currentTimeMillis()).put("servers", JSONArray(list))
+            Store.write(LIST_FILE, json.toString())
+        } catch (t: Throwable) {
+            // the list is fetched again next time
+        }
+    }
+
+    private fun readText(address: String, connectMs: Int, readMs: Int): String {
+        val connection = URL(address).openConnection() as HttpURLConnection
+        try {
+            connection.connectTimeout = connectMs
+            connection.readTimeout = readMs
+            connection.instanceFollowRedirects = true
+            connection.setRequestProperty("Accept", "application/json")
+            connection.setRequestProperty("User-Agent", USER_AGENT)
+            if (connection.responseCode != 200) return ""
+            return connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+                val buffer = CharArray(8192)
+                val out = StringBuilder()
+                while (out.length < LIST_MAX_CHARS) {
+                    val n = reader.read(buffer)
+                    if (n < 0) break
+                    out.append(buffer, 0, n)
+                }
+                out.toString()
+            }
+        } finally {
+            connection.disconnect()
+        }
     }
 
     private fun fetch(server: String, query: String, category: String, page: Int): JSONObject? {

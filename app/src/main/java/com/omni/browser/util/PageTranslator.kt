@@ -161,36 +161,6 @@ object PageTranslator {
     /** 26.0: the result of one selection: [text] is null when it failed; [reason] says why. */
     class Snippet(val text: String?, val fromCode: String?, val reason: String)
 
-    /**
-     * 26.0: one selection (a word or a paragraph) translated on the spot, on the same route as the
-     * page: Google when online, the phone's language packs otherwise. Blocking: call it on a
-     * background thread.
-     */
-    fun translateSnippet(context: Context, text: String, sourceTag: String, targetTag: String): Snippet {
-        lastFailure = ""
-        val online = Connectivity.online(context)
-        val route = chooseRoute("", text, targetTag, sourceTag.trim(), online)
-        val from = route.source
-        if (from != null && from == route.target) return Snippet(text, from, "")
-        if (!route.online && !route.offlinePacks) {
-            return Snippet(
-                null,
-                from,
-                "This phone is offline and the language packs are not here. Download them in Settings to translate without internet."
-            )
-        }
-        val translated = translateText(text, route, route.online)
-        if (translated.isNullOrBlank()) {
-            val why = if (route.online) {
-                "The translation service did not answer" + (if (lastFailure.isNotBlank()) " ($lastFailure)" else "") + ". Try again in a moment."
-            } else {
-                "This phone could not translate the text. Try again, or download the languages again in Settings."
-            }
-            return Snippet(null, from, why)
-        }
-        return Snippet(translated, from, "")
-    }
-
     /** Puts the original text back into the page and stops the translation. */
     fun showOriginal(view: WebView) {
         runCounter++

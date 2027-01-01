@@ -32,16 +32,14 @@ object SettingsRepository {
 
     // Tools
     var remoteSuggestions: Boolean = false  // typed text goes to the search engine only when switched on
-    var feedPagingSites: MutableSet<String> = mutableSetOf()  // 21.0: sites whose infinite feeds open 20 at a time
+    var feedPagingOffSites: MutableSet<String> = mutableSetOf()  // 31.2: sites where Have A Page is turned off (on everywhere else)
     var dnsProvider: String = "system"     // 21.0: DNS choice: system, cloudflare, opendns or google
-    var autoTranslatePages: Boolean = false
     var translateTarget: String = "th"
     var translateSource: String = ""      // 25.0: the page language; blank = detect it
     /** 30.3: the ad-blocking level of each site the reader changed (site -> level). Others are Light. */
     private val siteBlockLevelMap = java.util.concurrent.ConcurrentHashMap<String, BlockLevel>()
 
     var secureSites: String = ""          // 25.0: sites opened over secure DNS, comma separated
-    var selectionTranslate: Boolean = true // 26.0: select text on a page to see its translation in a card
     var bookmarkBarVisible: Boolean = false
 
     // 5.0
@@ -69,13 +67,13 @@ object SettingsRepository {
             screenLockFocus = o.optBoolean("screenLockFocus", screenLockFocus)
             desktopMode = o.optBoolean("desktopMode", desktopMode)
             capitalizeWords = o.optBoolean("capitalizeWords", capitalizeWords)
-            o.optJSONArray("feedPagingSites")?.let { list ->
+            o.optJSONArray("feedPagingOff")?.let { list ->
                 val sites = LinkedHashSet<String>()
                 for (i in 0 until list.length()) {
                     val key = siteKey(list.optString(i))
                     if (key.isNotEmpty()) sites.add(key)
                 }
-                feedPagingSites = sites
+                feedPagingOffSites = sites
             }
             dnsProvider = o.optString("dnsProvider", dnsProvider)
             javascriptEnabled = o.optBoolean("javascriptEnabled", javascriptEnabled)
@@ -91,7 +89,6 @@ object SettingsRepository {
             homeBackgroundDim = o.optInt("homeBackgroundDim", homeBackgroundDim)
             homeShowSearch = o.optBoolean("homeShowSearch", homeShowSearch)
             remoteSuggestions = o.optBoolean("remoteSuggestions", remoteSuggestions)
-            autoTranslatePages = o.optBoolean("autoTranslatePages", autoTranslatePages)
             translateTarget = o.optString("translateTarget", translateTarget)
             translateSource = o.optString("translateSource", translateSource)
             secureSites = o.optString("secureSites", secureSites)
@@ -103,7 +100,6 @@ object SettingsRepository {
                     siteBlockLevelMap[site] = BlockLevel.parse(levels.optString(site))
                 }
             }
-            selectionTranslate = o.optBoolean("selectionTranslate", selectionTranslate)
             bookmarkBarVisible = o.optBoolean("bookmarkBarVisible", bookmarkBarVisible)
             backupFolderUri = o.optString("backupFolderUri", backupFolderUri)
             backupFolderLabel = o.optString("backupFolderLabel", backupFolderLabel)
@@ -119,13 +115,13 @@ object SettingsRepository {
 
     fun feedPagingFor(host: String): Boolean {
         val key = siteKey(host)
-        return key.isNotEmpty() && feedPagingSites.contains(key)
+        return key.isNotEmpty() && !feedPagingOffSites.contains(key)
     }
 
     fun setFeedPagingFor(host: String, on: Boolean) {
         val key = siteKey(host)
         if (key.isEmpty()) return
-        if (on) feedPagingSites.add(key) else feedPagingSites.remove(key)
+        if (on) feedPagingOffSites.remove(key) else feedPagingOffSites.add(key)
     }
 
     fun reload() {
@@ -157,7 +153,7 @@ object SettingsRepository {
                 put("screenLockFocus", screenLockFocus)
                 put("desktopMode", desktopMode)
                 put("capitalizeWords", capitalizeWords)
-                put("feedPagingSites", org.json.JSONArray(feedPagingSites.toList()))
+                put("feedPagingOff", org.json.JSONArray(feedPagingOffSites.toList()))
                 put("dnsProvider", dnsProvider)
                 put("javascriptEnabled", javascriptEnabled)
                 put("thirdPartyCookies", thirdPartyCookies)
@@ -172,11 +168,9 @@ object SettingsRepository {
                 put("homeBackgroundDim", homeBackgroundDim)
                 put("homeShowSearch", homeShowSearch)
                 put("remoteSuggestions", remoteSuggestions)
-                put("autoTranslatePages", autoTranslatePages)
                 put("translateTarget", translateTarget)
                 put("translateSource", translateSource)
                 put("secureSites", secureSites)
-                put("selectionTranslate", selectionTranslate)
                 put("bookmarkBarVisible", bookmarkBarVisible)
                 put("backupFolderUri", backupFolderUri)
                 put("backupFolderLabel", backupFolderLabel)

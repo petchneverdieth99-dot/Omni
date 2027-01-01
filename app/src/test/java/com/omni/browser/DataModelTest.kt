@@ -91,26 +91,6 @@ class DataModelTest {
     }
 
     @Test
-    fun translatorBuildsPercentageEncodedLinks() {
-        val page = Translator.pageUrl("https://example.com/a/b?q=1", "th")
-        assertTrue(page.startsWith("https://example-com.translate.goog/a/b"))
-        assertTrue(page.contains("_x_tr_tl=th"))
-        assertTrue(page.contains("q=1"))
-        assertTrue(Translator.pageUrl("https://danbooru.donmai.us/posts", "th")
-            .startsWith("https://danbooru-donmai-us.translate.goog/posts"))
-        assertTrue(Translator.legacyPageUrl("https://example.com/a b", "th").contains("tl=th"))
-        assertTrue(Translator.textUrl("hi there", "en").contains("hi+there"))
-        assertTrue(Translator.imageUrl("https://example.com/i.png").contains("uploadbyurl"))
-        assertTrue(Translator.dictionaryUrl("omni", "en").contains("define+omni"))
-    }
-
-    @Test
-    fun translatorIgnoresNonHttpPages() {
-        assertEquals("omni://home", Translator.pageUrl("omni://home", "th"))
-        assertEquals("", Translator.pageUrl("", "th"))
-    }
-
-    @Test
     fun languageLabelsFallBackToTheCode() {
         assertEquals("Thai", Translator.labelFor("th"))
         assertEquals("xx", Translator.labelFor("xx"))
