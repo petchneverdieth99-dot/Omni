@@ -16,23 +16,84 @@ object TabsRepository {
 
     private const val FILE = "tabs.json"
 
-    val groups = mutableListOf<TabGroup>()
-    val tabs = mutableListOf<BrowserTab>()
+    /** The window the app opens with. Its tabs stay in [FILE], as they always were. */
+    const val MAIN_WINDOW = "main"
 
-    var activeGroupId: String = ""
-    var activeTabId: String = ""
+    /**
+     * 35.0: the tabs, groups and active tab of one window. Every window keeps its own, so a window
+     * made with "New window" starts empty and never copies the tabs of the window it came from.
+     * Cookies, history, bookmarks and settings are still shared: they belong to the browser.
+     */
+    private class Window(val id: String, val file: String) {
+        val groups = mutableListOf<TabGroup>()
+        val tabs = mutableListOf<BrowserTab>()
+        var activeGroupId: String = ""
+        var activeTabId: String = ""
+        val lastTabByGroup = LinkedHashMap<String, String>()
+        var loaded = false
+    }
+
+    private val windows = HashMap<String, Window>()
+    private var current: Window = Window(MAIN_WINDOW, FILE).also { windows[MAIN_WINDOW] = it }
+
+    /** The window the functions below read and change. Set by [useWindow]. */
+    val currentWindowId: String get() = current.id
+
+    /** The groups of the current window. */
+    val groups: MutableList<TabGroup> get() = current.groups
+
+    /** The tabs of the current window. */
+    val tabs: MutableList<BrowserTab> get() = current.tabs
+
+    var activeGroupId: String
+        get() = current.activeGroupId
+        set(value) { current.activeGroupId = value }
+
+    var activeTabId: String
+        get() = current.activeTabId
+        set(value) { current.activeTabId = value }
 
     /** Remembers the tab that was visible in every group ("" = ungrouped tabs). */
-    val lastTabByGroup = LinkedHashMap<String, String>()
-
-    private var loaded = false
+    val lastTabByGroup: LinkedHashMap<String, String> get() = current.lastTabByGroup
 
     private fun newId(): String = UUID.randomUUID().toString().replace("-", "").substring(0, 12)
 
+    /** A new id for a new window. */
+    fun newWindowId(): String = "w" + newId()
+
+    /**
+     * Makes [id] the window the functions here act on. The window left is saved first. A window
+     * seen before keeps its tabs in memory; a new one loads its own file (which is empty for a
+     * window that was never used, so it starts with no tabs).
+     */
+    fun useWindow(id: String) {
+        if (id == current.id) return
+        save()
+        current = windows.getOrPut(id) { Window(id, "tabs-$id.json") }
+        load()
+    }
+
+    /** Saves a window's tabs whether or not it is the current one. */
+    fun saveWindow(id: String) {
+        val w = windows[id] ?: return
+        if (w.loaded) write(w)
+    }
+
+    /**
+     * A window that is closed: its tabs are dropped from memory and its file is deleted. The main
+     * window is never dropped, so the app always has its own tabs.
+     */
+    fun discardWindow(id: String) {
+        if (id == MAIN_WINDOW) return
+        val w = windows.remove(id) ?: return
+        Store.delete(w.file)
+        if (current === w) current = windows.getValue(MAIN_WINDOW)
+    }
+
     fun load() {
-        if (loaded) return
-        loaded = true
-        val raw = Store.read(FILE)
+        if (current.loaded) return
+        current.loaded = true
+        val raw = Store.read(current.file)
         if (raw.isBlank()) return
         try {
             val o = JSONObject(raw)
@@ -75,24 +136,27 @@ object TabsRepository {
         lastTabByGroup.clear()
         activeGroupId = ""
         activeTabId = ""
-        loaded = false
+        current.loaded = false
         load()
     }
 
-    fun save() {
+    /** Saves the current window. */
+    fun save() = write(current)
+
+    private fun write(w: Window) {
         val o = JSONObject()
         val groupArray = JSONArray()
-        groups.forEach { groupArray.put(it.toJson()) }
+        w.groups.forEach { groupArray.put(it.toJson()) }
         val tabArray = JSONArray()
-        tabs.forEach { tabArray.put(it.toJson()) }
+        w.tabs.forEach { tabArray.put(it.toJson()) }
         o.put("groups", groupArray)
         o.put("tabs", tabArray)
-        o.put("activeGroupId", activeGroupId)
-        o.put("activeTabId", activeTabId)
+        o.put("activeGroupId", w.activeGroupId)
+        o.put("activeTabId", w.activeTabId)
         val last = JSONObject()
-        lastTabByGroup.forEach { (groupId, tabId) -> last.put(groupId, tabId) }
+        w.lastTabByGroup.forEach { (groupId, tabId) -> last.put(groupId, tabId) }
         o.put("lastTabs", last)
-        Store.write(FILE, o.toString(2))
+        Store.write(w.file, o.toString(2))
     }
 
     // ---------------------------------------------------------------- lookup

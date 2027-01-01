@@ -120,6 +120,9 @@ class MainActivity : BaseActivity() {
     companion object {
         const val EXTRA_PREVIEW_RULE = "preview_rule"
 
+        /** 35.0: the window a "New window" task shows; its tabs are its own. */
+        const val EXTRA_WINDOW_ID = "window_id"
+
         /** 6.0: an empty WebView page, so "go home" still leaves a Back entry. */
         const val BLANK_PAGE = "about:blank"
         private const val REQUEST_STORAGE_PERMISSION = 4401
@@ -156,6 +159,9 @@ class MainActivity : BaseActivity() {
     private var touchDownX = 0f
     /** 31.0: the address box had the focus when the current touch went down. */
     private var typingAtDown = false
+
+    /** 35.0: the window this activity shows. The main window is the one the launcher opens. */
+    private var windowId = TabsRepository.MAIN_WINDOW
     /** 31.2: typing was ended on purpose (Done/Go, closing the app) during the current touch. */
     private var typingEnded = false
     private var addressSwipe = false
@@ -277,6 +283,9 @@ class MainActivity : BaseActivity() {
         } catch (t: Throwable) {
             // ignore: the manifest value is used instead
         }
+        // 35.0: a window from "New window" loads its own tabs, never the ones of the window it came from
+        windowId = intent?.getStringExtra(EXTRA_WINDOW_ID) ?: TabsRepository.MAIN_WINDOW
+        TabsRepository.useWindow(windowId)
         TabsRepository.load()
         TabsRepository.tabs.forEach { restoreOnNextLoad[it.id] = it.url }
         RulesRepository.load()
@@ -321,6 +330,8 @@ class MainActivity : BaseActivity() {
 
     override fun onResume() {
         super.onResume()
+        // 35.0: with several windows on screen, the window that is resumed owns the tab list
+        TabsRepository.useWindow(windowId)
         Blocker.enabled = SettingsRepository.adBlockEnabled
         Blocker.cosmeticEnabled = SettingsRepository.cosmeticFilterEnabled
         if (desktopMode != SettingsRepository.desktopMode) {
@@ -369,7 +380,7 @@ class MainActivity : BaseActivity() {
         super.onPause()
         // 31.0: leaving the app ends typing, so the keyboard is never left on screen
         hideKeyboard()
-        TabsRepository.save()
+        TabsRepository.saveWindow(windowId)
         try {
             CookieManager.getInstance().flush()
         } catch (t: Throwable) {
@@ -379,7 +390,7 @@ class MainActivity : BaseActivity() {
 
     override fun onStop() {
         super.onStop()
-        TabsRepository.save()
+        TabsRepository.saveWindow(windowId)
         DownloadsRepository.save()
         // 29.0: the backup serialises all data; it runs off the UI thread so stopping the app never stalls
         val appContext = applicationContext
@@ -388,6 +399,8 @@ class MainActivity : BaseActivity() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(keepAliveTick)
+        // 35.0: a "New window" that is closed takes its tabs with it; the main window keeps them
+        if (isFinishing) TabsRepository.discardWindow(windowId)
         webViews.values.forEach { view ->
             try {
                 (view.parent as? ViewGroup)?.removeView(view)
@@ -753,6 +766,10 @@ class MainActivity : BaseActivity() {
             drawerLayout.closeDrawers()
             openIncognito()
         }
+        findViewById<TextView>(R.id.btnNewWindow).setOnClickListener {
+            drawerLayout.closeDrawers()
+            openNewWindow()
+        }
         findViewById<TextView>(R.id.btnOpenExternal).setOnClickListener {
             drawerLayout.closeDrawers()
             openInAnotherBrowser()
@@ -1068,6 +1085,8 @@ class MainActivity : BaseActivity() {
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                // 35.0: a touch makes this window the one whose tabs are changed
+                TabsRepository.useWindow(windowId)
                 touchDownX = ev.rawX
                 touchDownY = ev.rawY
                 typingAtDown = urlInput.hasFocus()
@@ -1391,6 +1410,22 @@ class MainActivity : BaseActivity() {
 
     private fun openHomeTab() {
         openNewTab(SettingsRepository.homepage.ifBlank { SearchEngine.START_PAGE })
+    }
+
+    /**
+     * 35.0: "New window" opens the app in another window, like Chrome does. The new window starts
+     * with one new tab and none of this window's tabs or tab groups. Cookies and history are shared.
+     */
+    private fun openNewWindow() {
+        TabsRepository.saveWindow(windowId)
+        val intent = Intent(this, MainActivity::class.java)
+            .putExtra(EXTRA_WINDOW_ID, TabsRepository.newWindowId())
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+        try {
+            startActivity(intent)
+        } catch (t: Throwable) {
+            Ui.toast(this, "Could not open a new window")
+        }
     }
 
     private fun openIncognito() {

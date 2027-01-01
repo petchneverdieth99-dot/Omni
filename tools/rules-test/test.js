@@ -1178,6 +1178,23 @@ new Promise((resolve) => {
     }
   })();
 }).then(() => {
+  // 35.0: "New window" is wired: a menu row, a listener, a separate task, and its own tab file
+  console.log('35.0: New window is wired to its own window with its own tabs');
+  {
+    const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    const layout = read('app/src/main/res/layout/drawer_right.xml');
+    const main = read('app/src/main/java/com/omni/browser/MainActivity.kt');
+    const tabs = read('app/src/main/java/com/omni/browser/data/TabsRepository.kt');
+    check('the right menu has a New window row', layout.includes('android:id="@+id/btnNewWindow"'));
+    check('the New window row opens a new window', main.includes('openNewWindow()') && main.includes('btnNewWindow'));
+    check('the new window is a new task, not a copy of this one',
+      main.includes('FLAG_ACTIVITY_NEW_DOCUMENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK'));
+    check('a new window gets a new id, not this window\'s', main.includes('TabsRepository.newWindowId()'));
+    check('each window keeps its own tab file', tabs.includes('Window(id, "tabs-$id.json")'));
+    check('the main window keeps tabs.json', tabs.includes('MAIN_WINDOW = "main"') && tabs.includes('FILE = "tabs.json"'));
+    check('a closed window drops its tabs, the main window never', tabs.includes('if (id == MAIN_WINDOW) return'));
+  }
+}).then(() => {
   console.log('');
   console.log((failures === 0 ? 'ALL ' + checks + ' CHECKS PASSED' : failures + ' of ' + checks + ' CHECKS FAILED'));
   process.exit(failures === 0 ? 0 : 1);

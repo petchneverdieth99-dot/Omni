@@ -90,6 +90,11 @@
                 android:id="@+id/btnIncognito"
                 android:text="🕶   Incognito tab" />
 
+            <TextView
+                style="@style/DrawerRow"
+                android:id="@+id/btnNewWindow"
+                android:text="⧉   New window" />
+
 
 
             <TextView

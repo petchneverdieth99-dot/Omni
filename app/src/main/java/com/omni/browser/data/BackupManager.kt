@@ -121,6 +121,8 @@ object BackupManager {
     /** Reloads every in-memory repository after a restore. */
     fun applyRestoredData(context: Context) {
         SettingsRepository.reload()
+        // 35.0: a backup holds the main window's tabs (tabs.json), so that window is the one reloaded
+        TabsRepository.useWindow(TabsRepository.MAIN_WINDOW)
         TabsRepository.reload()
         BookmarksRepository.reload()
         RulesRepository.reload()
