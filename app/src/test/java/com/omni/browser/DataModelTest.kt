@@ -91,6 +91,19 @@ class DataModelTest {
     }
 
     @Test
+    fun searxAnswersAreMergedWithoutDuplicates() {
+        val first = JSONObject("{\"results\":[{\"url\":\"https://example.com/a/\",\"title\":\"A\",\"score\":1.0,\"engines\":[\"google\"]},{\"url\":\"https://x.org/b\",\"title\":\"B\",\"score\":0.5,\"engines\":[\"bing\"]}],\"number_of_results\":10}")
+        val second = JSONObject("{\"results\":[{\"url\":\"https://www.example.com/a\",\"title\":\"A2\",\"score\":0.7,\"engines\":[\"brave\"]}],\"number_of_results\":30}")
+        val (label, merged) = com.omni.browser.browser.SearchPage.mergeResults(listOf("s1" to first, "s2" to second), 2)
+        val items = merged.getJSONArray("results")
+        assertEquals(2, items.length())
+        assertEquals(30L, merged.getLong("number_of_results"))
+        assertEquals("A", items.getJSONObject(0).getString("title"))
+        assertEquals(2, items.getJSONObject(0).getJSONArray("engines").length())
+        assertTrue(label.contains("2 of 2"))
+    }
+
+    @Test
     fun ownSearxServerAddressIsCheckedAndCleaned() {
         assertEquals("https://searx.example.org", com.omni.browser.browser.SearchPage.cleanServer(" https://searx.example.org/ "))
         assertEquals("", com.omni.browser.browser.SearchPage.cleanServer("http://searx.example.org"))

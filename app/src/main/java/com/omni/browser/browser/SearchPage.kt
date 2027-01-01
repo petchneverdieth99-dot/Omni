@@ -43,8 +43,10 @@ object SearchPage {
     private const val LIST_MAX_AGE_MS = 6L * 60 * 60 * 1000
     private const val LIST_MAX_CHARS = 8 * 1024 * 1024
     private const val LIVE_SERVERS = 12
-    private const val PARALLEL = 4
-    private const val OVERALL_WAIT_MS = 15000L
+    private const val PARALLEL = 8
+    private const val ASKED = 8
+    private const val GATHER_MS = 9000L
+    private const val AFTER_FIRST_MS = 3000L
 
     /** Public SearXNG servers, the fallback when the live list cannot be read. */
     val SERVERS: List<String> = listOf(
@@ -86,7 +88,7 @@ object SearchPage {
         }
         val header = searchBox(query, category) + categoryBar(query, category)
         val title = query + " · Omni Search"
-        val answer = fetchFirst(query, category, page)
+        val answer = fetchAll(query, category, page)
             ?: return fallbackToGoogle(query, category, page)
         return document(title, header, results(query, category, page, answer.first, answer.second))
     }
@@ -109,41 +111,117 @@ object SearchPage {
     }
 
     /**
-     * 31.3: the search is answered by the first server that returns results. The reader's own
-     * server is asked first, alone. Then the live list and the fixed list are asked a few at a time.
+     * 32.0: every server in the list is asked at the same time, in the background, and the answers
+     * are merged into one list. The search waits up to GATHER_MS. Once one server has answered, it
+     * waits at most AFTER_FIRST_MS more for the rest.
      */
-    private fun fetchFirst(query: String, category: String, page: Int): Pair<String, JSONObject>? {
+    private fun fetchAll(query: String, category: String, page: Int): Pair<String, JSONObject>? {
         val own = cleanServer(SettingsRepository.searxngServer)
-        if (own.isNotEmpty()) {
-            val json = fetch(own, query, category, page)
-            if (json != null) return own to json
-        }
-        val servers = (liveServers() + SERVERS).distinct().filter { it != own }
-        if (servers.isEmpty()) return null
-        val pool = Executors.newFixedThreadPool(PARALLEL)
+        val chosen = (listOfNotNull(own.takeIf { it.isNotEmpty() }) + liveServers() + SERVERS)
+            .distinct()
+            .take(ASKED)
+        if (chosen.isEmpty()) return null
+        val hits = ArrayList<Pair<String, JSONObject>>()
+        val pool = Executors.newFixedThreadPool(minOf(PARALLEL, chosen.size))
         try {
             val done = ExecutorCompletionService<Pair<String, JSONObject>?>(pool)
-            servers.forEach { server ->
+            chosen.forEach { server ->
                 done.submit(Callable<Pair<String, JSONObject>?> {
                     fetch(server, query, category, page)?.let { server to it }
                 })
             }
-            val deadline = System.currentTimeMillis() + OVERALL_WAIT_MS
-            repeat(servers.size) {
+            var deadline = System.currentTimeMillis() + GATHER_MS
+            var waiting = chosen.size
+            while (waiting > 0) {
                 val wait = deadline - System.currentTimeMillis()
-                if (wait <= 0L) return null
-                val future = done.poll(wait, TimeUnit.MILLISECONDS) ?: return null
+                if (wait <= 0L) break
+                val future = done.poll(wait, TimeUnit.MILLISECONDS) ?: break
+                waiting--
                 val hit = try {
                     future.get()
                 } catch (t: Throwable) {
                     null
                 }
-                if (hit != null) return hit
+                if (hit != null) {
+                    hits.add(hit)
+                    deadline = minOf(deadline, System.currentTimeMillis() + AFTER_FIRST_MS)
+                }
             }
         } finally {
             pool.shutdownNow()
         }
-        return null
+        if (hits.isEmpty()) return null
+        return mergeResults(hits, chosen.size)
+    }
+
+    /**
+     * 32.0: the answers of several servers become one list. A result that several servers or engines
+     * found is shown once, with every engine that found it. The best score comes first.
+     */
+    internal fun mergeResults(hits: List<Pair<String, JSONObject>>, asked: Int): Pair<String, JSONObject> {
+        val items = LinkedHashMap<String, JSONObject>()
+        val scores = HashMap<String, Double>()
+        val engines = HashMap<String, LinkedHashSet<String>>()
+        for ((_, json) in hits) {
+            val list = json.optJSONArray("results") ?: continue
+            for (i in 0 until list.length()) {
+                val item = list.optJSONObject(i) ?: continue
+                val url = item.optString("url")
+                if (!url.startsWith("http")) continue
+                val key = dedupeKey(url)
+                val names = engines.getOrPut(key) { LinkedHashSet() }
+                val many = item.optJSONArray("engines")
+                if (many != null) {
+                    for (j in 0 until many.length()) names.add(many.optString(j))
+                } else {
+                    val one = item.optString("engine")
+                    if (one.isNotBlank()) names.add(one)
+                }
+                val score = item.optDouble("score", 0.0)
+                if (!items.containsKey(key) || score > (scores[key] ?: 0.0)) {
+                    items[key] = item
+                    scores[key] = score
+                }
+            }
+        }
+        val results = JSONArray()
+        items.entries
+            .sortedByDescending { scores[it.key] ?: 0.0 }
+            .forEach { entry ->
+                entry.value.put("engines", JSONArray(engines[entry.key]?.toList().orEmpty()))
+                results.put(entry.value)
+            }
+        val out = JSONObject()
+        out.put("results", results)
+        out.put("number_of_results", hits.maxOf { it.second.optLong("number_of_results", 0L) })
+        for ((_, json) in hits) {
+            val boxes = json.optJSONArray("infoboxes")
+            if (boxes != null && boxes.length() > 0) {
+                out.put("infoboxes", boxes)
+                break
+            }
+        }
+        val suggestions = LinkedHashSet<String>()
+        for ((_, json) in hits) {
+            val list = json.optJSONArray("suggestions") ?: continue
+            for (i in 0 until list.length()) {
+                val s = list.optString(i)
+                if (s.isNotBlank()) suggestions.add(s)
+            }
+        }
+        out.put("suggestions", JSONArray(suggestions.take(8)))
+        return "from ${hits.size} of $asked SearXNG servers" to out
+    }
+
+    /** The address a result is matched by: host without www, path without the last slash, and the query. */
+    private fun dedupeKey(url: String): String = try {
+        val uri = URI(url)
+        val host = uri.host.orEmpty().lowercase().removePrefix("www.")
+        val path = uri.path.orEmpty().trimEnd('/')
+        val query = uri.rawQuery?.let { "?$it" }.orEmpty()
+        host + path + query
+    } catch (t: Throwable) {
+        url
     }
 
     /**
@@ -176,8 +254,9 @@ object SearchPage {
     }
 
     /**
-     * Keeps the instances that answer over HTTPS with status 200, run on the normal network and
-     * find results in at least half of their searches. The fastest median search time goes first.
+     * Keeps the instances that answer over HTTPS with status 200, run on the normal network, find
+     * results in at least half of their searches and run at least two engines. The instances with
+     * the most working engines come first, then the fastest.
      */
     private fun downloadList(): List<String> = try {
         val text = readText(LIST_URL, 8000, 20000)
@@ -185,7 +264,7 @@ object SearchPage {
         if (instances == null) {
             emptyList()
         } else {
-            val ranked = ArrayList<Pair<String, Double>>()
+            val ranked = ArrayList<Triple<String, Int, Double>>()
             val keys = instances.keys()
             while (keys.hasNext()) {
                 val url = keys.next()
@@ -194,13 +273,16 @@ object SearchPage {
                 val search = entry.optJSONObject("timing")?.optJSONObject("search")
                 val success = search?.optDouble("success_percentage", 0.0) ?: 0.0
                 val median = search?.optJSONObject("all")?.optDouble("median", Double.NaN) ?: Double.NaN
+                val working = search?.optInt("working_engines", 0) ?: 0
                 if (status == 200 && entry.optString("network_type") == "normal" &&
-                    url.startsWith("https://") && success >= 50.0 && !median.isNaN()
+                    url.startsWith("https://") && success >= 50.0 && !median.isNaN() && working >= 2
                 ) {
-                    ranked.add(url.trimEnd('/') to median)
+                    ranked.add(Triple(url.trimEnd('/'), working, median))
                 }
             }
-            ranked.sortedBy { it.second }.take(LIVE_SERVERS).map { it.first }
+            ranked.sortedWith(compareByDescending<Triple<String, Int, Double>> { it.second }.thenBy { it.third })
+                .take(LIVE_SERVERS)
+                .map { it.first }
         }
     } catch (t: Throwable) {
         emptyList()
@@ -296,7 +378,7 @@ object SearchPage {
         } else {
             out.append("Results")
         }
-        out.append(" · page ").append(page).append(" · via ").append(esc(hostOf(server)))
+        out.append(" · page ").append(page).append(" · ").append(esc(server))
         out.append("</p>")
 
         json.optJSONArray("infoboxes")?.optJSONObject(0)?.let { out.append(infobox(it)) }
@@ -335,6 +417,7 @@ object SearchPage {
                 val date = item.optString("publishedDate")
                 out.append("<article class=\"r\"><div class=\"site\">").append(esc(hostOf(url)))
                 if (date.isNotBlank()) out.append(" · ").append(esc(date.take(16)))
+                item.optJSONArray("engines")?.length()?.takeIf { it > 1 }?.let { out.append(" · ").append(it).append(" engines") }
                 out.append("</div><div class=\"row\"><div class=\"text\"><a class=\"t\" href=\"").append(esc(url))
                     .append("\">").append(esc(title)).append("</a>")
                 if (content.isNotBlank()) out.append("<p class=\"s\">").append(esc(content)).append("</p>")
