@@ -91,6 +91,14 @@ class DataModelTest {
     }
 
     @Test
+    fun ownSearxServerAddressIsCheckedAndCleaned() {
+        assertEquals("https://searx.example.org", com.omni.browser.browser.SearchPage.cleanServer(" https://searx.example.org/ "))
+        assertEquals("", com.omni.browser.browser.SearchPage.cleanServer("http://searx.example.org"))
+        assertEquals("", com.omni.browser.browser.SearchPage.cleanServer("https://bad host"))
+        assertEquals("", com.omni.browser.browser.SearchPage.cleanServer(""))
+    }
+
+    @Test
     fun languageLabelsFallBackToTheCode() {
         assertEquals("Thai", Translator.labelFor("th"))
         assertEquals("xx", Translator.labelFor("xx"))

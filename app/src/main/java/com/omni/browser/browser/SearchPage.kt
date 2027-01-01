@@ -1,5 +1,6 @@
 package com.omni.browser.browser
 
+import com.omni.browser.data.SettingsRepository
 import com.omni.browser.data.Store
 import org.json.JSONArray
 import org.json.JSONObject
@@ -8,6 +9,7 @@ import java.net.URI
 import java.net.URL
 import java.net.URLDecoder
 import java.net.URLEncoder
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutorCompletionService
 import java.util.concurrent.Executors
@@ -42,7 +44,7 @@ object SearchPage {
     private const val LIST_MAX_CHARS = 8 * 1024 * 1024
     private const val LIVE_SERVERS = 12
     private const val PARALLEL = 4
-    private const val OVERALL_WAIT_MS = 20000L
+    private const val OVERALL_WAIT_MS = 15000L
 
     /** Public SearXNG servers, the fallback when the live list cannot be read. */
     val SERVERS: List<String> = listOf(
@@ -85,18 +87,38 @@ object SearchPage {
         val header = searchBox(query, category) + categoryBar(query, category)
         val title = query + " · Omni Search"
         val answer = fetchFirst(query, category, page)
-            ?: return document(title, header, unavailable(query))
+            ?: return fallbackToGoogle(query, category, page)
         return document(title, header, results(query, category, page, answer.first, answer.second))
     }
 
     // ------------------------------------------------------------------ the network
 
     /**
-     * 31.2: the servers are asked in parallel, a few at a time, and the first one that answers with
-     * results wins. A slow or blocked server no longer holds the page back.
+     * 31.3: the SearXNG address the reader typed in Settings, checked. It must be https:// with no
+     * spaces. "" when nothing (or something unusable) was typed.
+     */
+    fun cleanServer(raw: String): String {
+        val text = raw.trim().trimEnd('/')
+        if (text.isEmpty() || text.length > 200 || text.contains(' ')) return ""
+        return try {
+            val uri = URI(text)
+            if (uri.scheme != "https" || uri.host.isNullOrBlank()) "" else text
+        } catch (t: Throwable) {
+            ""
+        }
+    }
+
+    /**
+     * 31.3: the search is answered by the first server that returns results. The reader's own
+     * server is asked first, alone. Then the live list and the fixed list are asked a few at a time.
      */
     private fun fetchFirst(query: String, category: String, page: Int): Pair<String, JSONObject>? {
-        val servers = servers()
+        val own = cleanServer(SettingsRepository.searxngServer)
+        if (own.isNotEmpty()) {
+            val json = fetch(own, query, category, page)
+            if (json != null) return own to json
+        }
+        val servers = (liveServers() + SERVERS).distinct().filter { it != own }
         if (servers.isEmpty()) return null
         val pool = Executors.newFixedThreadPool(PARALLEL)
         try {
@@ -124,28 +146,38 @@ object SearchPage {
         return null
     }
 
-    /** 31.2: the servers to ask, best first: the live list, then the fixed ones. */
-    fun servers(): List<String> = (liveServers() + SERVERS).distinct()
-
-    /** The live list from searx.space, cached for [LIST_MAX_AGE_MS]. Empty when it cannot be read. */
+    /**
+     * The live list, from the cache only: the search never waits for the download. A missing or old
+     * list is refreshed in the background, and the next search uses it.
+     */
     private fun liveServers(): List<String> {
         val cached = readCache()
-        if (cached != null && cached.second.isNotEmpty() &&
+        val fresh = cached != null && cached.second.isNotEmpty() &&
             System.currentTimeMillis() - cached.first < LIST_MAX_AGE_MS
-        ) {
-            return cached.second
-        }
-        val fresh = downloadList()
-        if (fresh.isNotEmpty()) {
-            writeCache(fresh)
-            return fresh
-        }
+        if (!fresh) refreshInBackground()
         return cached?.second.orEmpty()
+    }
+
+    private val refreshing = AtomicBoolean(false)
+
+    private fun refreshInBackground() {
+        if (!refreshing.compareAndSet(false, true)) return
+        Thread {
+            try {
+                val list = downloadList()
+                if (list.isNotEmpty()) writeCache(list)
+            } finally {
+                refreshing.set(false)
+            }
+        }.apply {
+            isDaemon = true
+            name = "searx-list"
+        }.start()
     }
 
     /**
      * Keeps the instances that answer over HTTPS with status 200, run on the normal network and
-     * find results in at most half of the searches. The fastest median search time goes first.
+     * find results in at least half of their searches. The fastest median search time goes first.
      */
     private fun downloadList(): List<String> = try {
         val text = readText(LIST_URL, 8000, 20000)
@@ -216,6 +248,7 @@ object SearchPage {
         }
     }
 
+    /** One server's JSON answer, or null when it does not answer with results. */
     private fun fetch(server: String, query: String, category: String, page: Int): JSONObject? {
         val url = server + "/search?q=" + enc(query) + "&format=json&categories=" + enc(category) +
             "&pageno=" + page + "&language=auto&safesearch=0"
@@ -371,9 +404,28 @@ object SearchPage {
         "<div class=\"home\"><h1>Omni Search</h1><p>Type a search above. Results come from many search services at once, " +
             "through SearXNG. Your searches are not kept by Omni.</p></div>"
 
-    private fun unavailable(query: String): String =
-        "<p class=\"empty\">No search server answered just now. Try again in a moment, or " +
-            "<a href=\"https://www.google.com/search?q=" + enc(query) + "\">search \u201C" + esc(query) + "\u201D with Google</a>.</p>"
+    /**
+     * 31.3: no SearXNG server answered. The reader still gets results: the same search goes to
+     * Google, with a line that says why, and the link opens it at once.
+     */
+    private fun fallbackToGoogle(query: String, category: String, page: Int): String {
+        val tbm = when (category) {
+            "images" -> "&tbm=isch"
+            "news" -> "&tbm=nws"
+            "videos" -> "&tbm=vid"
+            "shopping" -> "&tbm=shop"
+            else -> ""
+        }
+        val start = if (page > 1) "&start=" + (page - 1) * 10 else ""
+        val target = "https://www.google.com/search?q=" + enc(query) + tbm + start
+        return "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">" +
+            "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" +
+            "<meta http-equiv=\"refresh\" content=\"3;url=" + esc(target) + "\">" +
+            "<title>" + esc(query) + " · Google</title><style>" + CSS + "</style></head><body>" +
+            "<header>" + searchBox(query, category) + "</header><main>" +
+            "<p class=\"empty\">No SearXNG server answered just now, so this search opens on Google. " +
+            "<a href=\"" + esc(target) + "\">Open it now</a></p></main></body></html>"
+    }
 
     private fun document(title: String, header: String, main: String): String =
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">" +

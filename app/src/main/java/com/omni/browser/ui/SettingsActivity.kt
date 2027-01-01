@@ -24,6 +24,7 @@ import com.omni.browser.data.BookmarksRepository
 import com.omni.browser.data.ChangeBus
 import com.omni.browser.data.RulesRepository
 import com.omni.browser.data.SearchEngine
+import com.omni.browser.browser.SearchPage
 import com.omni.browser.data.SettingsRepository
 import com.omni.browser.data.SignInRepository
 import com.omni.browser.data.Store
@@ -180,6 +181,21 @@ class SettingsActivity : BaseActivity() {
         content.addView(header("Search"))
         content.addView(row("Search engine", SettingsRepository.searchEngine().label) {
             chooseSearchEngine()
+        })
+        content.addView(row(
+            "SearXNG server",
+            SearchPage.cleanServer(SettingsRepository.searxngServer).ifBlank { "Automatic: public servers" }
+        ) {
+            Ui.input(this, "SearXNG server", SettingsRepository.searxngServer, "https://searx.example.org") { value ->
+                val text = value.trim()
+                if (text.isNotEmpty() && SearchPage.cleanServer(text).isEmpty()) {
+                    Ui.toast(this, "Enter an https:// address, for example https://searx.example.org")
+                } else {
+                    SettingsRepository.searxngServer = SearchPage.cleanServer(text)
+                    SettingsRepository.save()
+                    rebuild()
+                }
+            }
         })
         content.addView(row("Home page", SettingsRepository.homepage.ifBlank { "Omni start page" }) {
             Ui.input(this, "Home page", SettingsRepository.homepage, "https://example.com or omni://start") { value ->

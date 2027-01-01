@@ -9,6 +9,7 @@ object SettingsRepository {
 
     // Search & browsing
     var searchEngineId: String = "searxng"
+    var searxngServer: String = ""        // 31.3: the reader's own SearXNG server (https); blank = automatic
     var homepage: String = ""
     var adBlockEnabled: Boolean = true
     var cosmeticFilterEnabled: Boolean = true
@@ -61,6 +62,7 @@ object SettingsRepository {
         try {
             val o = JSONObject(raw)
             searchEngineId = o.optString("searchEngineId", searchEngineId)
+            searxngServer = o.optString("searxngServer", searxngServer)
             homepage = o.optString("homepage", homepage)
             adBlockEnabled = o.optBoolean("adBlockEnabled", adBlockEnabled)
             cosmeticFilterEnabled = o.optBoolean("cosmeticFilterEnabled", cosmeticFilterEnabled)
@@ -147,6 +149,7 @@ object SettingsRepository {
             val o = JSONObject().apply {
                 put("siteBlockLevels", levelsJson)
                 put("searchEngineId", searchEngineId)
+                put("searxngServer", searxngServer)
                 put("homepage", homepage)
                 put("adBlockEnabled", adBlockEnabled)
                 put("cosmeticFilterEnabled", cosmeticFilterEnabled)
