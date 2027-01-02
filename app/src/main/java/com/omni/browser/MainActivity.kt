@@ -85,6 +85,7 @@ import com.omni.browser.data.ClosedTabsRepository
 import com.omni.browser.data.DesktopSitesRepository
 import com.omni.browser.data.DownloadsRepository
 import com.omni.browser.data.HistoryRepository
+import com.omni.browser.data.NoteEntry
 import com.omni.browser.data.NotesRepository
 import com.omni.browser.data.RulesRepository
 import com.omni.browser.data.SearchEngine
@@ -122,6 +123,9 @@ class MainActivity : BaseActivity() {
 
         /** 35.0: the window a "New window" task shows; its tabs are its own. */
         const val EXTRA_WINDOW_ID = "window_id"
+
+        /** 36.0: the address a new window opens with, from a link's "Open in new window". */
+        const val EXTRA_START_URL = "start_url"
 
         /** 6.0: an empty WebView page, so "go home" still leaves a Back entry. */
         const val BLANK_PAGE = "about:blank"
@@ -1181,7 +1185,9 @@ class MainActivity : BaseActivity() {
     private fun openSession() {
         val group = TabsRepository.ensureDefaultGroup()
         if (TabsRepository.tabs.isEmpty()) {
-            val url = SettingsRepository.homepage.ifBlank { SearchEngine.START_PAGE }
+            // 36.0: a window from "Open in new window" opens that link; others open the homepage
+            val url = intent?.getStringExtra(EXTRA_START_URL)?.takeIf { it.startsWith("http") }
+                ?: SettingsRepository.homepage.ifBlank { SearchEngine.START_PAGE }
             val tab = TabsRepository.addTab(group.id, url, "New tab")
             TabsRepository.selectTab(tab.id)
         }
@@ -1416,11 +1422,12 @@ class MainActivity : BaseActivity() {
      * 35.0: "New window" opens the app in another window, like Chrome does. The new window starts
      * with one new tab and none of this window's tabs or tab groups. Cookies and history are shared.
      */
-    private fun openNewWindow() {
+    private fun openNewWindow(startUrl: String = "") {
         TabsRepository.saveWindow(windowId)
         val intent = Intent(this, MainActivity::class.java)
             .putExtra(EXTRA_WINDOW_ID, TabsRepository.newWindowId())
             .addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+        if (startUrl.startsWith("http")) intent.putExtra(EXTRA_START_URL, startUrl)
         try {
             startActivity(intent)
         } catch (t: Throwable) {
@@ -3790,6 +3797,64 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
      * "Copy & share", "Image", "Video", "Selection"), each row with an icon tile,
      * and a header that shows the site icon, the text you pressed and its address.
      */
+    /**
+     * 36.0: bookmarks a link in Speed dial. A link already saved is not saved twice.
+     */
+    private fun bookmarkLink(url: String, title: String) {
+        if (!url.startsWith("http")) {
+            Ui.toast(this, "Only web addresses can be bookmarked")
+            return
+        }
+        if (BookmarksRepository.isBookmarked(url)) {
+            Ui.toast(this, "Already bookmarked")
+            return
+        }
+        BookmarksRepository.add(url, title.oneLine().ifBlank { Ui.shortUrl(url) })
+        Ui.toast(this, "Bookmarked")
+    }
+
+    /**
+     * 36.0: opens a picture in Google Lens, which finds where else it appears. Lens reads a picture
+     * from a web address, so a picture that only exists on the device cannot be sent.
+     */
+    private fun searchImageWithLens(image: String) {
+        if (!image.startsWith("http")) {
+            Ui.toast(this, "Lens needs a web picture address")
+            return
+        }
+        openUrlInNewTab("https://lens.google.com/uploadbyurl?url=" + java.net.URLEncoder.encode(image, "UTF-8"))
+    }
+
+    /**
+     * 36.0: the selected text becomes a note. The first line is the title, the whole text is the body,
+     * and the page it came from is kept as the note's link.
+     */
+    private fun saveSelectionToNotes(text: String, pageUrl: String) {
+        val body = text.trim()
+        if (body.isEmpty()) return
+        val firstLine = body.lineSequence().first().trim().take(60)
+        NotesRepository.upsert(
+            NoteEntry(
+                title = firstLine,
+                body = body,
+                linkUrl = if (pageUrl.startsWith("http")) pageUrl else ""
+            )
+        )
+        Ui.toast(this, "Saved to notes")
+    }
+
+    /**
+     * 36.0: copies the page as a Markdown link, [Title](address), ready to paste into notes or chat.
+     * Brackets in the title are escaped so the link keeps its shape.
+     */
+    private fun copyPageAsMarkdown(title: String, url: String) {
+        val label = title.oneLine().ifBlank { Ui.hostOf(url) }
+            .replace("[", "\\[").replace("]", "\\]")
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("page", "[$label]($url)"))
+        Ui.toast(this, "Copied as a Markdown link")
+    }
+
     private fun showContextMenu(payload: JSONObject) {
         val now = System.currentTimeMillis()
         if (now - lastContextMenuAt < 450) return
@@ -3852,6 +3917,19 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
                         },
                         com.omni.browser.ui.ChromeMenuSheet.Row("◉", "Preview page", "Read it here without leaving the tab") {
                             openPreview(link)
+                        },
+                        com.omni.browser.ui.ChromeMenuSheet.Row("⊞", "Open in new window", "Its own window · only this link") {
+                            openNewWindow(link)
+                        }
+                    )
+                )
+            )
+            sections.add(
+                com.omni.browser.ui.ChromeMenuSheet.Section(
+                    "Save",
+                    listOf(
+                        com.omni.browser.ui.ChromeMenuSheet.Row("★", "Bookmark link", "Saved in Speed dial · not twice") {
+                            bookmarkLink(link, linkText.ifBlank { alt })
                         }
                     )
                 )
@@ -3895,6 +3973,9 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
                         },
                         com.omni.browser.ui.ChromeMenuSheet.Row("⎘", "Copy image address") {
                             copyText("image", image)
+                        },
+                        com.omni.browser.ui.ChromeMenuSheet.Row("⌖", "Search image with Google Lens", "Find where else this picture appears") {
+                            searchImageWithLens(image)
                         }
                     )
                 )
@@ -3928,12 +4009,28 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
                         },
                         com.omni.browser.ui.ChromeMenuSheet.Row("⌕", "Search for this text") {
                             openUrlInNewTab(SettingsRepository.searchEngine().searchUrl(selection))
+                        },
+                        com.omni.browser.ui.ChromeMenuSheet.Row("✎", "Save to notes", "Keeps the text and this page's address") {
+                            saveSelectionToNotes(selection, pageUrl)
                         }
                     )
                 )
             )
         }
 
+        // 36.0: a press on plain page text (no link, picture, video or selection) offers the page itself
+        if (sections.isEmpty() && pageUrl.startsWith("http")) {
+            sections.add(
+                com.omni.browser.ui.ChromeMenuSheet.Section(
+                    "Page",
+                    listOf(
+                        com.omni.browser.ui.ChromeMenuSheet.Row("⎘", "Copy title and link", "As a Markdown link · [Title](address)") {
+                            copyPageAsMarkdown(pageTitle, pageUrl)
+                        }
+                    )
+                )
+            )
+        }
         if (sections.isEmpty()) {
             Ui.toast(this, "Nothing to do with this element")
             return

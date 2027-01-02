@@ -1194,6 +1194,20 @@ new Promise((resolve) => {
     check('the main window keeps tabs.json', tabs.includes('MAIN_WINDOW = "main"') && tabs.includes('FILE = "tabs.json"'));
     check('a closed window drops its tabs, the main window never', tabs.includes('if (id == MAIN_WINDOW) return'));
   }
+
+  // 36.0: five context-menu functions are wired, each with its guard
+  console.log('36.0: five new context-menu functions are wired with their guards');
+  {
+    const main = fs.readFileSync(path.join(ROOT, 'app/src/main/java/com/omni/browser/MainActivity.kt'), 'utf8');
+    check('link: Open in new window passes the link to a new window', main.includes('"Open in new window"') && main.includes('openNewWindow(link)'));
+    check('a new window opens its start link only for web addresses',
+      main.includes('EXTRA_START_URL') && main.includes('takeIf { it.startsWith("http") }'));
+    check('link: Bookmark link does not save the same link twice', main.includes('"Bookmark link"') && main.includes('if (BookmarksRepository.isBookmarked(url))'));
+    check('image: Google Lens needs a web address', main.includes('"Search image with Google Lens"') && main.includes('lens.google.com/uploadbyurl') && main.includes('Lens needs a web picture address'));
+    check('selection: Save to notes keeps the text and the page', main.includes('"Save to notes"') && main.includes('NotesRepository.upsert(') && main.includes('linkUrl = if (pageUrl.startsWith("http"))'));
+    check('page: Copy title and link is offered on plain page text', main.includes('"Copy title and link"') && main.includes('sections.isEmpty() && pageUrl.startsWith("http")'));
+    check('page: the Markdown title escapes its brackets', main.includes('.replace("[", "\\\\[")'));
+  }
 }).then(() => {
   console.log('');
   console.log((failures === 0 ? 'ALL ' + checks + ' CHECKS PASSED' : failures + ' of ' + checks + ' CHECKS FAILED'));
