@@ -4,6 +4,7 @@ import com.omni.browser.browser.BlankPageCheck
 import com.omni.browser.ui.GroupPanel
 
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.app.DownloadManager
 import android.content.ActivityNotFoundException
 import android.content.ClipData
@@ -291,6 +292,8 @@ class MainActivity : BaseActivity() {
         windowId = intent?.getStringExtra(EXTRA_WINDOW_ID) ?: TabsRepository.MAIN_WINDOW
         TabsRepository.useWindow(windowId)
         TabsRepository.load()
+        // 37.0: the tabs of windows with no live task are removed; nothing is removed from a partial list
+        liveWindowIds()?.let { TabsRepository.pruneClosedWindows(it + windowId) }
         TabsRepository.tabs.forEach { restoreOnNextLoad[it.id] = it.url }
         RulesRepository.load()
         BookmarksRepository.load()
@@ -336,6 +339,7 @@ class MainActivity : BaseActivity() {
         super.onResume()
         // 35.0: with several windows on screen, the window that is resumed owns the tab list
         TabsRepository.useWindow(windowId)
+        refreshTaskLabel()
         Blocker.enabled = SettingsRepository.adBlockEnabled
         Blocker.cosmeticEnabled = SettingsRepository.cosmeticFilterEnabled
         if (desktopMode != SettingsRepository.desktopMode) {
@@ -774,6 +778,9 @@ class MainActivity : BaseActivity() {
             drawerLayout.closeDrawers()
             openNewWindow()
         }
+        findViewById<TextView>(R.id.btnWindows).setOnClickListener {
+            showWindows()
+        }
         findViewById<TextView>(R.id.btnOpenExternal).setOnClickListener {
             drawerLayout.closeDrawers()
             openInAnotherBrowser()
@@ -907,6 +914,7 @@ class MainActivity : BaseActivity() {
 
     private fun updateChrome() {
         paintShield()
+        refreshTaskLabel()
         try {
             applyChrome()
         } catch (t: Throwable) {
@@ -3797,6 +3805,109 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
      * "Copy & share", "Image", "Video", "Selection"), each row with an icon tile,
      * and a header that shows the site icon, the text you pressed and its address.
      */
+    /** 37.0: the window a task belongs to, from the intent it was started with. Null when unknown. */
+    private fun taskWindowId(base: Intent?): String? {
+        if (base == null) return null
+        val id = base.getStringExtra(EXTRA_WINDOW_ID)
+        return when {
+            !id.isNullOrEmpty() -> id
+            base.action == Intent.ACTION_MAIN -> TabsRepository.MAIN_WINDOW
+            else -> null
+        }
+    }
+
+    /**
+     * 37.0: the window ids that have a live task of this app (Recents included). Null when the list
+     * cannot be read completely, which is before Android 10 or when a task has an unknown origin.
+     * Nothing is decided from a partial list.
+     */
+    private fun liveWindowIds(): Set<String>? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return null
+        val ids = HashSet<String>()
+        for (task in am.appTasks) {
+            ids.add(taskWindowId(task.taskInfo?.baseIntent) ?: return null)
+        }
+        return ids
+    }
+
+    /** 37.0: brings the task of another window to the front. */
+    private fun switchToWindow(id: String) {
+        val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return
+        val task = am.appTasks.firstOrNull { taskWindowId(it.taskInfo?.baseIntent) == id }
+        if (task == null) {
+            Ui.toast(this, "That window is no longer open")
+            return
+        }
+        try {
+            task.moveToFront()
+        } catch (t: Throwable) {
+            Ui.toast(this, "Could not switch to that window")
+        }
+    }
+
+    /**
+     * 37.0: the window list. Every open window shows its active tab and its tab count. Tapping
+     * another window brings it forward; a "New window" can be closed from here.
+     */
+    private fun showWindows() {
+        drawerLayout.closeDrawers()
+        val openIds = (liveWindowIds() ?: emptySet()) + windowId
+        val ids = openIds.sortedWith(compareBy<String>({ it != TabsRepository.MAIN_WINDOW }, { it }))
+        val rows = ids.map { id ->
+            val summary = TabsRepository.windowSummary(id)
+            val kind = when (id) {
+                windowId -> "This window"
+                TabsRepository.MAIN_WINDOW -> "Main window"
+                else -> "Other window"
+            }
+            val count = if (summary.tabCount == 1) "1 tab" else "${summary.tabCount} tabs"
+            com.omni.browser.ui.ChromeMenuSheet.Row(
+                if (id == windowId) "▣" else "⧉",
+                summary.title.oneLine().take(60),
+                "$kind · $count"
+            ) {
+                if (id != windowId) switchToWindow(id)
+            }
+        }
+        val sections = arrayListOf(
+            com.omni.browser.ui.ChromeMenuSheet.Section("Windows · ${ids.size} open", rows)
+        )
+        if (windowId != TabsRepository.MAIN_WINDOW) {
+            sections.add(
+                com.omni.browser.ui.ChromeMenuSheet.Section(
+                    "This window",
+                    listOf(
+                        com.omni.browser.ui.ChromeMenuSheet.Row("✕", "Close this window", "Its tabs are closed too") {
+                            finish()
+                        }
+                    )
+                )
+            )
+        }
+        com.omni.browser.ui.ChromeMenuSheet.show(this, "Windows", "${ids.size} open", null, sections)
+    }
+
+    /**
+     * 37.0: the name this window has in Recents: "Omni · page title". A private group shows only
+     * "Omni · Incognito", so a private page title is never shown there.
+     */
+    private fun refreshTaskLabel() {
+        val label = when {
+            TabsRepository.activeGroup()?.incognito == true -> "Omni · Incognito"
+            else -> {
+                val tab = TabsRepository.activeTab()
+                val title = tab?.let { t -> t.title.ifBlank { Ui.shortUrl(t.url) } }?.oneLine()?.take(60)
+                if (title.isNullOrBlank()) "Omni" else "Omni · $title"
+            }
+        }
+        try {
+            setTaskDescription(ActivityManager.TaskDescription(label))
+        } catch (t: Throwable) {
+            // the Recents name stays as it was
+        }
+    }
+
     /**
      * 36.0: bookmarks a link in Speed dial. A link already saved is not saved twice.
      */

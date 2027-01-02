@@ -69,7 +69,7 @@ object TabsRepository {
     fun useWindow(id: String) {
         if (id == current.id) return
         save()
-        current = windows.getOrPut(id) { Window(id, "tabs-$id.json") }
+        current = windows.getOrPut(id) { Window(id, fileFor(id)) }
         load()
     }
 
@@ -88,6 +88,54 @@ object TabsRepository {
         val w = windows.remove(id) ?: return
         Store.delete(w.file)
         if (current === w) current = windows.getValue(MAIN_WINDOW)
+    }
+
+    /** The file a window keeps its tabs in. */
+    private fun fileFor(id: String): String = if (id == MAIN_WINDOW) FILE else "tabs-$id.json"
+
+    /** What the window list shows for one window: its active tab's title and its tab count. */
+    data class WindowSummary(val title: String, val tabCount: Int)
+
+    /**
+     * 37.0: the summary of any window. A window that is not in memory is read from its file, so the
+     * list can show every window without loading it.
+     */
+    fun windowSummary(id: String): WindowSummary {
+        val w = windows[id]
+        val tabs: List<BrowserTab>
+        val activeId: String
+        if (w != null && w.loaded) {
+            tabs = w.tabs
+            activeId = w.activeTabId
+        } else {
+            val o = try {
+                JSONObject(Store.read(fileFor(id)))
+            } catch (t: Throwable) {
+                JSONObject()
+            }
+            val array = o.optJSONArray("tabs") ?: JSONArray()
+            tabs = (0 until array.length()).mapNotNull { i -> array.optJSONObject(i)?.let { BrowserTab.fromJson(it) } }
+            activeId = o.optString("activeTabId")
+        }
+        val active = tabs.firstOrNull { it.id == activeId }
+        return WindowSummary(active?.title?.takeIf { it.isNotBlank() } ?: "New tab", tabs.size)
+    }
+
+    /**
+     * 37.0: removes the saved tabs of windows that have no live task any more (closed from Recents,
+     * or left behind by a killed process). [liveIds] must list every live window, the current one
+     * included; the caller only passes a list it could read completely.
+     */
+    fun pruneClosedWindows(liveIds: Set<String>) {
+        val files = Store.root().listFiles() ?: return
+        for (f in files) {
+            val name = f.name
+            if (!name.startsWith("tabs-") || !name.endsWith(".json")) continue
+            val id = name.removePrefix("tabs-").removeSuffix(".json")
+            if (id == current.id || id in liveIds) continue
+            windows.remove(id)
+            Store.delete(name)
+        }
     }
 
     fun load() {

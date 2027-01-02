@@ -1190,7 +1190,7 @@ new Promise((resolve) => {
     check('the new window is a new task, not a copy of this one',
       main.includes('FLAG_ACTIVITY_NEW_DOCUMENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK'));
     check('a new window gets a new id, not this window\'s', main.includes('TabsRepository.newWindowId()'));
-    check('each window keeps its own tab file', tabs.includes('Window(id, "tabs-$id.json")'));
+    check('each window keeps its own tab file', tabs.includes('Window(id, fileFor(id))') && tabs.includes('"tabs-$id.json"'));
     check('the main window keeps tabs.json', tabs.includes('MAIN_WINDOW = "main"') && tabs.includes('FILE = "tabs.json"'));
     check('a closed window drops its tabs, the main window never', tabs.includes('if (id == MAIN_WINDOW) return'));
   }
@@ -1207,6 +1207,23 @@ new Promise((resolve) => {
     check('selection: Save to notes keeps the text and the page', main.includes('"Save to notes"') && main.includes('NotesRepository.upsert(') && main.includes('linkUrl = if (pageUrl.startsWith("http"))'));
     check('page: Copy title and link is offered on plain page text', main.includes('"Copy title and link"') && main.includes('sections.isEmpty() && pageUrl.startsWith("http")'));
     check('page: the Markdown title escapes its brackets', main.includes('.replace("[", "\\\\[")'));
+  }
+
+  // 37.0: window list, Recents name per window, and cleanup of closed windows
+  console.log('37.0: the window list, the Recents name and the cleanup of closed windows are wired');
+  {
+    const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    const main = read('app/src/main/java/com/omni/browser/MainActivity.kt');
+    const tabs = read('app/src/main/java/com/omni/browser/data/TabsRepository.kt');
+    const layout = read('app/src/main/res/layout/drawer_right.xml');
+    check('the right menu has a Windows row', layout.includes('android:id="@+id/btnWindows"') && main.includes('R.id.btnWindows'));
+    check('the window list shows each window with its tab count', main.includes('"Windows · ${ids.size} open"') && main.includes('windowSummary(id)'));
+    check('tapping another window brings its task forward', main.includes('task.moveToFront()') && main.includes('taskWindowId(it.taskInfo?.baseIntent) == id'));
+    check('a New window can be closed from its window list', main.includes('"Close this window"') && main.includes('if (windowId != TabsRepository.MAIN_WINDOW)'));
+    check('the window list is read only from a complete task list', main.includes('?: return null') && main.includes('Build.VERSION_CODES.Q'));
+    check('Recents name shows the active tab, never a private page', main.includes('setTaskDescription(ActivityManager.TaskDescription(label))') && main.includes('"Omni · Incognito"'));
+    check('closed windows are pruned only with every live window known', main.includes('liveWindowIds()?.let { TabsRepository.pruneClosedWindows(it + windowId) }'));
+    check('the prune never deletes the current window or the main tabs', tabs.includes('if (id == current.id || id in liveIds) continue') && tabs.includes('if (!name.startsWith("tabs-")'));
   }
 }).then(() => {
   console.log('');

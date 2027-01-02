@@ -95,6 +95,11 @@
                 android:id="@+id/btnNewWindow"
                 android:text="⧉   New window" />
 
+            <TextView
+                style="@style/DrawerRow"
+                android:id="@+id/btnWindows"
+                android:text="▤   Windows" />
+
 
 
             <TextView
