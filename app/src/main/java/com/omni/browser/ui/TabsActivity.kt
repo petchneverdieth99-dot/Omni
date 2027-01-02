@@ -19,6 +19,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.snackbar.Snackbar
 import com.omni.browser.BaseActivity
 import com.omni.browser.R
 import com.omni.browser.data.BrowserTab
@@ -132,19 +133,25 @@ class TabsActivity : BaseActivity() {
 
     private fun reload() {
         TabsRepository.load()
+        // 38.0: one pass over the tabs per reload. Each folder card and each count reads from this map,
+        // instead of scanning the whole tab list again.
+        val byGroup = TabsRepository.tabs.groupBy { it.groupId }
+        adapter.membersByGroup = byGroup
+        val loose = byGroup[""].orEmpty()
         val rows = ArrayList<Row>()
         if (insideGroupId.isEmpty()) {
             TabsRepository.groups.forEach { group -> rows.add(Row(TYPE_GROUP, group, null)) }
-            TabsRepository.ungroupedTabs().forEach { tab -> rows.add(Row(TYPE_TAB, null, tab)) }
+            loose.forEach { tab -> rows.add(Row(TYPE_TAB, null, tab)) }
             // a file explorer: folders first, then the files that live outside one
             toolbar.title = "TABS & GROUPS"
             toolbar.subtitle = TabsRepository.groups.size.toString() + " folders · " +
-                TabsRepository.ungroupedTabs().size.toString() + " tabs outside folders"
+                loose.size.toString() + " tabs outside folders"
         } else {
             val group = TabsRepository.group(insideGroupId)
-            TabsRepository.tabsIn(insideGroupId).forEach { tab -> rows.add(Row(TYPE_TAB, group, tab)) }
+            val inside = byGroup[insideGroupId].orEmpty()
+            inside.forEach { tab -> rows.add(Row(TYPE_TAB, group, tab)) }
             toolbar.title = "📁 " + (group?.let { TabsRepository.labelOf(it) } ?: "Group").uppercase()
-            toolbar.subtitle = TabsRepository.tabsIn(insideGroupId).size.toString() +
+            toolbar.subtitle = inside.size.toString() +
                 " tabs in this folder · drag a tab to another cell"
         }
         adapter.rows = rows
@@ -430,17 +437,54 @@ class TabsActivity : BaseActivity() {
     }
 
     private fun closeTab(tab: BrowserTab) {
+        // 38.0: note where the tab sat, so Undo can put it back in the same place
+        val url = tab.url
+        val title = tab.title
+        val groupId = tab.groupId
+        val pinned = tab.pinned
+        val siblings = TabsRepository.tabsIn(groupId)
+        val afterId = siblings.getOrNull(siblings.indexOfFirst { it.id == tab.id } - 1)?.id ?: ""
+        val incognito = TabsRepository.group(groupId)?.incognito == true
         val error = TabsRepository.closeTab(tab.id)
         if (error != null) {
             Ui.toast(this, error)
             return
         }
         Thumbnails.drop(tab.id)
-        if (tab.url.startsWith("http")) {
-            ClosedTabsRepository.add(tab.url, tab.title, tab.groupId)
+        // 38.0: a private tab is never written to the recently-closed list
+        val recorded = url.startsWith("http") && !incognito
+        if (recorded) {
+            ClosedTabsRepository.add(url, title, groupId)
         }
         ChangeBus.tabsChanged()
         reload()
+        showUndoClose(url, title, groupId, afterId, pinned, recorded)
+    }
+
+    /**
+     * 38.0: a closed tab can be brought back for 5 seconds. It returns to its folder, right after the tab
+     * it followed, and keeps its pin. Its picture is not kept, so it comes back without one. If the folder
+     * is gone, the tab lands in the default folder. A private tab comes back too, but it was never saved.
+     */
+    private fun showUndoClose(
+        url: String,
+        title: String,
+        groupId: String,
+        afterId: String,
+        pinned: Boolean,
+        recorded: Boolean
+    ) {
+        val snack = Snackbar.make(list, "Tab closed", 5000)
+        snack.setAction("Undo") {
+            TabsRepository.putBack(groupId, afterId, url, title, pinned)
+            if (recorded) {
+                ClosedTabsRepository.entries.firstOrNull { it.url == url && it.groupId == groupId }
+                    ?.let { ClosedTabsRepository.remove(it.id) }
+            }
+            ChangeBus.tabsChanged()
+            reload()
+        }
+        snack.show()
     }
 
     private fun showSwitcherMenu() {
@@ -681,11 +725,11 @@ class TabsActivity : BaseActivity() {
                     2 -> moveTabStep(tab, -1)
                     3 -> moveTabStep(tab, 1)
                     4 -> {
-                        tab.groupId = ""
-                        TabsRepository.save()
+                        // 38.0: goes through the repository, which refuses while the folder is locked
+                        val error = TabsRepository.moveTabOutOfGroup(tab.id)
                         ChangeBus.tabsChanged()
                         reload()
-                        Ui.toast(this, "Tab is now outside every folder")
+                        Ui.toast(this, error ?: "Tab is now outside every folder")
                     }
                     else -> closeTab(tab)
                 }
@@ -1002,6 +1046,9 @@ class TabsActivity : BaseActivity() {
 
         var rows: List<Row> = emptyList()
 
+        /** 38.0: the tabs of each folder, built once per reload (see reload()). */
+        var membersByGroup: Map<String, List<BrowserTab>> = emptyMap()
+
         override fun getItemCount(): Int = rows.size
 
         override fun getItemViewType(position: Int): Int = rows[position].type
@@ -1036,7 +1083,7 @@ class TabsActivity : BaseActivity() {
             holder.title.setTypeface(ThemeManager.headingTypeface(), android.graphics.Typeface.BOLD)
             holder.title.setTextColor(Color.WHITE)
             holder.dot.visibility = View.GONE
-            val members = TabsRepository.tabsIn(group.id)
+            val members = membersByGroup[group.id].orEmpty()
             // Chrome paints the bar of a group card with the group colour
             holder.bar.background = Ui.shaped(
                 ThemeManager.alpha(group.color, 225), 0, 0f,

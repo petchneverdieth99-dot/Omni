@@ -1225,6 +1225,35 @@ new Promise((resolve) => {
     check('closed windows are pruned only with every live window known', main.includes('liveWindowIds()?.let { TabsRepository.pruneClosedWindows(it + windowId) }'));
     check('the prune never deletes the current window or the main tabs', tabs.includes('if (id == current.id || id in liveIds) continue') && tabs.includes('if (!name.startsWith("tabs-")'));
   }
+
+  // 38.0: Tab Switcher: private tabs stay out of history, a locked folder cannot be emptied from the menu,
+  // closed tabs can be undone, and each reload scans the tab list once
+  console.log('38.0: Tab Switcher privacy, lock, undo and single-pass reload are wired');
+  {
+    const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    const switcher = read('app/src/main/java/com/omni/browser/ui/TabsActivity.kt');
+    const main = read('app/src/main/java/com/omni/browser/MainActivity.kt');
+    const closed = read('app/src/main/java/com/omni/browser/data/ExtraRepositories.kt');
+    const tabs = read('app/src/main/java/com/omni/browser/data/TabsRepository.kt');
+    check('private tabs are never recorded in Recently closed (one choke point)',
+      closed.includes('if (TabsRepository.group(groupId)?.incognito == true) return'));
+    check('the Switcher records a closed tab only when it is web and not private',
+      switcher.includes('val recorded = url.startsWith("http") && !incognito'));
+    check('a private page never keeps a bookmark picture',
+      main.includes('BookmarksRepository.isBookmarked(url) &&') && main.includes('?.incognito != true'));
+    check('Move out of every folder goes through the locked-folder check',
+      switcher.includes('TabsRepository.moveTabOutOfGroup(tab.id)') && !switcher.includes('tab.groupId = ""'));
+    check('Undo returns the tab to its folder after the tab it followed, loose tabs stay loose',
+      switcher.includes('TabsRepository.putBack(groupId, afterId, url, title, pinned)') && tabs.includes('if (groupId.isEmpty() || group(groupId) != null) groupId'));
+    check('Undo keeps the pin and removes the matching Recently closed entry only when one was written',
+      tabs.includes('updatedAt = System.currentTimeMillis(),\n            pinned = pinned') && switcher.includes('if (recorded) {'));
+    check('the Undo bar lasts 5 seconds and is a real action',
+      switcher.includes('Snackbar.make(list, "Tab closed", 5000)') && switcher.includes('setAction("Undo")'));
+    check('reload builds the folder map once and each card reads it',
+      switcher.includes('val byGroup = TabsRepository.tabs.groupBy { it.groupId }') &&
+      switcher.includes('adapter.membersByGroup = byGroup') &&
+      switcher.includes('val members = membersByGroup[group.id].orEmpty()'));
+  }
 }).then(() => {
   console.log('');
   console.log((failures === 0 ? 'ALL ' + checks + ' CHECKS PASSED' : failures + ' of ' + checks + ' CHECKS FAILED'));

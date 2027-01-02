@@ -170,6 +170,9 @@ object ClosedTabsRepository {
 
     fun add(url: String, title: String, groupId: String) {
         if (!url.startsWith("http")) return
+        // 38.0: a private (incognito) tab never reaches the recently-closed list, whoever closes it
+        TabsRepository.load()
+        if (TabsRepository.group(groupId)?.incognito == true) return
         load()
         entries.add(0, ClosedTabEntry(newId(), url, title, groupId, System.currentTimeMillis()))
         while (entries.size > MAX_ENTRIES) entries.removeAt(entries.size - 1)

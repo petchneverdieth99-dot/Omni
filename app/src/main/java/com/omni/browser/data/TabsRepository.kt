@@ -525,6 +525,28 @@ object TabsRepository {
         return tab
     }
 
+    /**
+     * 38.0: brings a closed tab back to where it was. [groupId] is "" for a loose tab, which stays loose.
+     * A folder that no longer exists takes it into the default folder. It goes right after [afterTabId]
+     * (the tab it followed), or to the end when that tab is gone. The pin is kept.
+     */
+    fun putBack(groupId: String, afterTabId: String, url: String, title: String, pinned: Boolean): BrowserTab {
+        load()
+        val folder = if (groupId.isEmpty() || group(groupId) != null) groupId else ensureDefaultGroup().id
+        val tab = BrowserTab(
+            id = newId(),
+            groupId = folder,
+            url = url,
+            title = title,
+            updatedAt = System.currentTimeMillis(),
+            pinned = pinned
+        )
+        val index = tabs.indexOfFirst { it.id == afterTabId }
+        if (index >= 0) tabs.add(index + 1, tab) else tabs.add(tab)
+        save()
+        return tab
+    }
+
     fun selectTab(tabId: String): Boolean {
         val tab = tab(tabId) ?: return false
         activeTabId = tab.id

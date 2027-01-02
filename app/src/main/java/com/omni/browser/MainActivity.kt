@@ -3233,7 +3233,9 @@ a.btn{display:inline-block;margin-top:20px;padding:12px 20px;border-radius:6px;b
                 }
             }
             // 30.3: a bookmarked page keeps a picture for the bookmark manager, taken once it has settled
-            if (url.startsWith("http") && BookmarksRepository.isBookmarked(url)) {
+            if (url.startsWith("http") && BookmarksRepository.isBookmarked(url) &&
+                TabsRepository.group(TabsRepository.tab(tabId)?.groupId ?: "")?.incognito != true
+            ) {
                 mainHandler.postDelayed({
                     val live = webViews[tabId]
                     if (live != null && TabsRepository.tab(tabId) != null) {
