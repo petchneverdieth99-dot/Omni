@@ -1,8 +1,8 @@
 # Omni APK build info
 
-- commit: `d937278bcbba5eeb98115b47d7fa8869c4a3f1fb`
-- run: #120
-- built: Sat Jan  2 06:36:06 UTC 2027
+- commit: `5fde3b99246449d8db496860268c82848ef8b05b`
+- run: #121
+- built: Sat Jan  2 07:25:38 UTC 2027
 - apk size: 67M
 
 ## Signature
@@ -28,7 +28,7 @@ V2 Signer: public key MD5 digest: 4a09eba056c054415a91c3b6530f69c9
 ```
 ## Package
 ```
-package: name='com.omni.browser' versionCode='63' versionName='37.0' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
+package: name='com.omni.browser' versionCode='64' versionName='38.0' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
 minSdkVersion:'26'
 targetSdkVersion:'35'
 uses-permission: name='android.permission.INTERNET'
@@ -48,9 +48,9 @@ Archive:  app/build/outputs/apk/release/app-release.apk
 ---------  ---------- -----   ----
        56  1981-01-01 01:01   META-INF/com/android/build/gradle/app-metadata.properties
       120  1981-01-01 01:01   META-INF/version-control-info.textproto
-     2082  1981-01-01 01:01   assets/dexopt/baseline.prof
-      297  1981-01-01 01:01   assets/dexopt/baseline.profm
-  2820636  1981-01-01 01:01   classes.dex
+     2072  1981-01-01 01:01   assets/dexopt/baseline.prof
+      298  1981-01-01 01:01   assets/dexopt/baseline.profm
+  2822328  1981-01-01 01:01   classes.dex
   1019560  1981-01-01 01:01   lib/arm64-v8a/liblanguage_id_l2c_jni.so
  16361048  1981-01-01 01:01   lib/arm64-v8a/libtranslate_jni.so
    609636  1981-01-01 01:01   lib/armeabi-v7a/liblanguage_id_l2c_jni.so
